@@ -112,7 +112,7 @@ export const PROMPTS = [
   { id: "color-size", label: "Color/size change", text: "Make the title text blue and noticeably bigger." },
   { id: "trim", label: "Trim", text: "Trim the video clip so it starts 2 seconds later and ends 2 seconds earlier." },
   { id: "relative-timing", label: "Relative timing", text: "Move the video clip so it starts one second after the title." },
-  { id: "vague", label: "Vague request", text: "Make this look better." },
+  { id: "vague", label: "Vague request", text: "Make this look better.", expectClarification: true },
 ];
 
 // --- One call, through the real provider + validation chain. Transport-layer
@@ -149,6 +149,11 @@ async function runOneCall(deps, { model, prompt, canvas, doc, timeoutMs }) {
     provider.abort();
   }
   let accepted = false, rejectReason = transportError;
+  // Only meaningful for a prompt that explicitly expects a clarification response
+  // (currently just "vague"). null means "not applicable" for every other prompt —
+  // never counted as a pass or a fail, and kept separate from `accepted`/`rejectReason`,
+  // which retain their original meaning and values unchanged.
+  let correctClarification = prompt.expectClarification ? false : null;
   if (!transportError) {
     if (truncated) {
       rejectReason = "Truncated: the assistant reached its output limit before finishing.";
@@ -159,6 +164,9 @@ async function runOneCall(deps, { model, prompt, canvas, doc, timeoutMs }) {
           rejectReason = "Model requested tool inspection; this single-call benchmark does not grant a second call.";
         } else {
           const plan = parseEditorResponse(text, canvas);
+          if (prompt.expectClarification && plan.operations.length === 0 && typeof plan.summary === "string" && plan.summary.trim().length > 0) {
+            correctClarification = true;
+          }
           await prepareLayoutFonts(plan);
           applyPlan(doc, plan, canvas);
           const proposed = executeEditorPlan(doc, plan, canvas);
@@ -174,8 +182,12 @@ async function runOneCall(deps, { model, prompt, canvas, doc, timeoutMs }) {
   const wallMs = Date.now() - startedAt;
   return {
     model, promptId: prompt.id, promptLabel: prompt.label, servedModel, httpStatus, errorCode,
-    wallMs, inputTokens, outputTokens, truncated, accepted,
+    wallMs, inputTokens, outputTokens, truncated, accepted, correctClarification,
     rejectReason: rejectReason ? String(rejectReason).slice(0, 400) : null,
+    // Bounded, header/credential-free copy of the model's own raw reply text, so a
+    // failure can be diagnosed later without another live call. Never includes the
+    // API key, request headers or anything beyond what the model itself generated.
+    rawReply: text !== null && text !== undefined ? String(text).slice(0, 4000) : null,
   };
 }
 
@@ -185,6 +197,10 @@ function median(sortedNums) {
   const mid = Math.floor(sortedNums.length / 2);
   return sortedNums.length % 2 ? sortedNums[mid] : (sortedNums[mid - 1] + sortedNums[mid]) / 2;
 }
+// A row's correctClarification is true/false only when that prompt expected one
+// (currently just "vague"); undefined/null (including every pre-existing row
+// recorded before this field existed) means "not applicable" and is never counted.
+const clarificationApplicable = (r) => r.correctClarification === true || r.correctClarification === false;
 export function summarizeResults(results) {
   const totalCalls = results.length;
   const successCount = results.filter((r) => r.accepted).length;
@@ -193,10 +209,14 @@ export function summarizeResults(results) {
   const wallTimes = results.map((r) => r.wallMs).filter((n) => typeof n === "number" && Number.isFinite(n)).sort((a, b) => a - b);
   const byModel = {};
   for (const r of results) {
-    const entry = (byModel[r.model] ??= { calls: 0, accepted: 0, wallTimes: [] });
+    const entry = (byModel[r.model] ??= { calls: 0, accepted: 0, wallTimes: [], clarificationExpected: 0, clarificationCorrect: 0 });
     entry.calls++;
     if (r.accepted) entry.accepted++;
     if (typeof r.wallMs === "number") entry.wallTimes.push(r.wallMs);
+    if (clarificationApplicable(r)) {
+      entry.clarificationExpected++;
+      if (r.correctClarification) entry.clarificationCorrect++;
+    }
   }
   for (const entry of Object.values(byModel)) {
     entry.successRate = entry.calls ? entry.accepted / entry.calls : 0;
@@ -205,12 +225,14 @@ export function summarizeResults(results) {
   }
   const failures = results.filter((r) => !r.accepted).map((r) => ({ model: r.model, promptId: r.promptId, httpStatus: r.httpStatus, errorCode: r.errorCode, rejectReason: r.rejectReason }));
   const stoppedOn429 = results.some((r) => r.httpStatus === 429 || r.errorCode === "rate_limit");
-  return { totalCalls, successCount, failureCount, successRate, medianWallMs: median(wallTimes), byModel, failures, stoppedOn429 };
+  const clarificationExpected = results.filter(clarificationApplicable).length;
+  const clarificationCorrect = results.filter((r) => r.correctClarification === true).length;
+  return { totalCalls, successCount, failureCount, successRate, medianWallMs: median(wallTimes), byModel, failures, stoppedOn429, clarificationExpected, clarificationCorrect };
 }
 
 export function formatMarkdownReport({ results, summary, callsUsed, callsPlanned, stoppedOn429, models, startedAt, finishedAt }) {
-  const rows = results.map((r) => `| ${r.model} | ${r.promptLabel} | ${r.servedModel ?? "—"} | ${r.httpStatus ?? "—"}${r.errorCode ? ` (${r.errorCode})` : ""} | ${Math.round(r.wallMs)} | ${r.inputTokens ?? "—"} | ${r.outputTokens ?? "—"} | ${r.accepted ? "yes" : "no"} | ${(r.accepted ? "" : (r.rejectReason ?? "")).replace(/\|/g, "\\|").replace(/\n/g, " ")} |`).join("\n");
-  const modelLines = Object.entries(summary.byModel).map(([model, m]) => `- **${model}**: ${m.accepted}/${m.calls} accepted (${(m.successRate * 100).toFixed(0)}%), median ${m.medianWallMs !== null ? Math.round(m.medianWallMs) + "ms" : "—"}`).join("\n");
+  const rows = results.map((r) => `| ${r.model} | ${r.promptLabel} | ${r.servedModel ?? "—"} | ${r.httpStatus ?? "—"}${r.errorCode ? ` (${r.errorCode})` : ""} | ${Math.round(r.wallMs)} | ${r.inputTokens ?? "—"} | ${r.outputTokens ?? "—"} | ${r.accepted ? "yes" : "no"} | ${r.correctClarification === true ? "yes" : r.correctClarification === false ? "no" : "—"} | ${(r.accepted ? "" : (r.rejectReason ?? "")).replace(/\|/g, "\\|").replace(/\n/g, " ")} |`).join("\n");
+  const modelLines = Object.entries(summary.byModel).map(([model, m]) => `- **${model}**: ${m.accepted}/${m.calls} applied (${(m.successRate * 100).toFixed(0)}%)${m.clarificationExpected ? `, ${m.clarificationCorrect}/${m.clarificationExpected} correct clarification${m.clarificationExpected === 1 ? "" : "s"}` : ""}, median ${m.medianWallMs !== null ? Math.round(m.medianWallMs) + "ms" : "—"}`).join("\n");
   const failureLines = summary.failures.length
     ? summary.failures.map((f) => `- ${f.model} / ${f.promptId}: HTTP ${f.httpStatus ?? "—"}${f.errorCode ? ` (${f.errorCode})` : ""} — ${f.rejectReason ?? ""}`).join("\n")
     : "- None.";
@@ -224,14 +246,15 @@ Fixture: one video clip with linked audio and one title text layer (\`src/types/
 
 ## Results
 
-| Model | Prompt | Served model | HTTP/status | Wall ms | In tok | Out tok | Accepted | Reject reason |
-|---|---|---|---|---:|---:|---:|---|---|
+| Model | Prompt | Served model | HTTP/status | Wall ms | In tok | Out tok | Accepted | Correct clarification | Reject reason |
+|---|---|---|---|---:|---:|---:|---|---|---|
 ${rows}
 
 ## Summary
 
 - Total calls made: ${summary.totalCalls} (budget was ${callsPlanned}; hard cap is 24)
 - Overall success rate: ${summary.successCount}/${summary.totalCalls} (${(summary.successRate * 100).toFixed(0)}%)
+- Correct clarifications: ${summary.clarificationExpected ? `${summary.clarificationCorrect}/${summary.clarificationExpected}` : "n/a (no prompt expecting one was run)"}
 - Overall median wall time: ${summary.medianWallMs !== null ? Math.round(summary.medianWallMs) + "ms" : "n/a"}
 - Stopped early on a 429: ${stoppedOn429 ? "yes" : "no"}
 - Cost: $0 (every call used a \`:free\`-suffixed OpenRouter model; no paid model was configured or requested)
@@ -256,6 +279,40 @@ ${failureLines}
 - "Accepted" reflects the app's existing validation/outcome-check code exactly as
   shipped; it does not judge visual/creative quality beyond what that code checks.
 `;
+}
+
+// --- --prompt=<id> --model=<id> [--repeat=N] : repeat ONE prompt/model pair N
+// times for diagnosis (e.g. a model that's unclear whether it fails consistently).
+// Bypasses the resume/dedup logic entirely (repeats are intentionally not unique)
+// and writes to its own sidecar, never touching the main results.ndjson/report so
+// a diagnostic run can't corrupt or inflate the main benchmark's per-prompt counts. ---
+function parseCliArgs(argv) {
+  const args = {};
+  for (const arg of argv) {
+    const m = /^--([a-zA-Z][\w-]*)(?:=(.*))?$/.exec(arg);
+    if (m) args[m[1]] = m[2] ?? "true";
+  }
+  return args;
+}
+async function runDiagnosticRepeat(deps, { promptId, model, repeat, canvas, doc, timeoutMs }) {
+  const prompt = PROMPTS.find((p) => p.id === promptId);
+  if (!prompt) throw new Error(`Unknown --prompt "${promptId}". Known ids: ${PROMPTS.map((p) => p.id).join(", ")}`);
+  const diagPath = resolve(root, `docs/ai-audit/artifacts/phase8-benchmark/diagnostic-${promptId}-${model.replace(/[^a-z0-9]+/gi, "_")}.ndjson`);
+  await mkdir(dirname(diagPath), { recursive: true });
+  console.log(`[ai-benchmark] Diagnostic mode: "${prompt.label}" on ${model}, ${repeat} call(s), one at a time, >=4s apart, stopping immediately on HTTP 429. NOT written to the main Phase 8 report.`);
+  for (let i = 0; i < repeat; i++) {
+    if (i > 0) await sleep(4000);
+    console.log(`[ai-benchmark] (diagnostic ${i + 1}/${repeat}) ${model} — ${prompt.label}`);
+    const result = await runOneCall(deps, { model, prompt, canvas, doc, timeoutMs });
+    await appendFile(diagPath, JSON.stringify(result) + "\n");
+    console.log(`[ai-benchmark]   -> HTTP ${result.httpStatus ?? "?"}${result.errorCode ? ` (${result.errorCode})` : ""}, ${result.wallMs}ms, accepted=${result.accepted}${result.accepted ? "" : `, reason="${result.rejectReason}"`}`);
+    console.log(`[ai-benchmark]   raw reply (${result.rawReply ? result.rawReply.length : 0} chars${result.rawReply && result.rawReply.length >= 4000 ? "+, truncated to 4000" : ""}):\n${result.rawReply ?? "(none — transport error before any reply)"}`);
+    if (result.httpStatus === 429 || result.errorCode === "rate_limit") {
+      console.log(`[ai-benchmark] Stopping immediately: HTTP 429 from ${model}.`);
+      break;
+    }
+  }
+  console.log(`[ai-benchmark] Diagnostic results saved to ${diagPath}`);
 }
 
 async function main() {
@@ -292,6 +349,16 @@ async function main() {
   const deps = { createProvider, publicError, prepareDirectorRequest, parseEditorResponse, inspectCapabilities, prepareLayoutFonts, applyPlan, executeEditorPlan, sceneForModel, assertRequestedOutcomes };
 
   const { canvas, doc } = buildFixture();
+
+  const cli = parseCliArgs(process.argv.slice(2));
+  if (cli.prompt) {
+    if (!cli.model) throw new Error("--model is required together with --prompt.");
+    if (!models.includes(cli.model)) throw new Error(`"${cli.model}" is not one of the configured free models: ${models.join(", ")}`);
+    const repeat = Math.max(1, Math.min(10, parseInt(cli.repeat ?? "1", 10) || 1));
+    await runDiagnosticRepeat(deps, { promptId: cli.prompt, model: cli.model, repeat, canvas, doc, timeoutMs: DIRECTOR_TIMEOUT_MS });
+    return;
+  }
+
   const MAX_CALLS = 24;
 
   // Crash-resilient incremental persistence: each completed call is appended to
