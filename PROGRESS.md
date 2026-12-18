@@ -1,3 +1,43 @@
+## 2026-12-18 — Phase 8 free-model benchmark for the AI Director
+
+Benchmarked the three `:free` OpenRouter models from `OPENROUTER_MODELS` against
+8 fixed plain-English edit prompts, through the real provider path unmodified
+(`src/server/ai/providers.ts` → `prepareDirectorRequest` → `parseEditorResponse`/
+`applyPlan`/`executeEditorPlan`/`assertRequestedOutcomes`), via a new dev-only
+`scripts/ai-benchmark.mjs`. 18 of a 24-call budget were used, one call at a time
+4s+ apart, immediate stop on HTTP 429, no retries. **Cost: $0** (free-tier models
+only).
+
+Results: `nvidia/nemotron-3.5-super-vl:free` completed all 8 prompts, 6/8 accepted
+(75%) — the current best free model of the three. `recursive/flint-v1.1:free`
+also completed all 8, but only 2/8 accepted (25%): 5 of its 8 calls ran the full
+180s Director deadline without finishing (it appears to spend its token budget on
+hidden reasoning before emitting output). `z-ai/glm-5.3:free` returned HTTP 429
+on both of its independent attempts (~20 minutes apart) and was not meaningfully
+tested — its remaining 6 prompts were never attempted this session.
+
+Limits/gaps: glm-5.3 is effectively untested (2 429s, 0 real responses). A host
+process restart killed the first run mid-call, losing input/output token counts
+and the served-model string for 8 already-completed `nemotron` calls (their
+model/prompt/status/outcome were recovered intact from the console log; only
+that numeric detail is missing, and is marked "—" rather than invented).
+Incremental persistence (`docs/ai-audit/artifacts/phase8-benchmark/results.ndjson`,
+gitignored) was added to the script immediately after, so a future interruption
+cannot lose this again. Full table, by-model breakdown and failure reasons:
+`docs/ai-audit/phase8-free-model-benchmark.md`.
+
+### Next steps (Monday)
+- Retest `z-ai/glm-5.3:free` on another day — its free-tier rate limit may have
+  cleared; it has not actually been evaluated yet.
+- Look at `nemotron`'s 2 failed prompts (mute-audio: the mute was silently
+  dropped from the plan; vague: correctly asked for clarification, which is
+  arguably a pass, not a failure — worth re-classifying) and find out why the
+  mute case specifically was omitted.
+- Phase 3: compare SVG vs. procedural JSON vs. sandboxed Canvas code as
+  alternative generation targets.
+- Decide whether to push `main` (currently includes the merged Phase 7 OpenRouter
+  provider) and the `feat/phase8-benchmark` branch — neither has been pushed yet.
+
 ## 2026-12-17 — Phase 7 OpenRouter free-model provider added
 
 Added a fourth cloud adapter, `openrouter`, to `src/server/ai/providers.ts`
