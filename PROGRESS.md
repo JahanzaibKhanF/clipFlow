@@ -1,3 +1,47 @@
+## 2026-12-17 — Phase 7 OpenRouter free-model provider added
+
+Added a fourth cloud adapter, `openrouter`, to `src/server/ai/providers.ts`
+alongside the existing OpenAI/Anthropic/Gemini adapters; no other provider's
+logic changed except one additive `402` case in the shared HTTP status ladder.
+`OPENROUTER_API_KEY`/`OPENROUTER_MODELS` configure it the same way as the other
+three. A free-only guard (ID must end in `:free`, must not start with
+`openrouter/`) filters both the model listing and `validate()` through one shared
+filter point, so a non-conforming model is never listed and never reaches a
+request. Requests send one explicit `model` (never OpenRouter's `models`
+fallback array), JSON-object mode plus inline schema instructions identical to
+the OpenAI adapter, and `provider:{require_parameters:true}`; the existing bounded
+fetch, combined abort signal and size caps are reused unchanged. Handles 401/402/
+429, errors embedded in an HTTP 200 body (`{"error":{code,message}}`, mapped
+through the same safe status ladder without exposing upstream text), truncation,
+empty output and malformed JSON, all with no retries. The served model name is
+captured in `usage.servedModel` so a routing mismatch is detectable. No UI file
+needed a change — the model dropdown and Director route already render whatever
+`configuredCloudModels()` returns by name, with no hardcoded provider list.
+
+Added 8 new mocked tests to `tests/ai-providers.test.mjs` (now 20, all passing):
+free-only allowlist/validate guard, missing-credential rejection, request shape
+(single model/no fallback array/no secret in body/require_parameters/schema
+instructions/servedModel mismatch), HTTP 401/402/429/500, embedded-200 errors for
+each of those codes, truncation/empty/malformed/refusal, cancellation + timeout,
+and one full pass through the existing Director NDJSON route, `parseEditorResponse`
+and `applyPlan` with a mocked OpenRouter response. All 12 pre-existing provider
+tests still pass unchanged after the additive `402` case. `npm run test:ai`
+(97 tests), `node --test tests/ai-providers.test.mjs tests/ai-procedural.test.mjs`
+(26 tests), `npx tsc --noEmit` and `npm run build` all passed (exit 0). Grepped
+the production `.next/static` output for `OPENROUTER_API_KEY`, `OPENROUTER_MODELS`
+and `openrouter.ai/api`: zero matches, confirming the credential and endpoint stay
+server-only. `git diff --stat` touched only `src/server/ai/providers.ts` (+33/-9)
+and `tests/ai-providers.test.mjs` (+98/-1); no editor/compositor/export/drawing/
+layout file was touched. Report: docs/ai-audit/phase7-openrouter.md. Logs:
+docs/ai-audit/artifacts/phase7-openrouter/ (ignored).
+
+**Not verified**: no live OpenRouter account, no real free-model request, no
+confirmation that `provider.require_parameters` or the embedded-200-error shape
+behaves this way against a real account, no manual browser check of the model
+dropdown with a real key set, and no judgment on any free model's actual editing
+quality. This is a mock-verified transport/safety foundation only, matching the
+existing Phase 5 cloud-adapter caveat.
+
 ## 2026-12-04 — Phase 6 provider-led architecture revision verified
 
 Review confirmed finite phrase grammar was always attempted, lexical routing could

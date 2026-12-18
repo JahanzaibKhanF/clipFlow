@@ -1,15 +1,16 @@
 import 'server-only';
 import { Ollama } from "ollama";
 
-export type ProviderId = 'ollama' | 'openai' | 'anthropic' | 'gemini';
+export type ProviderId = 'ollama' | 'openai' | 'anthropic' | 'gemini' | 'openrouter';
 export type ModelInfo = { name: string; size?: number; provider?: ProviderId; capabilities?: { streaming: boolean; structuredOutput: string } };
 export type GenerationInput = { model: string; messages: {role:string;content:string}[]; schema?: object; maxTokens: number; contextSize?: number };
-export type Usage = { inputTokens?: number; outputTokens?: number; loadMs?: number; promptMs?: number; generationMs?: number; wallMs: number; doneReason: string; tokensPerSecond?: number; structuredOutput?: string; requestChars?: number };
+export type Usage = { inputTokens?: number; outputTokens?: number; loadMs?: number; promptMs?: number; generationMs?: number; wallMs: number; doneReason: string; tokensPerSecond?: number; structuredOutput?: string; requestChars?: number; servedModel?: string };
 export type GenerationEvent = { type:'delta'; text:string } | { type:'finish'; usage:Usage; truncated:boolean };
 const CLOUD = {
   openai: { key:'OPENAI_API_KEY', models:'OPENAI_MODELS', streaming:false, structuredOutput:'json-object + schema instructions' },
   anthropic: { key:'ANTHROPIC_API_KEY', models:'ANTHROPIC_MODELS', streaming:false, structuredOutput:'json-schema when portable; schema instructions otherwise' },
   gemini: { key:'GEMINI_API_KEY', models:'GEMINI_MODELS', streaming:false, structuredOutput:'json-schema when portable; schema instructions otherwise' },
+  openrouter: { key:'OPENROUTER_API_KEY', models:'OPENROUTER_MODELS', streaming:false, structuredOutput:'json-object + schema instructions' },
 } as const;
 export class ProviderError extends Error {
   constructor(public code:string, message:string, public status=502) { super(message); this.name='ProviderError'; }
@@ -20,15 +21,19 @@ export function publicError(error:unknown):ProviderError {
   return new ProviderError('unavailable','The AI provider could not finish. Check its connection and server configuration.',503);
 }
 export function selection(model: string, provider?: unknown):{provider:ProviderId;model:string} {
-  const match=/^(ollama|openai|anthropic|gemini)::(.+)$/.exec(model);
+  const match=/^(ollama|openai|anthropic|gemini|openrouter)::(.+)$/.exec(model);
   const id=provider??match?.[1]??'ollama';
-  if(!['ollama','openai','anthropic','gemini'].includes(String(id)) || (match&&provider&&provider!==match[1]))throw new ProviderError('selection','Invalid AI provider selection.',400);
+  if(!['ollama','openai','anthropic','gemini','openrouter'].includes(String(id)) || (match&&provider&&provider!==match[1]))throw new ProviderError('selection','Invalid AI provider selection.',400);
   const name=match?.[2]??model;
   if(!name||name.length>200||/[\r\n]/.test(name))throw new ProviderError('selection','Choose a valid model.',400);
   return {provider:id as ProviderId,model:name};
 }
+// OpenRouter proxies paid providers under the same catalog; only ":free" models,
+// never the "openrouter/" auto-router aliases, may be listed or requested.
+const freeOpenRouterModel=(id:string)=>id.endsWith(':free')&&!id.startsWith('openrouter/');
 function cloudModels(provider:Exclude<ProviderId,'ollama'>):string[] {
-  return (process.env[CLOUD[provider].models]??'').split(',').map(s=>s.trim()).filter(s=>s&&s.length<=200);
+  const ids=(process.env[CLOUD[provider].models]??'').split(',').map(s=>s.trim()).filter(s=>s&&s.length<=200);
+  return provider==='openrouter'?ids.filter(freeOpenRouterModel):ids;
 }
 export function configuredCloudModels():ModelInfo[] {
   return (Object.keys(CLOUD) as Exclude<ProviderId,'ollama'>[]).flatMap(provider=>process.env[CLOUD[provider].key]?.trim()?cloudModels(provider).map(model=>({name:`${provider}::${model}`,provider,capabilities:{streaming:CLOUD[provider].streaming,structuredOutput:CLOUD[provider].structuredOutput}})):[]);
@@ -110,16 +115,22 @@ export function createProvider(id:ProviderId, signal:AbortSignal, transport:type
       }else if(id==='anthropic'){
         url='https://api.anthropic.com/v1/messages';headers['x-api-key']=key;headers['anthropic-version']='2023-06-01';
         body={model:input.model,system:system+schemaInstructions,messages,max_tokens:input.maxTokens,stream:false,...(nativeSchema?{output_config:{format:{type:'json_schema',schema:input.schema}}}:{})};
-      }else{
+      }else if(id==='gemini'){
         url=`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(input.model)}:generateContent`;headers['x-goog-api-key']=key;
         body={systemInstruction:{parts:[{text:system+schemaInstructions}]},contents:messages.map(m=>({role:m.role==='assistant'?'model':'user',parts:[{text:m.content}]})),generationConfig:{maxOutputTokens:input.maxTokens,...(input.schema?{responseMimeType:'application/json',...(nativeSchema?{responseJsonSchema:input.schema}:{})}:{})}};
+      }else{
+        // Same JSON mode + schema instructions as the OpenAI adapter. A single explicit
+        // "model" (never OpenRouter's multi-model "models" fallback array) plus
+        // provider.require_parameters keeps routing to providers that honor json_object.
+        url='https://openrouter.ai/api/v1/chat/completions';headers.Authorization=`Bearer ${key}`;
+        body={model:input.model,messages:input.schema?[{role:'system',content:`${system}\nReturn JSON matching this schema: ${JSON.stringify(input.schema)}`},...messages]:input.messages,max_tokens:input.maxTokens,stream:false,provider:{require_parameters:true},...(input.schema?{response_format:{type:'json_object'}}:{})};
       }
       let response:Response;
       try{response=await boundedFetch(url,{method:'POST',headers,body:JSON.stringify(body),redirect:'error'});}catch(e){throw publicError(e);}
       if(!response.ok){
         await response.body?.cancel();
         const status=response.status;
-        throw new ProviderError(status===429?'rate_limit':status===401||status===403?'authentication':'provider_request',`${id} request failed (HTTP ${status}). ${status===429?'Rate or quota limit reached.':status===401||status===403?'Check server credentials and model access.':'Check model and structured-output compatibility.'}`,status===429?429:502);
+        throw new ProviderError(status===429?'rate_limit':status===402?'payment_required':status===401||status===403?'authentication':'provider_request',`${id} request failed (HTTP ${status}). ${status===429?'Rate or quota limit reached.':status===402?'Payment required; check account credits.':status===401||status===403?'Check server credentials and model access.':'Check model and structured-output compatibility.'}`,status===429?429:status===402?402:502);
       }
       // Bound response memory; never return upstream errors, headers or credentials.
       if(!response.body)throw new ProviderError('incomplete','Provider returned no response body.');
@@ -134,17 +145,30 @@ export function createProvider(id:ProviderId, signal:AbortSignal, transport:type
       }else if(id==='anthropic'){
         reason=data.stop_reason;text=data.content?.filter((p:{type:string})=>p.type==='text').map((p:{text:string})=>p.text).join('');
         usage={inputTokens:data.usage?.input_tokens,outputTokens:data.usage?.output_tokens};
-      }else{
+      }else if(id==='gemini'){
         const candidate=data.candidates?.[0];reason=candidate?.finishReason;
         text=candidate?.content?.parts?.filter((p:{thought?:boolean})=>!p.thought).map((p:{text?:string})=>p.text??'').join('');
         usage={inputTokens:data.usageMetadata?.promptTokenCount,outputTokens:data.usageMetadata?.candidatesTokenCount};
+      }else{
+        // OpenRouter proxies many backends: a request-level failure can still arrive as
+        // HTTP 200 with an "error" body instead of a non-2xx status. Caught before any
+        // choice is trusted, using the same safe, upstream-text-free status mapping.
+        if(data.error){
+          const status=typeof data.error.code==='number'?data.error.code:502;
+          throw new ProviderError(status===429?'rate_limit':status===402?'payment_required':status===401||status===403?'authentication':'provider_request',`openrouter reported an error (code ${status}). ${status===429?'Rate or quota limit reached.':status===402?'Payment required; check account credits.':status===401||status===403?'Check server credentials and model access.':'Check model and structured-output compatibility.'}`,status===429?429:status===402?402:502);
+        }
+        const choice=data.choices?.[0];reason=choice?.finish_reason;
+        if(choice?.message?.refusal||reason==='content_filter')throw new ProviderError('refused','The provider declined this request.');
+        text=choice?.message?.content;
+        // OpenRouter can route to a different model than requested; surface it so a mismatch is detectable.
+        usage={inputTokens:data.usage?.prompt_tokens,outputTokens:data.usage?.completion_tokens,servedModel:typeof data.model==='string'?data.model:undefined};
       }
       const truncated=['length','max_tokens','MAX_TOKENS'].includes(reason);
       if(!truncated&&!['stop','end_turn','STOP'].includes(reason))throw new ProviderError('incomplete','Provider stopped without a complete text response.');
       if(typeof text!=='string'||(!text.trim()&&!truncated))throw new ProviderError('empty','Provider returned no usable text.');
       if(text.length>100000)throw new ProviderError('size','Generated response exceeded its size limit.');
       if(text)yield {type:'delta',text};
-      yield {type:'finish',truncated,usage:{...usage,wallMs:performance.now()-started,doneReason:truncated?'length':reason,structuredOutput:!input.schema?'text':id==='openai'?'json-object':nativeSchema?'json-schema':id==='gemini'?'json + schema instructions':'schema instructions',requestChars:JSON.stringify(body).length}};
+      yield {type:'finish',truncated,usage:{...usage,wallMs:performance.now()-started,doneReason:truncated?'length':reason,structuredOutput:!input.schema?'text':id==='openai'||id==='openrouter'?'json-object':nativeSchema?'json-schema':id==='gemini'?'json + schema instructions':'schema instructions',requestChars:JSON.stringify(body).length}};
     },
   };
 }
