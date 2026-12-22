@@ -3,7 +3,13 @@ import { Ollama } from "ollama";
 
 export type ProviderId = 'ollama' | 'openai' | 'anthropic' | 'gemini' | 'openrouter';
 export type ModelInfo = { name: string; size?: number; provider?: ProviderId; capabilities?: { streaming: boolean; structuredOutput: string } };
-export type GenerationInput = { model: string; messages: {role:string;content:string}[]; schema?: object; maxTokens: number; contextSize?: number; reasoning?: {enabled?:boolean;max_tokens?:number} };
+// content stays string for every existing caller (Director included). The array form is
+// additive, for a caller that needs to send an image (e.g. the graphics-agent refine route) —
+// only the openai/openrouter branches below pass an array through in the OpenAI-compatible
+// image_url shape; anthropic/gemini use different multimodal shapes and are unaffected
+// either way, since no caller sends them array content.
+export type MessageContent = string | Array<{type:'text';text:string} | {type:'image_url';image_url:{url:string}}>;
+export type GenerationInput = { model: string; messages: {role:string;content:MessageContent}[]; schema?: object; maxTokens: number; contextSize?: number; reasoning?: {enabled?:boolean;max_tokens?:number} };
 export type Usage = { inputTokens?: number; outputTokens?: number; loadMs?: number; promptMs?: number; generationMs?: number; wallMs: number; doneReason: string; tokensPerSecond?: number; structuredOutput?: string; requestChars?: number; servedModel?: string };
 export type GenerationEvent = { type:'delta'; text:string } | { type:'finish'; usage:Usage; truncated:boolean };
 const CLOUD = {
@@ -79,7 +85,10 @@ export function createProvider(id:ProviderId, signal:AbortSignal, transport:type
       async validate(model){const {models}=await client.list();if(!models.some(m=>m.name===model&&localModel(m)))throw new ProviderError('model','That local model is no longer installed. Refresh models and choose an installed model.',409);if(!(await client.show({model})).capabilities.includes('completion'))throw new ProviderError('model','Choose a text-generation model.',409);},
       async *generate(input){
         const start=performance.now();let complete=false;
-        const stream=await client.chat({model:input.model,messages:input.messages,format:input.schema,stream:true,keep_alive:'10m',options:{temperature:0,num_ctx:input.contextSize??8192,num_predict:input.maxTokens}});
+        // Ollama has no multimodal-array-content caller and no such support; coercing to
+        // string keeps this branch's existing behavior exactly, for every existing caller.
+        const messages=input.messages.map(m=>({role:m.role,content:typeof m.content==='string'?m.content:JSON.stringify(m.content)}));
+        const stream=await client.chat({model:input.model,messages,format:input.schema,stream:true,keep_alive:'10m',options:{temperature:0,num_ctx:input.contextSize??8192,num_predict:input.maxTokens}});
         for await(const chunk of stream){
           if(chunk.message.content)yield {type:'delta',text:chunk.message.content};
           if(chunk.done){complete=true;yield {type:'finish',truncated:chunk.done_reason==='length',usage:{wallMs:performance.now()-start,loadMs:(chunk.load_duration??0)/1e6,promptMs:(chunk.prompt_eval_duration??0)/1e6,generationMs:(chunk.eval_duration??0)/1e6,inputTokens:chunk.prompt_eval_count,outputTokens:chunk.eval_count,tokensPerSecond:chunk.eval_duration?chunk.eval_count/(chunk.eval_duration/1e9):undefined,doneReason:chunk.done_reason}};}

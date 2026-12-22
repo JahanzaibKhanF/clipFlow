@@ -1,4 +1,5 @@
 import { createProvider, selection, publicError, ProviderError } from '../../../../src/server/ai/providers';
+import { MAX_CODE, DEFAULT_MODEL, HELPERS_DESCRIPTION, CODE_RULES, localOnly } from './shared';
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
@@ -6,16 +7,15 @@ export const dynamic = 'force-dynamic';
 // /api/ai/procedural. Asks the model for ONE Canvas-2D drawing function as JSON; the
 // returned code is only ever executed client-side, inside the sandbox described in
 // docs/ai-audit/prototypes/graphics-agent-prototype.html — this route never runs it.
-const SYSTEM = 'Return ONLY compact JSON: {"code":"<source>"}. "code" is the complete source of one JavaScript function named draw with exactly this signature: function draw(ctx, t, w, h) { ... }. ctx is a Canvas 2D rendering context; t is the current time in seconds, looping every 3 seconds (0 <= t < 3); w and h are the canvas width and height in pixels. Draw one complete frame of a flat, simple cartoon-style illustration using only Canvas 2D drawing calls (fillRect, arc, bezierCurveTo, fillStyle, strokeStyle, gradients, paths, etc.). Never reference the DOM, window, network, timers, workers, imports or eval — only the ctx argument and plain JavaScript math/logic. The animation must loop seamlessly: draw(ctx,0,w,h) and draw(ctx,3,w,h) must look identical. No prose, no markdown fences, no comments about what you are doing — return only the JSON object.';
-const SCHEMA = { type: 'object', additionalProperties: false, required: ['code'], properties: { code: { type: 'string' } } };
-const MAX_CODE = 20000;
-const DEFAULT_MODEL = 'openrouter::nvidia/nemotron-3.5-super-vl:free';
+//
+// GENERAL guidance only — no subject-specific content. The same prompt applies to every
+// request regardless of what's being drawn.
+const SYSTEM = `Return ONLY compact JSON: {"code":"<source>"}. "code" is the complete source of one JavaScript function named draw with exactly this signature: function draw(ctx, t, w, h) { ... }. ctx is a Canvas 2D rendering context; t is the current time in seconds, looping every 3 seconds (0 <= t < 3); w and h are the canvas width and height in pixels.
 
-function localOnly(request: Request) {
-  if (process.env.NODE_ENV !== 'development') return new Response('Local AI is available in development only.', { status: 404 });
-  const url = new URL(request.url), origin = request.headers.get('origin');
-  if (!['localhost', '127.0.0.1', '[::1]'].includes(url.hostname) || (origin && origin !== url.origin)) return new Response('Open the experiment on localhost to use local AI.', { status: 403 });
-}
+Build the scene in layers, back to front: a background, then a ground/floor, then the main subject built from SEVERAL simple shapes (not one blob), then secondary details on top. The subject should fill a good part of the frame — avoid drawing it tiny in a large empty canvas. Use many simple shapes rather than one complex path. Animate using t (position, rotation, scale, or color) so the scene is clearly moving, not static.
+
+${HELPERS_DESCRIPTION} ${CODE_RULES} No prose, no markdown fences, no comments about what you are doing — return only the JSON object.`;
+const SCHEMA = { type: 'object', additionalProperties: false, required: ['code'], properties: { code: { type: 'string' } } };
 
 export async function POST(request: Request) {
   const blocked = localOnly(request); if (blocked) return blocked;
