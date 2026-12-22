@@ -126,13 +126,32 @@ same one-call-at-a-time pacing, same ≥4s gap, same immediate stop on HTTP 429,
 only guard, same incremental-persistence/resume sidecar (built specifically after Phase 8's
 process-restart data loss, so this benchmark inherits that resilience from day one).
 
-**Call budget.** The hard cap is 24 live calls, matching Phase 8's stated policy. 8 prompts ×
-3 options × 3 free models (72) does not fit. Proposed v1 budget: **8 prompts × 3 options ×
-1 model = 24 calls exactly**, using `nvidia/nemotron-3.5-super-vl:free` — the model Phase 8
-already found to be the current best of the three free models on the Director's native-edit
-prompts (6/8 applied, 1/1 correct clarification). Comparing the other two models across all
-three graphics options is an explicit follow-up once this v1 pass is reviewed, not part of
-this 24-call budget. Option C is not runnable at all until §2 is actually built — see §4.
+**Call budget, split into two stages so option C never spends calls on a sandbox that may
+not be worth building.** The hard cap is 24 live calls, matching Phase 8's stated policy.
+
+- **Stage 1 — A and B only.** 8 prompts × 2 options (A, B) × 1 model
+  (`nvidia/nemotron-3.5-super-vl:free` — the model Phase 8 already found to be the current
+  best of the three free models on the Director's native-edit prompts: 6/8 applied, 1/1
+  correct clarification) = **16 calls**, leaving **8 calls in reserve** for retries (a 429,
+  a timeout, or a malformed response worth re-running once, still inside the 24-call cap —
+  not an excuse to loop until something passes). Both A and B already exist and are
+  already tested; this stage needs no new code beyond the benchmark script itself.
+- **Stage 2 — option C, conditional.** Only run if Stage 1's results show a concrete gap C
+  could plausibly close (see §4) — e.g. prompts where A and B's schemas structurally can't
+  express what was asked, or where both fail validation for reasons specific to their fixed
+  primitive sets rather than model quality. Stage 2 is also gated on §2's sandbox actually
+  being built first; it cannot run before that exists. If Stage 1 leaves no reserve calls
+  (all 8 spent on retries) and Stage 2 is warranted, that's a new 8-prompt/1-option call
+  budget to request separately, not something to squeeze out of Stage 1's leftovers.
+- Comparing the other two free models across whichever options ran is an explicit follow-up
+  after either stage is reviewed, never bundled into the same 24-call budget as that stage.
+
+**Limitation: this benchmark, as scoped, tests one model.** Every result from Stage 1 (and
+Stage 2, if it runs) reflects only `nvidia/nemotron-3.5-super-vl:free`'s behavior on these 8
+prompts at the time it ran — it says nothing about `z-ai/glm-5.3:free`, `recursive/flint-v1.1:free`,
+any paid model, or how nemotron itself performs on different prompts. Treat "A passed, B
+failed" (or vice versa) as evidence about this one model, not a general verdict on the
+representation, until the model-comparison follow-up above actually runs.
 
 **The 8 prompts** (same text sent to all three options and, within budget, all tested models):
 1. "Draw a simple five-pointed star."
@@ -178,7 +197,7 @@ pixels), already renders through the same compositor as every other layer, and a
 unit + browser test coverage. Its only demonstrated problem is *live model reliability* —
 Phase 4's three live failures (invalid group properties, missing parents, mirror cycles) were
 never revisited. The highest-value, lowest-risk next step is re-running B's existing,
-unmodified validator against the free models already configured (via the benchmark in §3) and,
+unmodified validator against the free model already configured (§3's Stage 1) and,
 if the same failure classes recur, tightening the *system prompt's explanation* of those
 specific constraints — not loosening `compileDrawing`'s checks to let bad output through.
 
@@ -186,10 +205,10 @@ C requires building an entire new subsystem (§2) before a single prompt can be 
 representation that — even if it works perfectly — produces opaque pixels or markup the user
 cannot keep editing, strictly less useful to the product than B's native layers. C's real
 selling point (arbitrary imperative logic: loops, math, procedural variation) is plausible but
-unproven. The right sequence is: run the cheap, zero-new-infrastructure half of this benchmark
-(A and B, both already built) first, and only fund C's sandbox if that benchmark shows a
-concrete gap — recognizable subjects B's schema structurally can't express, say — that C could
-plausibly close. Building C speculatively, before that evidence exists, is the main thing this
+unproven. The right sequence is exactly §3's two-stage split: run Stage 1 (A and B, both
+already built, zero new infrastructure) first, and only fund C's sandbox plus Stage 2 if that
+stage shows a concrete gap — recognizable subjects B's schema structurally can't express, say —
+that C could plausibly close. Building C speculatively, before that evidence exists, is the main thing this
 recommendation argues against.
 
 **Validation stays strict, with no prompt-specific rules**, matching how every existing
