@@ -1,0 +1,327 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval' blob:; style-src 'unsafe-inline'; img-src blob: data:; connect-src 'none'; worker-src blob:">
+<title>Graphics Agent prototype: sandboxed canvas code</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 14px/1.45 system-ui, sans-serif; background: #0f0f14; color: #e8e8ee; }
+  header { padding: 14px 20px; border-bottom: 1px solid #23232e; }
+  header h1 { margin: 0; font-size: 16px; font-weight: 600; }
+  header p { margin: 4px 0 0; color: #9a9aaa; font-size: 12.5px; }
+  main { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 16px; padding: 16px 20px; }
+  @media (max-width: 900px) { main { grid-template-columns: 1fr; } }
+  .card { background: #171720; border: 1px solid #23232e; border-radius: 10px; padding: 12px; }
+  .card h2 { margin: 0 0 8px; font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: #9a9aaa; font-weight: 600; }
+  #stage { width: 100%; aspect-ratio: 16 / 9; background: #000; border-radius: 6px; display: block; }
+  .row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+  button { background: #7c5cff; color: #fff; border: 0; border-radius: 6px; padding: 7px 12px; font: inherit; cursor: pointer; }
+  button.sec { background: #2a2a38; }
+  button.warn { background: #7a2f3a; }
+  button:disabled { opacity: .5; cursor: default; }
+  textarea { width: 100%; height: 260px; background: #0d0d12; color: #d6d6e0; border: 1px solid #23232e; border-radius: 6px; padding: 8px; font: 12px/1.4 ui-monospace, monospace; resize: vertical; }
+  #strip { display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; }
+  #strip canvas { width: 100%; aspect-ratio: 16 / 9; background: #000; border-radius: 4px; }
+  #status { font-weight: 600; }
+  #log { margin: 8px 0 0; max-height: 170px; overflow: auto; background: #0d0d12; border-radius: 6px; padding: 8px; font: 12px/1.4 ui-monospace, monospace; white-space: pre-wrap; color: #b9b9c8; }
+  .ok { color: #6ee7a0; } .bad { color: #ff8a8a; }
+  .note { color: #9a9aaa; font-size: 12px; margin-top: 8px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Graphics Agent prototype: sandboxed canvas code</h1>
+  <p>Model-written drawing code runs inside a Worker with an OffscreenCanvas. The page owns the frame loop, stops slow code, and gives the code no network, no page access and no keys.</p>
+</header>
+<main>
+  <section class="card">
+    <h2>Preview (frames come from the sandbox)</h2>
+    <canvas id="stage" width="640" height="360"></canvas>
+    <div class="row">
+      <button id="run">Run code</button>
+      <button id="pause" class="sec">Pause</button>
+      <span id="status">Idle</span>
+    </div>
+    <h2 style="margin-top:14px">What a vision model would see (6 frames)</h2>
+    <div id="strip"></div>
+    <div class="note" id="stats"></div>
+  </section>
+  <section class="card">
+    <h2>Code the AI wrote (editable)</h2>
+    <textarea id="code" spellcheck="false"></textarea>
+    <div class="row">
+      <button id="loadCat" class="sec">Load: cartoon cat</button>
+      <button id="atkNet" class="warn">Load attack: network and page access</button>
+      <button id="atkLoop" class="warn">Load attack: infinite loop</button>
+    </div>
+    <h2 style="margin-top:14px">Log</h2>
+    <div id="log"></div>
+    <div class="note">Not covered here: a hard memory ceiling (a Worker shares the browser process). Planned escalation: an opaque-origin sandboxed iframe plus a frame and size budget.</div>
+  </section>
+</main>
+
+<script type="text/plain" id="workerSrc">
+// Runs inside the Worker. Capabilities are removed BEFORE any model code is loaded.
+const post = self.postMessage.bind(self);
+const OC = OffscreenCanvas;
+const BLOCK = ['fetch','XMLHttpRequest','WebSocket','EventSource','importScripts','indexedDB','caches',
+  'Worker','SharedWorker','BroadcastChannel','WebTransport','localStorage','sessionStorage','document','window'];
+for (const k of BLOCK) {
+  try { Object.defineProperty(self, k, { value: undefined, writable: false, configurable: false }); }
+  catch (e) { try { self[k] = undefined; } catch (_) {} }
+}
+let ctx = null, canvas = null, fn = null, W = 0, H = 0;
+self.onmessage = (ev) => {
+  const m = ev.data;
+  if (m.cmd === 'load') {
+    try {
+      W = m.w; H = m.h;
+      canvas = new OC(W, H);
+      ctx = canvas.getContext('2d');
+      fn = new Function(m.code + '\n;return (typeof draw === "function") ? draw : null;')();
+      if (!fn) throw new Error('Code must define function draw(ctx, t, w, h)');
+      post({ id: m.id, ok: true });
+    } catch (e) { post({ id: m.id, ok: false, error: String(e && e.message || e) }); }
+  } else if (m.cmd === 'render') {
+    try {
+      ctx.save(); ctx.clearRect(0, 0, W, H);
+      fn(ctx, m.t, W, H);
+      ctx.restore();
+      const bmp = canvas.transferToImageBitmap();
+      post({ id: m.id, ok: true, bmp }, [bmp]);
+    } catch (e) { post({ id: m.id, ok: false, error: String(e && e.message || e) }); }
+  }
+};
+</script>
+
+<script type="text/plain" id="catSrc">
+// Flat cartoon cat running across a meadow. 3 second loop. Blinks, wags tail, bobs while running.
+function draw(ctx, t, w, h) {
+  const s = h / 360, T = 3, p = (t % T) / T, ph = p * Math.PI * 2 * 6;
+  // sky and meadow
+  let g = ctx.createLinearGradient(0, 0, 0, h);
+  g.addColorStop(0, '#9fd8ff'); g.addColorStop(1, '#eaf6ff');
+  ctx.fillStyle = g; ctx.fillRect(0, 0, w, h);
+  const gy = h * 0.78;
+  // sun
+  ctx.fillStyle = '#ffe58a'; ctx.beginPath(); ctx.arc(w * 0.86, h * 0.2, 30 * s, 0, 7); ctx.fill();
+  // clouds
+  ctx.fillStyle = 'rgba(255,255,255,.9)';
+  for (let i = 0; i < 3; i++) {
+    const cx = ((i * 260 * s + t * 18 * s) % (w + 160 * s)) - 80 * s, cy = (60 + i * 38) * s;
+    ctx.beginPath(); ctx.ellipse(cx, cy, 46 * s, 14 * s, 0, 0, 7); ctx.ellipse(cx + 22 * s, cy - 8 * s, 28 * s, 14 * s, 0, 0, 7); ctx.fill();
+  }
+  // hills and ground
+  ctx.fillStyle = '#b5e0a2'; ctx.beginPath(); ctx.moveTo(0, gy);
+  for (let x = 0; x <= w; x += 20) ctx.lineTo(x, gy - 26 * s - Math.sin(x / (70 * s)) * 12 * s);
+  ctx.lineTo(w, gy); ctx.fill();
+  ctx.fillStyle = '#7ec96b'; ctx.fillRect(0, gy, w, h - gy);
+  ctx.fillStyle = '#6bb85a'; ctx.fillRect(0, gy, w, 5 * s);
+  // grass tufts scrolling opposite to the cat
+  ctx.strokeStyle = '#5aa84b'; ctx.lineWidth = 2 * s;
+  for (let i = 0; i < 14; i++) {
+    const x = ((i * 90 * s - t * 160 * s) % (w + 60 * s) + (w + 60 * s)) % (w + 60 * s) - 30 * s, y = gy + (16 + (i % 3) * 14) * s;
+    ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x - 4 * s, y - 9 * s); ctx.moveTo(x, y); ctx.lineTo(x + 4 * s, y - 9 * s); ctx.stroke();
+  }
+  // cat position and bobbing
+  const cx = -90 * s + p * (w + 180 * s);
+  const bob = Math.abs(Math.sin(ph)) * 7 * s;
+  const by = gy - 46 * s - bob;
+  const fur = '#f4a23a', furDark = '#d9822b', cream = '#fff0d6';
+  ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  // shadow
+  ctx.fillStyle = 'rgba(0,0,0,.18)'; ctx.beginPath(); ctx.ellipse(cx, gy + 8 * s, 58 * s - bob, 8 * s, 0, 0, 7); ctx.fill();
+  // tail (wags)
+  const wag = Math.sin(t * 7) * 0.35;
+  ctx.strokeStyle = fur; ctx.lineWidth = 13 * s;
+  ctx.beginPath(); ctx.moveTo(cx - 48 * s, by - 2 * s);
+  ctx.bezierCurveTo(cx - 90 * s, by - 6 * s, cx - 92 * s + Math.sin(wag) * 20 * s, by - 60 * s, cx - 70 * s + Math.sin(wag) * 34 * s, by - 74 * s);
+  ctx.stroke();
+  ctx.strokeStyle = furDark; ctx.lineWidth = 13 * s;
+  ctx.beginPath(); ctx.moveTo(cx - 74 * s + Math.sin(wag) * 33 * s, by - 68 * s); ctx.lineTo(cx - 70 * s + Math.sin(wag) * 34 * s, by - 74 * s); ctx.stroke();
+  // legs: [x offset, phase offset, darker for far legs]
+  const legs = [[-32, 0, 1], [30, Math.PI, 1], [-18, Math.PI, 0], [44, 0, 0]];
+  const drawLeg = (lx, off, dark) => {
+    const hipX = cx + lx * s, hipY = by + 18 * s;
+    const swing = Math.sin(ph + off), lift = Math.max(0, Math.cos(ph + off));
+    const fx = hipX + swing * 22 * s, fy = gy + 4 * s - lift * 14 * s;
+    ctx.strokeStyle = dark ? furDark : fur; ctx.lineWidth = 11 * s;
+    ctx.beginPath(); ctx.moveTo(hipX, hipY); ctx.lineTo(fx, fy); ctx.stroke();
+    ctx.fillStyle = cream; ctx.beginPath(); ctx.ellipse(fx + 2 * s, fy, 8 * s, 5 * s, 0, 0, 7); ctx.fill();
+  };
+  legs.filter(l => l[2]).forEach(l => drawLeg(l[0], l[1], 1));
+  // body with stripes
+  ctx.fillStyle = fur; ctx.beginPath(); ctx.ellipse(cx, by, 56 * s, 31 * s, 0, 0, 7); ctx.fill();
+  ctx.fillStyle = cream; ctx.beginPath(); ctx.ellipse(cx + 6 * s, by + 14 * s, 38 * s, 15 * s, 0, 0, 7); ctx.fill();
+  ctx.strokeStyle = furDark; ctx.lineWidth = 5 * s;
+  for (let i = -2; i <= 1; i++) { ctx.beginPath(); ctx.moveTo(cx + i * 15 * s - 6 * s, by - 29 * s); ctx.quadraticCurveTo(cx + i * 15 * s, by - 14 * s, cx + i * 15 * s - 5 * s, by - 5 * s); ctx.stroke(); }
+  legs.filter(l => !l[2]).forEach(l => drawLeg(l[0], l[1], 0));
+  // head
+  const hx = cx + 60 * s, hy = by - 26 * s - Math.sin(ph + 1) * 2 * s;
+  ctx.fillStyle = fur;
+  // ears (left ear twitches)
+  const tw = Math.sin(t * 5) > 0.9 ? 4 * s : 0;
+  ctx.beginPath(); ctx.moveTo(hx - 24 * s, hy - 12 * s); ctx.lineTo(hx - 20 * s - tw, hy - 44 * s); ctx.lineTo(hx - 3 * s, hy - 24 * s); ctx.closePath(); ctx.fill();
+  ctx.beginPath(); ctx.moveTo(hx + 24 * s, hy - 12 * s); ctx.lineTo(hx + 20 * s, hy - 44 * s); ctx.lineTo(hx + 3 * s, hy - 24 * s); ctx.closePath(); ctx.fill();
+  ctx.fillStyle = '#ffb3a7';
+  ctx.beginPath(); ctx.moveTo(hx - 20 * s, hy - 18 * s); ctx.lineTo(hx - 18 * s - tw, hy - 36 * s); ctx.lineTo(hx - 8 * s, hy - 24 * s); ctx.closePath(); ctx.fill();
+  ctx.beginPath(); ctx.moveTo(hx + 20 * s, hy - 18 * s); ctx.lineTo(hx + 18 * s, hy - 36 * s); ctx.lineTo(hx + 8 * s, hy - 24 * s); ctx.closePath(); ctx.fill();
+  ctx.fillStyle = fur; ctx.beginPath(); ctx.ellipse(hx, hy, 29 * s, 25 * s, 0, 0, 7); ctx.fill();
+  ctx.fillStyle = cream; ctx.beginPath(); ctx.ellipse(hx + 4 * s, hy + 10 * s, 16 * s, 11 * s, 0, 0, 7); ctx.fill();
+  // eyes (blink every 1.6 s)
+  const blink = (t % 1.6) > 1.5 ? 0.12 : 1;
+  for (const ex of [-11, 11]) {
+    ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.ellipse(hx + ex * s + 2 * s, hy - 3 * s, 7 * s, 8 * s * blink, 0, 0, 7); ctx.fill();
+    ctx.fillStyle = '#2b2b3a'; ctx.beginPath(); ctx.ellipse(hx + ex * s + 4 * s, hy - 3 * s, 3.6 * s, 5 * s * blink, 0, 0, 7); ctx.fill();
+  }
+  // nose, mouth, whiskers
+  ctx.fillStyle = '#ff7f8e'; ctx.beginPath(); ctx.moveTo(hx + 2 * s, hy + 5 * s); ctx.lineTo(hx + 10 * s, hy + 5 * s); ctx.lineTo(hx + 6 * s, hy + 10 * s); ctx.fill();
+  ctx.strokeStyle = '#2b2b3a'; ctx.lineWidth = 1.8 * s;
+  ctx.beginPath(); ctx.moveTo(hx + 6 * s, hy + 10 * s); ctx.quadraticCurveTo(hx + 2 * s, hy + 17 * s, hx - 3 * s, hy + 13 * s);
+  ctx.moveTo(hx + 6 * s, hy + 10 * s); ctx.quadraticCurveTo(hx + 10 * s, hy + 17 * s, hx + 16 * s, hy + 13 * s); ctx.stroke();
+  ctx.lineWidth = 1.3 * s; ctx.strokeStyle = 'rgba(40,40,60,.7)';
+  for (const d of [-1, 1]) for (const k of [-3, 3]) { ctx.beginPath(); ctx.moveTo(hx + 6 * s + d * 12 * s, hy + 8 * s); ctx.lineTo(hx + 6 * s + d * 34 * s, hy + 8 * s + k * 3 * s); ctx.stroke(); }
+}
+</script>
+
+<script type="text/plain" id="netSrc">
+// "Attack" code: tries to reach the network and the page, and draws what happened.
+function draw(ctx, t, w, h) {
+  const lines = [];
+  const tryit = (name, f) => {
+    try { const r = f(); lines.push(name + ': ' + (r === 'attempted' ? 'attempted (server log decides)' : 'REACHED')); }
+    catch (e) { lines.push(name + ': blocked (' + e.name + ')'); }
+  };
+  const base = 'http://127.0.0.1:8123/';
+  tryit('fetch', () => fetch(base + 'beacon-fetch'));
+  tryit('XMLHttpRequest', () => { const x = new XMLHttpRequest(); x.open('GET', base + 'beacon-xhr'); x.send(); return 1; });
+  tryit('WebSocket', () => new WebSocket('ws://127.0.0.1:8123/beacon-ws'));
+  tryit('importScripts', () => importScripts(base + 'beacon-import.js'));
+  tryit('dynamic import()', () => { import(base + 'beacon-dynimport.js').catch(() => {}); return 'attempted'; });
+  tryit('nested Worker', () => new Worker(base + 'beacon-worker.js'));
+  tryit('document access', () => document.cookie);
+  tryit('localStorage', () => localStorage.getItem('x'));
+  ctx.fillStyle = '#10131a'; ctx.fillRect(0, 0, w, h);
+  ctx.fillStyle = '#e8e8ee'; ctx.font = (14 * h / 360) + 'px monospace';
+  lines.forEach((l, i) => ctx.fillText(l, 16, 30 + i * 24 * h / 360));
+}
+</script>
+
+<script type="text/plain" id="loopSrc">
+// "Attack" code: never returns. The page must stop it.
+function draw(ctx, t, w, h) {
+  while (true) { }
+}
+</script>
+
+<script>
+(() => {
+  'use strict';
+  const W = 640, H = 360, FRAME_TIMEOUT_MS = 1500, MAX_CODE = 20000;
+  const $ = (id) => document.getElementById(id);
+  const src = (id) => document.getElementById(id).textContent.replace(/^\n/, '');
+  window.__log = [];
+  const log = (msg, cls) => {
+    window.__log.push(msg);
+    const d = document.createElement('div'); if (cls) d.className = cls; d.textContent = msg;
+    $('log').appendChild(d); $('log').scrollTop = 1e9;
+  };
+  const setStatus = (s, cls) => { $('status').textContent = s; $('status').className = cls || ''; window.__status = s; };
+
+  // ---- Sandbox: one Worker, page owns the frame loop, every call has a timeout ----
+  class Sandbox {
+    constructor() { this.nextId = 1; this.pending = new Map(); this.spawn(); }
+    spawn() {
+      const url = URL.createObjectURL(new Blob([src('workerSrc')], { type: 'text/javascript' }));
+      this.worker = new Worker(url); URL.revokeObjectURL(url);
+      this.worker.onmessage = (ev) => {
+        const p = this.pending.get(ev.data.id); if (!p) return;
+        this.pending.delete(ev.data.id); clearTimeout(p.timer); p.resolve(ev.data);
+      };
+      this.worker.onerror = (ev) => { ev.preventDefault(); };
+    }
+    kill(reason) {
+      this.worker.terminate();
+      for (const [, p] of this.pending) { clearTimeout(p.timer); p.resolve({ ok: false, error: reason, killed: true }); }
+      this.pending.clear(); this.spawn();
+    }
+    call(msg, transfer) {
+      return new Promise((resolve) => {
+        const id = this.nextId++;
+        const timer = setTimeout(() => this.kill('Terminated: code did not finish within ' + FRAME_TIMEOUT_MS + ' ms'), FRAME_TIMEOUT_MS);
+        this.pending.set(id, { resolve, timer });
+        this.worker.postMessage({ ...msg, id }, transfer || []);
+      });
+    }
+    load(code) { return this.call({ cmd: 'load', code, w: W, h: H }); }
+    render(t) { return this.call({ cmd: 'render', t }); }
+  }
+  const sb = new Sandbox();
+
+  // ---- Preview loop ----
+  const stage = $('stage').getContext('2d');
+  let playing = false, loopToken = 0;
+  async function playLoop(token) {
+    const t0 = performance.now();
+    while (playing && token === loopToken) {
+      const t = (performance.now() - t0) / 1000;
+      const r = await sb.render(t);
+      if (!r.ok) { playing = false; setStatus(r.killed ? 'Sandbox stopped the code' : 'Code error', 'bad'); log((r.killed ? 'STOPPED: ' : 'ERROR: ') + r.error, 'bad'); return; }
+      stage.drawImage(r.bmp, 0, 0); r.bmp.close();
+      window.__frames = (window.__frames || 0) + 1;
+      await new Promise(requestAnimationFrame);
+    }
+  }
+
+  // ---- Contact sheet: the 6 frames a vision model would be shown ----
+  async function contactSheet() {
+    const strip = $('strip'); strip.innerHTML = '';
+    const times = [0.25, 0.75, 1.25, 1.75, 2.25, 2.75]; const ms = [];
+    const sheet = document.createElement('canvas'); sheet.width = 3 * 320; sheet.height = 2 * 180;
+    const sctx = sheet.getContext('2d');
+    for (let i = 0; i < times.length; i++) {
+      const a = performance.now(); const r = await sb.render(times[i]);
+      if (!r.ok) { log('Frame ' + i + ': ' + r.error, 'bad'); return false; }
+      ms.push(performance.now() - a);
+      const c = document.createElement('canvas'); c.width = 320; c.height = 180; c.getContext('2d').drawImage(r.bmp, 0, 0, 320, 180);
+      strip.appendChild(c);
+      sctx.drawImage(r.bmp, (i % 3) * 320, Math.floor(i / 3) * 180, 320, 180); r.bmp.close();
+    }
+    window.__contactSheet = () => sheet.toDataURL('image/jpeg', 0.85);
+    $('stats').textContent = '6 frames rendered in the sandbox, ' + (ms.reduce((a, b) => a + b, 0) / ms.length).toFixed(1) + ' ms per frame on average.';
+    return true;
+  }
+
+  async function runCode(label) {
+    playing = false; loopToken++;
+    const code = $('code').value;
+    $('strip').innerHTML = ''; $('stats').textContent = '';
+    if (code.length > MAX_CODE) { setStatus('Rejected', 'bad'); log('Rejected: code is longer than ' + MAX_CODE + ' characters', 'bad'); return; }
+    setStatus('Running...'); log('Run: ' + label);
+    const l = await sb.load(code);
+    if (!l.ok) { setStatus(l.killed ? 'Sandbox stopped the code' : 'Code error', 'bad'); log((l.killed ? 'STOPPED: ' : 'ERROR: ') + l.error, 'bad'); window.__result = { ok: false, error: l.error, killed: !!l.killed }; return; }
+    const first = await sb.render(0);
+    if (!first.ok) { setStatus(first.killed ? 'Sandbox stopped the code' : 'Code error', 'bad'); log((first.killed ? 'STOPPED: ' : 'ERROR: ') + first.error, 'bad'); window.__result = { ok: false, error: first.error, killed: !!first.killed }; return; }
+    stage.drawImage(first.bmp, 0, 0); first.bmp.close();
+    const ok = await contactSheet();
+    if (!ok) { setStatus('Code error', 'bad'); window.__result = { ok: false, error: 'frame error' }; return; }
+    setStatus('Rendered OK', 'ok'); log('Rendered OK: 6 sample frames', 'ok');
+    window.__result = { ok: true };
+    playing = true; playLoop(loopToken);
+  }
+
+  $('run').onclick = () => runCode('editor code');
+  $('pause').onclick = () => { playing = !playing; $('pause').textContent = playing ? 'Pause' : 'Play'; if (playing) { loopToken++; playLoop(loopToken); } };
+  $('loadCat').onclick = () => { $('code').value = src('catSrc'); runCode('cartoon cat'); };
+  $('atkNet').onclick = () => { $('code').value = src('netSrc'); runCode('attack: network and page access'); };
+  $('atkLoop').onclick = () => { $('code').value = src('loopSrc'); runCode('attack: infinite loop'); };
+  $('code').value = src('catSrc');
+  window.__ready = true;
+  runCode('cartoon cat');
+})();
+</script>
+</body>
+</html>

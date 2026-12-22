@@ -3,7 +3,7 @@ import { Ollama } from "ollama";
 
 export type ProviderId = 'ollama' | 'openai' | 'anthropic' | 'gemini' | 'openrouter';
 export type ModelInfo = { name: string; size?: number; provider?: ProviderId; capabilities?: { streaming: boolean; structuredOutput: string } };
-export type GenerationInput = { model: string; messages: {role:string;content:string}[]; schema?: object; maxTokens: number; contextSize?: number };
+export type GenerationInput = { model: string; messages: {role:string;content:string}[]; schema?: object; maxTokens: number; contextSize?: number; reasoning?: {enabled?:boolean;max_tokens?:number} };
 export type Usage = { inputTokens?: number; outputTokens?: number; loadMs?: number; promptMs?: number; generationMs?: number; wallMs: number; doneReason: string; tokensPerSecond?: number; structuredOutput?: string; requestChars?: number; servedModel?: string };
 export type GenerationEvent = { type:'delta'; text:string } | { type:'finish'; usage:Usage; truncated:boolean };
 const CLOUD = {
@@ -123,7 +123,10 @@ export function createProvider(id:ProviderId, signal:AbortSignal, transport:type
         // "model" (never OpenRouter's multi-model "models" fallback array) plus
         // provider.require_parameters keeps routing to providers that honor json_object.
         url='https://openrouter.ai/api/v1/chat/completions';headers.Authorization=`Bearer ${key}`;
-        body={model:input.model,messages:input.schema?[{role:'system',content:`${system}\nReturn JSON matching this schema: ${JSON.stringify(input.schema)}`},...messages]:input.messages,max_tokens:input.maxTokens,stream:false,provider:{require_parameters:true},...(input.schema?{response_format:{type:'json_object'}}:{})};
+        // reasoning is opt-in and omitted by default, so every existing caller's request
+        // body (Director included) is byte-for-byte unchanged; only a caller that
+        // explicitly passes it (e.g. the graphics-agent route) gets this field sent.
+        body={model:input.model,messages:input.schema?[{role:'system',content:`${system}\nReturn JSON matching this schema: ${JSON.stringify(input.schema)}`},...messages]:input.messages,max_tokens:input.maxTokens,stream:false,provider:{require_parameters:true},...(input.schema?{response_format:{type:'json_object'}}:{}),...(input.reasoning?{reasoning:input.reasoning}:{})};
       }
       let response:Response;
       try{response=await boundedFetch(url,{method:'POST',headers,body:JSON.stringify(body),redirect:'error'});}catch(e){throw publicError(e);}
