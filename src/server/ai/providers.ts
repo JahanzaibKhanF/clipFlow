@@ -9,7 +9,12 @@ export type ModelInfo = { name: string; size?: number; provider?: ProviderId; ca
 // image_url shape; anthropic/gemini use different multimodal shapes and are unaffected
 // either way, since no caller sends them array content.
 export type MessageContent = string | Array<{type:'text';text:string} | {type:'image_url';image_url:{url:string}}>;
-export type GenerationInput = { model: string; messages: {role:string;content:MessageContent}[]; schema?: object; maxTokens: number; contextSize?: number; reasoning?: {enabled?:boolean;max_tokens?:number} };
+// requireParameters controls OpenRouter's provider.require_parameters, defaulting to true
+// (unchanged behavior for the Director and every other existing caller) so only a caller
+// that explicitly passes false — the graphics-agent refine route, diagnosed to have no
+// eligible upstream provider for vision+json_object+reasoning-toggle together under the
+// strict default — opts into looser routing. Never affects the free-only model allowlist.
+export type GenerationInput = { model: string; messages: {role:string;content:MessageContent}[]; schema?: object; maxTokens: number; contextSize?: number; reasoning?: {enabled?:boolean;max_tokens?:number}; requireParameters?: boolean };
 export type Usage = { inputTokens?: number; outputTokens?: number; loadMs?: number; promptMs?: number; generationMs?: number; wallMs: number; doneReason: string; tokensPerSecond?: number; structuredOutput?: string; requestChars?: number; servedModel?: string };
 export type GenerationEvent = { type:'delta'; text:string } | { type:'finish'; usage:Usage; truncated:boolean };
 const CLOUD = {
@@ -130,12 +135,14 @@ export function createProvider(id:ProviderId, signal:AbortSignal, transport:type
       }else{
         // Same JSON mode + schema instructions as the OpenAI adapter. A single explicit
         // "model" (never OpenRouter's multi-model "models" fallback array) plus
-        // provider.require_parameters keeps routing to providers that honor json_object.
+        // provider.require_parameters (default true) keeps routing to providers that honor
+        // every requested parameter — a caller may opt out with requireParameters:false
+        // (see GenerationInput) when that strictness leaves no eligible upstream provider.
         url='https://openrouter.ai/api/v1/chat/completions';headers.Authorization=`Bearer ${key}`;
         // reasoning is opt-in and omitted by default, so every existing caller's request
         // body (Director included) is byte-for-byte unchanged; only a caller that
         // explicitly passes it (e.g. the graphics-agent route) gets this field sent.
-        body={model:input.model,messages:input.schema?[{role:'system',content:`${system}\nReturn JSON matching this schema: ${JSON.stringify(input.schema)}`},...messages]:input.messages,max_tokens:input.maxTokens,stream:false,provider:{require_parameters:true},...(input.schema?{response_format:{type:'json_object'}}:{}),...(input.reasoning?{reasoning:input.reasoning}:{})};
+        body={model:input.model,messages:input.schema?[{role:'system',content:`${system}\nReturn JSON matching this schema: ${JSON.stringify(input.schema)}`},...messages]:input.messages,max_tokens:input.maxTokens,stream:false,provider:{require_parameters:input.requireParameters??true},...(input.schema?{response_format:{type:'json_object'}}:{}),...(input.reasoning?{reasoning:input.reasoning}:{})};
       }
       let response:Response;
       try{response=await boundedFetch(url,{method:'POST',headers,body:JSON.stringify(body),redirect:'error'});}catch(e){throw publicError(e);}

@@ -50,6 +50,9 @@ test('valid reply: returns critique/satisfied/code, sends the image in OpenRoute
     assert.equal(calls, 1);
     assert.equal(sentBody.max_tokens, 12000);
     assert.deepEqual(sentBody.reasoning, { enabled: false });
+    // Diagnosed fix: this route alone opts out of strict provider routing (the Director and
+    // every other caller still default to require_parameters:true — see ai-providers.test.mjs).
+    assert.deepEqual(sentBody.provider, { require_parameters: false });
     // Image sent as a user message content array in the OpenAI/OpenRouter-compatible shape.
     const userMsg = sentBody.messages.find((m) => m.role === 'user');
     assert.ok(Array.isArray(userMsg.content));
@@ -106,6 +109,21 @@ test('invalid JSON: rejected with no retry', () => configured(async () => {
     assert.ok(!res.ok);
     assert.equal(out.code, 'invalid_response');
     assert.equal(calls, 1);
+  } finally { delete globalThis.fetch; }
+}));
+
+test('a prose reply (the model ignoring JSON mode entirely) is rejected as invalid_response, never accepted as a result', () => configured(async () => {
+  // Realistic failure mode now that requireParameters:false allows looser upstream routing:
+  // a provider that doesn't honor response_format could return plain conversational text
+  // instead of JSON. This must still be rejected outright, not parsed-around or half-accepted.
+  globalThis.fetch = async () => Response.json(openrouterChoice("Sure! Here's a description of the cat animation: it shows a small orange cat running through a green field under a blue sky."));
+  try {
+    const res = await route.POST(req(baseBody()));
+    const out = await res.json();
+    assert.ok(!res.ok);
+    assert.equal(out.code, 'invalid_response');
+    assert.equal(out.critique, undefined);
+    assert.equal(out.satisfied, undefined); // no partial/garbled success fields leak through either
   } finally { delete globalThis.fetch; }
 }));
 

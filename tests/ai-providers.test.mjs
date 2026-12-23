@@ -144,6 +144,16 @@ test('openrouter sends one explicit model, no fallback array, required-parameter
  assert.notEqual(events[1].usage.servedModel,'test-model:free');
  assert.ok(!JSON.stringify(events).includes('secret'));
 },openrouterSingle));
+test('openrouter requireParameters:false opts a single caller out of strict routing; every other caller keeps the true default',()=>configured(async()=>{
+ let body;
+ const adapter=createProvider('openrouter',new AbortController().signal,async(_,init)=>{body=JSON.parse(init.body);return Response.json(result('openai'));});
+ await collect(adapter.generate({...input,model:'test-model:free',requireParameters:false}));
+ assert.deepEqual(body.provider,{require_parameters:false});
+ let defaultBody;
+ const defaultAdapter=createProvider('openrouter',new AbortController().signal,async(_,init)=>{defaultBody=JSON.parse(init.body);return Response.json(result('openai'));});
+ await collect(defaultAdapter.generate({...input,model:'test-model:free'}));
+ assert.deepEqual(defaultBody.provider,{require_parameters:true});
+},openrouterSingle));
 test('openrouter HTTP 401/402/429/500 failures are sanitized with no retry or credential/body disclosure',()=>configured(async()=>{
  for(const status of [401,402,429,500]){
   let calls=0;const a=createProvider('openrouter',new AbortController().signal,async()=>{calls++;return new Response('fake-openrouter-secret private upstream content',{status});});

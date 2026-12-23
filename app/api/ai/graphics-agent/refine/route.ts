@@ -19,7 +19,13 @@ Compare the picture to the request in general terms only — composition, propor
 Return ONLY compact JSON: {"critique":"<one or two sentences>","satisfied":<true or false>,"code":"<source>"}. Set "satisfied" to true only if the current picture already fulfills the request well; in that case return the SAME code unchanged. Otherwise set "satisfied" to false and return improved code that keeps the exact signature function draw(ctx, t, w, h).
 
 ${HELPERS_DESCRIPTION} ${CODE_RULES} No prose outside the JSON object.`;
-const SCHEMA = { type: 'object', additionalProperties: false, required: ['critique', 'satisfied', 'code'], properties: { critique: { type: 'string' }, satisfied: { type: 'boolean' }, code: { type: 'string' } } };
+// Diagnosed (docs/ai-audit/phase3-stage1-results.md follow-up): with the default
+// provider.require_parameters:true, OpenRouter had no eligible upstream for this model once
+// vision input, json_object and the reasoning toggle were all required together — and
+// dropping require_parameters alone (requireParameters:false below) was NOT enough; the
+// 503 persisted. So response_format/json_object mode is also dropped here: JSON is asked
+// for in SYSTEM's own prose above only, and parsed/validated in code below exactly as
+// before — nothing about that validation is weaker, only the request-side mode constraint.
 
 export async function POST(request: Request) {
   const blocked = localOnly(request); if (blocked) return blocked;
@@ -50,10 +56,12 @@ export async function POST(request: Request) {
             { type: 'image_url', image_url: { url: image } },
           ] },
         ],
-        schema: SCHEMA,
+        // No `schema` here — see the comment above SYSTEM. This route alone opts out of
+        // require_parameters; the Director and every other caller keep the true default
+        // (see providers.ts).
         maxTokens: 12000,
         contextSize: 16384,
-        ...(chosen.provider === 'openrouter' ? { reasoning: { enabled: false } } : {}),
+        ...(chosen.provider === 'openrouter' ? { reasoning: { enabled: false }, requireParameters: false } : {}),
       });
       let raw = '';
       for await (const chunk of response) {
@@ -83,7 +91,7 @@ export async function POST(request: Request) {
     return Response.json({
       critique, satisfied, code: nextCode, diagnostics: {
         provider: chosen.provider, model: chosen.model, retried,
-        promptChars: SYSTEM.length + prompt.length, schemaChars: JSON.stringify(SCHEMA).length,
+        promptChars: SYSTEM.length + prompt.length,
         ...result.usage, totalMs: performance.now() - started,
         promptTokens: result.usage.inputTokens, generatedTokens: result.usage.outputTokens,
       },
