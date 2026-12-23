@@ -154,6 +154,24 @@ test('openrouter requireParameters:false opts a single caller out of strict rout
  await collect(defaultAdapter.generate({...input,model:'test-model:free'}));
  assert.deepEqual(defaultBody.provider,{require_parameters:true});
 },openrouterSingle));
+test('openrouter dev-only debugUpstream captures a safe, truncated summary of an HTTP error body; absent outside development and for every other provider',()=>configured(async()=>{
+ const upstreamBody=()=>new Response(JSON.stringify({error:{message:'Provider returned error',code:503,metadata:{provider_name:'NVIDIA',raw:'x'.repeat(500),secret_field_ignored:'fake-openrouter-secret'}}}),{status:503});
+ const a=createProvider('openrouter',new AbortController().signal,async()=>upstreamBody());
+ const err=await collect(a.generate({...input,model:'test-model:free'})).catch(e=>e);
+ assert.equal(err.debugUpstream.message,'Provider returned error');
+ assert.equal(err.debugUpstream.code,503);
+ assert.equal(err.debugUpstream.providerName,'NVIDIA');
+ assert.equal(err.debugUpstream.raw.length,300); // truncated, not the full 500
+ assert.ok(!JSON.stringify(err.debugUpstream).includes('secret')); // only the 4 named fields are ever read
+ // Outside development, the exact same upstream body never populates debugUpstream.
+ const b=createProvider('openrouter',new AbortController().signal,async()=>upstreamBody());
+ const prodErr=await configured(async()=>collect(b.generate({...input,model:'test-model:free'})).catch(e=>e),{NODE_ENV:'production'});
+ assert.equal(prodErr.debugUpstream,undefined);
+ // Scoped to openrouter only — the same upstream-shaped body never populates it for openai.
+ const c=createProvider('openai',new AbortController().signal,async()=>upstreamBody());
+ const openaiErr=await collect(c.generate(input)).catch(e=>e);
+ assert.equal(openaiErr.debugUpstream,undefined);
+},openrouterSingle));
 test('openrouter HTTP 401/402/429/500 failures are sanitized with no retry or credential/body disclosure',()=>configured(async()=>{
  for(const status of [401,402,429,500]){
   let calls=0;const a=createProvider('openrouter',new AbortController().signal,async()=>{calls++;return new Response('fake-openrouter-secret private upstream content',{status});});

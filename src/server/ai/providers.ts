@@ -23,8 +23,14 @@ const CLOUD = {
   gemini: { key:'GEMINI_API_KEY', models:'GEMINI_MODELS', streaming:false, structuredOutput:'json-schema when portable; schema instructions otherwise' },
   openrouter: { key:'OPENROUTER_API_KEY', models:'OPENROUTER_MODELS', streaming:false, structuredOutput:'json-object + schema instructions' },
 } as const;
+// Dev-only (NODE_ENV==='development'), OpenRouter-only diagnostic: a SAFE subset of the
+// upstream error body, never keys/headers/request body/image data. A caller still has to
+// explicitly read and return this field itself (see graphics-agent/refine/route.ts) — every
+// existing caller, the Director included, never reads it, so their own responses are
+// unchanged whether or not an error happens to carry one.
+export type DebugUpstream = { message?:string; code?:number|string; providerName?:string; raw?:string };
 export class ProviderError extends Error {
-  constructor(public code:string, message:string, public status=502) { super(message); this.name='ProviderError'; }
+  constructor(public code:string, message:string, public status=502, public debugUpstream?:DebugUpstream) { super(message); this.name='ProviderError'; }
 }
 export function publicError(error:unknown):ProviderError {
   if(error instanceof ProviderError)return error;
@@ -147,9 +153,33 @@ export function createProvider(id:ProviderId, signal:AbortSignal, transport:type
       let response:Response;
       try{response=await boundedFetch(url,{method:'POST',headers,body:JSON.stringify(body),redirect:'error'});}catch(e){throw publicError(e);}
       if(!response.ok){
-        await response.body?.cancel();
         const status=response.status;
-        throw new ProviderError(status===429?'rate_limit':status===402?'payment_required':status===401||status===403?'authentication':'provider_request',`${id} request failed (HTTP ${status}). ${status===429?'Rate or quota limit reached.':status===402?'Payment required; check account credits.':status===401||status===403?'Check server credentials and model access.':'Check model and structured-output compatibility.'}`,status===429?429:status===402?402:502);
+        // Dev-only (NODE_ENV==='development'), OpenRouter-only: best-effort, bounded read of
+        // the upstream error body to populate DebugUpstream. Never attempted for any other
+        // provider or outside development — those keep the exact prior behavior (cancel
+        // without reading). Never includes keys, headers, the request body or image data;
+        // only these four specific upstream response fields, each already a plain string/
+        // number and each capped at 300 chars.
+        let debugUpstream:DebugUpstream|undefined;
+        if(id==='openrouter'&&process.env.NODE_ENV==='development'){
+          try{
+            const text=await response.text();
+            if(text.length<=100_000){
+              const parsed=JSON.parse(text)?.error;
+              if(parsed&&typeof parsed==='object'){
+                debugUpstream={
+                  message:typeof parsed.message==='string'?parsed.message.slice(0,300):undefined,
+                  code:typeof parsed.code==='number'||typeof parsed.code==='string'?parsed.code:undefined,
+                  providerName:typeof parsed.metadata?.provider_name==='string'?parsed.metadata.provider_name.slice(0,300):undefined,
+                  raw:typeof parsed.metadata?.raw==='string'?parsed.metadata.raw.slice(0,300):undefined,
+                };
+              }
+            }
+          }catch{ /* best-effort only; a capture failure must never break normal error handling */ }
+        }else{
+          await response.body?.cancel();
+        }
+        throw new ProviderError(status===429?'rate_limit':status===402?'payment_required':status===401||status===403?'authentication':'provider_request',`${id} request failed (HTTP ${status}). ${status===429?'Rate or quota limit reached.':status===402?'Payment required; check account credits.':status===401||status===403?'Check server credentials and model access.':'Check model and structured-output compatibility.'}`,status===429?429:status===402?402:502,debugUpstream);
       }
       // Bound response memory; never return upstream errors, headers or credentials.
       if(!response.body)throw new ProviderError('incomplete','Provider returned no response body.');

@@ -186,3 +186,36 @@ test('request validation (missing prompt/code/image) never contacts a provider',
     assert.equal(calls, 0);
   } finally { delete globalThis.fetch; }
 }));
+
+test('dev-only debugUpstream surfaces a safe, truncated upstream summary on an HTTP failure; debugImage reports MIME/size/dimensions; neither ever contains the key', () => configured(async () => {
+  globalThis.fetch = async () => new Response(JSON.stringify({ error: { message: 'Provider returned error', code: 503, metadata: { provider_name: 'NVIDIA', raw: 'y'.repeat(400) } } }), { status: 503 });
+  try {
+    const res = await route.POST(req({ ...baseBody(), imageWidth: 320, imageHeight: 180 }));
+    const out = await res.json();
+    assert.ok(!res.ok);
+    assert.equal(out.code, 'provider_request');
+    assert.equal(out.debugUpstream.message, 'Provider returned error');
+    assert.equal(out.debugUpstream.code, 503);
+    assert.equal(out.debugUpstream.providerName, 'NVIDIA');
+    assert.equal(out.debugUpstream.raw.length, 300); // truncated, not the full 400
+    assert.equal(out.debugImage.mimeType, 'image/jpeg');
+    assert.equal(out.debugImage.sizeKB, Math.round((SMALL_SHEET.length / 1024) * 10) / 10);
+    assert.equal(out.debugImage.width, 320);
+    assert.equal(out.debugImage.height, 180);
+    assert.ok(!JSON.stringify(out).includes('secret'));
+  } finally { delete globalThis.fetch; }
+}));
+
+test('debugImage reports width/height as absent when the caller does not send them, and is also present on a successful response', () => configured(async () => {
+  globalThis.fetch = async () => Response.json(openrouterChoice(JSON.stringify({ critique: 'Looks fine.', satisfied: true, code: GOOD_CODE })));
+  try {
+    const res = await route.POST(req(baseBody())); // no imageWidth/imageHeight sent
+    const out = await res.json();
+    assert.equal(res.status, 200);
+    assert.equal(out.diagnostics.debugImage.mimeType, 'image/jpeg');
+    assert.equal(out.diagnostics.debugImage.sizeKB, Math.round((SMALL_SHEET.length / 1024) * 10) / 10);
+    assert.equal(out.diagnostics.debugImage.width, undefined);
+    assert.equal(out.diagnostics.debugImage.height, undefined);
+    assert.ok(!JSON.stringify(out).includes('secret'));
+  } finally { delete globalThis.fetch; }
+}));

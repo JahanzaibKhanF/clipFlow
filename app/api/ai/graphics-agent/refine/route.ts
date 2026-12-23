@@ -27,19 +27,39 @@ ${HELPERS_DESCRIPTION} ${CODE_RULES} No prose outside the JSON object.`;
 // for in SYSTEM's own prose above only, and parsed/validated in code below exactly as
 // before — nothing about that validation is weaker, only the request-side mode constraint.
 
+// Dev-only diagnostic: the image's declared MIME type, its data-URL size in KB, and its
+// width/height IF the caller sends them (this route cannot decode image bytes itself).
+// Never the image bytes/base64 content itself, on either the success or failure response.
+function debugImageInfo(image: unknown, imageWidth: unknown, imageHeight: unknown) {
+  if (process.env.NODE_ENV !== 'development' || typeof image !== 'string') return undefined;
+  const mimeType = /^data:([^;,]+)/.exec(image)?.[1];
+  return {
+    mimeType,
+    sizeKB: Math.round((image.length / 1024) * 10) / 10,
+    width: typeof imageWidth === 'number' && Number.isFinite(imageWidth) ? imageWidth : undefined,
+    height: typeof imageHeight === 'number' && Number.isFinite(imageHeight) ? imageHeight : undefined,
+  };
+}
+
 export async function POST(request: Request) {
   const blocked = localOnly(request); if (blocked) return blocked;
   const started = performance.now();
   let client: ReturnType<typeof createProvider> | undefined;
+  // Declared outside the try block so the catch block can still report dev-only image
+  // diagnostics for a request that got far enough to parse these, even if it later failed.
+  let image: unknown, imageWidth: unknown, imageHeight: unknown;
   try {
     const body = await request.text();
     if (body.length > 420000) throw new ProviderError('input', 'Request too large.', 413);
-    const { prompt, code, image, model, provider } = JSON.parse(body);
+    const parsedBody = JSON.parse(body);
+    const { prompt, code, model, provider } = parsedBody;
+    image = parsedBody.image; imageWidth = parsedBody.imageWidth; imageHeight = parsedBody.imageHeight;
     if (typeof prompt !== 'string' || !prompt.trim() || prompt.length > 1000 || typeof model !== 'string' || model.length > 200) throw new ProviderError('input', 'Enter a prompt and select an available model.', 400);
     if (typeof code !== 'string' || !code.trim()) throw new ProviderError('input', 'Missing current code to refine.', 400);
     if (code.length > MAX_CODE) throw new ProviderError('size', `Current code exceeded the ${MAX_CODE}-character limit.`, 413);
     if (typeof image !== 'string' || !image.startsWith('data:image/')) throw new ProviderError('input', 'Missing a rendered contact-sheet image.', 400);
     if (image.length > MAX_IMAGE_B64) throw new ProviderError('size', `Contact-sheet image exceeded the ${MAX_IMAGE_B64}-character limit.`, 413);
+    const imageUrl: string = image; // narrowed const, safe to capture in the closure below
 
     const signal = AbortSignal.any([request.signal, AbortSignal.timeout(180000)]);
     const chosen = selection(model, provider);
@@ -53,7 +73,7 @@ export async function POST(request: Request) {
           { role: 'system', content: SYSTEM },
           { role: 'user', content: [
             { type: 'text', text: `Original request: ${prompt}\n\nCurrent code:\n${code}` },
-            { type: 'image_url', image_url: { url: image } },
+            { type: 'image_url', image_url: { url: imageUrl } },
           ] },
         ],
         // No `schema` here — see the comment above SYSTEM. This route alone opts out of
@@ -88,16 +108,27 @@ export async function POST(request: Request) {
     if (!nextCode.trim()) throw new ProviderError('empty', 'The assistant returned empty code.', 502);
     if (nextCode.length > MAX_CODE) throw new ProviderError('size', `Generated code exceeded the ${MAX_CODE}-character limit.`, 413);
 
+    const debugImage = debugImageInfo(image, imageWidth, imageHeight);
     return Response.json({
       critique, satisfied, code: nextCode, diagnostics: {
         provider: chosen.provider, model: chosen.model, retried,
         promptChars: SYSTEM.length + prompt.length,
         ...result.usage, totalMs: performance.now() - started,
         promptTokens: result.usage.inputTokens, generatedTokens: result.usage.outputTokens,
+        ...(debugImage ? { debugImage } : {}),
       },
     }, { headers: { 'Cache-Control': 'no-store' } });
   } catch (error) {
     const safe = error instanceof SyntaxError ? new ProviderError('input', 'Invalid request JSON.', 400) : publicError(error);
-    return Response.json({ error: safe.message, code: safe.code, totalMs: performance.now() - started }, { status: safe.status });
+    const dev = process.env.NODE_ENV === 'development';
+    const debugImage = debugImageInfo(image, imageWidth, imageHeight);
+    return Response.json({
+      error: safe.message, code: safe.code, totalMs: performance.now() - started,
+      // Dev-only, never present in production or for any other route — a SAFE subset of the
+      // upstream error body (see DebugUpstream in providers.ts), plus the image diagnostics
+      // above. Never keys, headers, the request body, or any image bytes.
+      ...(dev && safe.debugUpstream ? { debugUpstream: safe.debugUpstream } : {}),
+      ...(debugImage ? { debugImage } : {}),
+    }, { status: safe.status });
   } finally { client?.abort(); }
 }
