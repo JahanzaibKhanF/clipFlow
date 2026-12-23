@@ -10,7 +10,7 @@
  * future fix to how transitions/text/blur render only has to happen here,
  * not in two places that could drift apart.
  */
-import { ClipDetails, TextDetails, ImageDetails, BlurDetails, ShapeDetails, BrushDetails, LayerOrder, ClipEffectDetails } from "../types/types";
+import { ClipDetails, TextDetails, ImageDetails, BlurDetails, ShapeDetails, BrushDetails, GeneratedCanvasDetails, LayerOrder, ClipEffectDetails } from "../types/types";
 import { computeAnimState, computeTransition } from "./AnimationEngine";
 import { evalKeyframes, applyKfOverride } from "./keyframes";
 import { revealedBrushPath } from "./brushPath";
@@ -30,6 +30,7 @@ export interface CompositeFrameInput {
   blurs: BlurDetails[];
   shapes?: ShapeDetails[];
   brushes?: BrushDetails[];
+  generatedCanvases?: GeneratedCanvasDetails[];
   clipEffects?: ClipEffectDetails[];
   imageEls: Record<string, HTMLImageElement | null>;
   layerOrder: LayerOrder[];
@@ -41,10 +42,18 @@ export interface CompositeFrameInput {
    * right frame for that specific clip.
    */
   getVideoDrawable: (clipId: string) => CanvasImageSource | null | undefined;
+  /**
+   * Given a generated-canvas layer's id, return the last frame the Graphics Agent
+   * sandbox rendered for it (an ImageBitmap for live preview, or any CanvasImageSource
+   * the caller already has handy during export). Optional — omitting it (every caller
+   * before Milestone 3) just means every generated-canvas layer draws its placeholder,
+   * same as a missing video/image drawable already does.
+   */
+  getGeneratedFrame?: (id: string) => CanvasImageSource | null | undefined;
 }
 
 export function compositeFrame(input: CompositeFrameInput) {
-  const { ctx, width: w, height: h, t, fps, clips, texts, images, blurs, shapes = [], brushes = [], clipEffects = [], imageEls, layerOrder, getVideoDrawable } = input;
+  const { ctx, width: w, height: h, t, fps, clips, texts, images, blurs, shapes = [], brushes = [], generatedCanvases = [], clipEffects = [], imageEls, layerOrder, getVideoDrawable, getGeneratedFrame } = input;
 
   ctx.clearRect(0, 0, w, h);
   ctx.fillStyle = "#000";
@@ -81,7 +90,8 @@ export function compositeFrame(input: CompositeFrameInput) {
     | { kind: "text"; z: number; text: TextDetails }
     | { kind: "blur"; z: number; blur: BlurDetails }
     | { kind: "shape"; z: number; shape: ShapeDetails }
-    | { kind: "brush"; z: number; brush: BrushDetails };
+    | { kind: "brush"; z: number; brush: BrushDetails }
+    | { kind: "generatedCanvas"; z: number; gc: GeneratedCanvasDetails };
 
   const activeClips: MergedLayer[] = clipsSorted
     .filter(c => t >= (c.startPosition ?? 0) && t <= (c.endPosition ?? Infinity))
@@ -101,10 +111,13 @@ export function compositeFrame(input: CompositeFrameInput) {
   const brushLayers: MergedLayer[] = brushes
     .filter(brush => t >= brush.startTime && t <= brush.endTime)
     .map(brush => ({ kind: "brush" as const, z: brush.zIndex ?? 0, brush }));
+  const generatedCanvasLayers: MergedLayer[] = generatedCanvases
+    .filter(gc => t >= gc.startTime && t <= gc.endTime)
+    .map(gc => ({ kind: "generatedCanvas" as const, z: gc.zIndex ?? 0, gc }));
 
   // HIGHEST zIndex drawn first (furthest back), LOWEST zIndex drawn last
   // (frontmost) — matches "higher in the track/layer list = drawn on top".
-  const merged = [...activeClips, ...imageLayers, ...textLayers, ...blurLayers, ...shapeLayers, ...brushLayers]
+  const merged = [...activeClips, ...imageLayers, ...textLayers, ...blurLayers, ...shapeLayers, ...brushLayers, ...generatedCanvasLayers]
     .sort((a, b) => b.z - a.z);
 
   let mergedDrawn = false;
@@ -125,6 +138,7 @@ export function compositeFrame(input: CompositeFrameInput) {
         else if (layer.kind === "text") drawTextLayer(ctx, layer.text, t, fps, w, h);
         else if (layer.kind === "shape") drawShapeLayer(ctx, layer.shape, t, fps, w, h);
         else if (layer.kind === "brush") drawBrushLayer(ctx, layer.brush, t, fps, w, h);
+        else if (layer.kind === "generatedCanvas") drawGeneratedCanvasLayer(ctx, layer.gc, t, fps, w, h, getGeneratedFrame);
         else drawBlurRegion(ctx, layer.blur, t);
       }
     }
@@ -227,6 +241,52 @@ function drawShapeLayer(ctx: CanvasRenderingContext2D, shape: ShapeDetails, t: n
   if (hasStroke) { ctx.strokeStyle = shape.stroke!; ctx.lineWidth = shape.strokeWidth!; ctx.stroke(); }
   ctx.filter = "none";
   ctx.restore();
+}
+
+// Draws one generated-canvas layer: the last frame the Graphics Agent sandbox
+// rendered for it, scaled into the layer's own (resizable/rotatable) bounding box —
+// same transform + anim/keyframe fold as drawShapeLayer, same "draw whatever bitmap
+// the caller hands us, or a clear placeholder" tolerance as drawImageLayer's missing-
+// `el` case. Never throws: a hard sandbox failure (timeout, crash, no frame yet) must
+// never crash a frame, let alone abort an export.
+function drawGeneratedCanvasLayer(
+  ctx: CanvasRenderingContext2D, gc: GeneratedCanvasDetails, t: number, fps: number, w: number, h: number,
+  getGeneratedFrame?: (id: string) => CanvasImageSource | null | undefined,
+) {
+  const anim = applyKfOverride(
+    computeAnimState(gc.animation ?? "none", t, gc.startTime, gc.endTime, fps, gc.x, gc.y, w, h, 100),
+    evalKeyframes(gc.keyframes, t),
+  );
+  if (!anim.visible) return;
+  const gw = gc.width, gh = gc.height;
+  ctx.save();
+  if (anim.blur > 0) ctx.filter = `blur(${anim.blur}px)`;
+  ctx.globalAlpha = Math.max(0, Math.min(1, anim.opacity * (gc.opacity ?? 1)));
+  ctx.translate(anim.tx + gw / 2, anim.ty + gh / 2);
+  ctx.rotate(((anim.rotation + (gc.rotation ?? 0)) * Math.PI) / 180);
+  ctx.scale(anim.scale * anim.scaleX, anim.scale * anim.scaleY);
+
+  const frame = getGeneratedFrame?.(gc.id);
+  if (frame) {
+    try { ctx.drawImage(frame, -gw / 2, -gh / 2, gw, gh); } catch { drawGeneratedCanvasPlaceholder(ctx, gw, gh); }
+  } else {
+    drawGeneratedCanvasPlaceholder(ctx, gw, gh);
+  }
+  ctx.filter = "none";
+  ctx.restore();
+}
+
+// A clear, non-alarming placeholder for a generated-canvas layer with no frame
+// available yet (still loading, or the sandbox failed) — never blank/invisible, so
+// it's obvious on screen that something is there but not yet rendered.
+function drawGeneratedCanvasPlaceholder(ctx: CanvasRenderingContext2D, w: number, h: number) {
+  ctx.fillStyle = "rgba(217,70,239,0.12)";
+  ctx.fillRect(-w / 2, -h / 2, w, h);
+  ctx.strokeStyle = "rgba(217,70,239,0.6)";
+  ctx.lineWidth = Math.max(1, Math.min(w, h) * 0.015);
+  ctx.setLineDash([Math.max(4, w * 0.04), Math.max(4, w * 0.03)]);
+  ctx.strokeRect(-w / 2 + ctx.lineWidth / 2, -h / 2 + ctx.lineWidth / 2, w - ctx.lineWidth, h - ctx.lineWidth);
+  ctx.setLineDash([]);
 }
 
 // Draws one freehand brush stroke. `brush.points` are normalized 0..1 within

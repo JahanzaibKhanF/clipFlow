@@ -25,6 +25,7 @@ import TextRangeSlider from "./TextRangeSlider";
 import VideoClipsRangeSlider from "./VideoClipsRangeSlider";
 import ShapesRangeSlider from "./ShapesRangeSlider";
 import BrushRangeSlider from "./BrushRangeSlider";
+import GeneratedCanvasRangeSlider from "./GeneratedCanvasRangeSlider";
 import KeyframeLane from "../timeline/KeyframeLane";
 import { buildMergedEntries, groupIntoRuns } from "../../utils/layerStack";
 
@@ -38,7 +39,7 @@ const ITEM_GAP = 3;
 export default function Layers() {
   const {
     videos, blursDetails, textsDetails, imagesDetails, clipsDetails, audioDetails,
-    shapesDetails, brushesDetails, activeTemplate,
+    shapesDetails, brushesDetails, generatedCanvasesDetails, activeTemplate,
   } = useAppDetailsContext();
 
   // A composition doesn't need a video clip to be editable — a text/shape/
@@ -49,7 +50,8 @@ export default function Layers() {
   // added and played (see the totalTime/playback fixes elsewhere this
   // session) — they just had no visible timeline row to edit them from.
   const hasAnyLayer = videos.length > 0 || textsDetails.length > 0 || imagesDetails.length > 0
-    || blursDetails.length > 0 || shapesDetails.length > 0 || brushesDetails.length > 0;
+    || blursDetails.length > 0 || shapesDetails.length > 0 || brushesDetails.length > 0
+    || generatedCanvasesDetails.length > 0;
   if (!hasAnyLayer) return null;
   // Template mode locks all clip/text/blur editing to the dedicated
   // TemplateBar + TemplateClipRangeModal flow — clips never appear as
@@ -57,7 +59,7 @@ export default function Layers() {
   // (no direct timeline manipulation while a template is active).
   if (activeTemplate) return null;
 
-  const entries = buildMergedEntries(clipsDetails, imagesDetails, textsDetails, blursDetails, shapesDetails, brushesDetails);
+  const entries = buildMergedEntries(clipsDetails, imagesDetails, textsDetails, blursDetails, shapesDetails, brushesDetails, generatedCanvasesDetails);
   const runs = groupIntoRuns(entries);
 
   return (
@@ -104,6 +106,7 @@ export default function Layers() {
             {run.kind === "image" && <ImagesRangeSlider onlyIds={ids} />}
             {run.kind === "shape" && <ShapesRangeSlider onlyIds={ids} />}
             {run.kind === "brush" && <BrushRangeSlider onlyIds={ids} />}
+            {run.kind === "generatedCanvas" && <GeneratedCanvasRangeSlider onlyIds={ids} />}
           </div>
         );
       })}

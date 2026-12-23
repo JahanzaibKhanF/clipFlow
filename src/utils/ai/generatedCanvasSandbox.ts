@@ -1,0 +1,220 @@
+/**
+ * GeneratedCanvasSandbox — promoted from app/experiments/graphics-agent/sandbox.ts
+ * (Graphics Agent Milestone 1/2) so Milestone 3 (a generated-canvas layer on the real
+ * editor timeline) can reuse the EXACT same isolation guarantees, unweakened:
+ *   - dangerous globals (fetch, XMLHttpRequest, document, localStorage, etc.) are
+ *     stripped from the Worker's scope BEFORE any model code loads;
+ *   - model code is loaded via `new Function(...)` inside that Worker, never `eval`
+ *     on the main thread;
+ *   - every render/load call has a hard per-call timeout that kills and respawns
+ *     the Worker;
+ *   - the Worker itself is hosted inside an opaque-origin sandboxed iframe
+ *     (sandbox="allow-scripts", deliberately WITHOUT allow-same-origin) with its own
+ *     strict CSP meta tag, bridged to the host page purely via postMessage — the
+ *     model's code can never reach `document`, `localStorage`, `fetch`, or the parent
+ *     page, regardless of what runs inside it.
+ *
+ * Difference from the Milestone 1/2 version: the iframe's internal canvas size is a
+ * parameter (`buildIframeSrcDoc(width, height)`) instead of a hardcoded 640x360, since
+ * the editor can have generated-canvas layers of any size. `GeneratedCanvasSandbox` is
+ * a small class wrapping one iframe + its own postMessage request/response bridge, so
+ * the editor can run several independent sandboxes (one per layer) side by side.
+ */
+export const HELPERS_SRC = `
+function phase(t, period) { period = period || 1; var p = t % period; if (p < 0) p += period; return p / period; }
+function fillEllipse(ctx, cx, cy, rx, ry, rotation) {
+  ctx.beginPath(); ctx.ellipse(cx, cy, Math.abs(rx), Math.abs(ry), rotation || 0, 0, Math.PI * 2); ctx.fill();
+}
+function roundedLimb(ctx, x1, y1, x2, y2, width) {
+  var dx = x2 - x1, dy = y2 - y1, len = Math.hypot(dx, dy) || 1, nx = -dy / len * (width / 2), ny = dx / len * (width / 2);
+  ctx.beginPath();
+  ctx.moveTo(x1 + nx, y1 + ny);
+  ctx.lineTo(x2 + nx, y2 + ny);
+  ctx.arc(x2, y2, width / 2, Math.atan2(ny, nx), Math.atan2(-ny, -nx));
+  ctx.lineTo(x1 - nx, y1 - ny);
+  ctx.arc(x1, y1, width / 2, Math.atan2(-ny, -nx), Math.atan2(ny, nx));
+  ctx.closePath();
+  ctx.fill();
+}
+function smoothPath(ctx, points, closed) {
+  if (!points || points.length < 2) return;
+  ctx.beginPath();
+  ctx.moveTo(points[0].x, points[0].y);
+  var n = points.length;
+  for (var i = 0; i < (closed ? n : n - 1); i++) {
+    var p0 = points[i], p1 = points[(i + 1) % n];
+    var midX = (p0.x + p1.x) / 2, midY = (p0.y + p1.y) / 2;
+    ctx.quadraticCurveTo(p0.x, p0.y, midX, midY);
+  }
+  if (closed) ctx.closePath();
+}
+`;
+
+export const WORKER_SRC = `
+${HELPERS_SRC}
+const post = self.postMessage.bind(self);
+const OC = OffscreenCanvas;
+const BLOCK = ['fetch','XMLHttpRequest','WebSocket','EventSource','importScripts','indexedDB','caches',
+  'Worker','SharedWorker','BroadcastChannel','WebTransport','localStorage','sessionStorage','document','window'];
+for (const k of BLOCK) {
+  try { Object.defineProperty(self, k, { value: undefined, writable: false, configurable: false }); }
+  catch (e) { try { self[k] = undefined; } catch (_) {} }
+}
+let ctx = null, canvas = null, fn = null, W = 0, H = 0;
+self.onmessage = (ev) => {
+  const m = ev.data;
+  if (m.cmd === 'load') {
+    try {
+      W = m.w; H = m.h;
+      canvas = new OC(W, H);
+      ctx = canvas.getContext('2d');
+      fn = new Function(m.code + '\\n;return (typeof draw === "function") ? draw : null;')();
+      if (!fn) throw new Error('Code must define function draw(ctx, t, w, h)');
+      post({ id: m.id, ok: true });
+    } catch (e) { post({ id: m.id, ok: false, error: String(e && e.message || e) }); }
+  } else if (m.cmd === 'render') {
+    try {
+      ctx.save(); ctx.clearRect(0, 0, W, H);
+      fn(ctx, m.t, W, H);
+      ctx.restore();
+      const bmp = canvas.transferToImageBitmap();
+      post({ id: m.id, ok: true, bmp }, [bmp]);
+    } catch (e) { post({ id: m.id, ok: false, error: String(e && e.message || e) }); }
+  }
+};
+`;
+
+const FRAME_TIMEOUT_MS = 1500;
+// Outer safety net, strictly ABOVE (never replacing) the iframe's own
+// FRAME_TIMEOUT_MS kill-and-respawn logic below — guards only against the iframe
+// itself never responding at all (e.g. the whole frame failing to load), so a
+// caller (the export loop in particular) can never hang forever on one layer.
+const OUTER_TIMEOUT_MS = FRAME_TIMEOUT_MS + 1500;
+
+// Builds the sandboxed iframe's full srcdoc HTML. `width`/`height` size the
+// OffscreenCanvas the Worker draws into; clamped to sane positive integers so a
+// bad value can never get templated into the generated HTML/JS as anything other
+// than a number literal.
+export function buildIframeSrcDoc(width: number, height: number): string {
+  const w = Math.max(1, Math.round(Number.isFinite(width) ? width : 640));
+  const h = Math.max(1, Math.round(Number.isFinite(height) ? height : 360));
+  return `<!doctype html><html><head><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval' blob:; worker-src blob:; connect-src 'none'">
+</head><body><script>
+(function(){
+  'use strict';
+  var W = ${w}, H = ${h}, FRAME_TIMEOUT_MS = ${FRAME_TIMEOUT_MS};
+  function Sandbox() { this.nextId = 1; this.pending = new Map(); this.spawn(); }
+  Sandbox.prototype.spawn = function () {
+    var url = URL.createObjectURL(new Blob([${JSON.stringify(WORKER_SRC)}], { type: 'text/javascript' }));
+    this.worker = new Worker(url); URL.revokeObjectURL(url);
+    var self2 = this;
+    this.worker.onmessage = function (ev) {
+      var p = self2.pending.get(ev.data.id); if (!p) return;
+      self2.pending.delete(ev.data.id); clearTimeout(p.timer); p.resolve(ev.data);
+    };
+    this.worker.onerror = function (ev) { ev.preventDefault(); };
+  };
+  Sandbox.prototype.kill = function (reason) {
+    this.worker.terminate();
+    for (var entry of this.pending) { clearTimeout(entry[1].timer); entry[1].resolve({ ok: false, error: reason, killed: true }); }
+    this.pending.clear(); this.spawn();
+  };
+  Sandbox.prototype.call = function (msg, transfer) {
+    var self2 = this;
+    return new Promise(function (resolve) {
+      var id = self2.nextId++;
+      var timer = setTimeout(function () { self2.kill('Terminated: code did not finish within ' + FRAME_TIMEOUT_MS + ' ms'); }, FRAME_TIMEOUT_MS);
+      self2.pending.set(id, { resolve: resolve, timer: timer });
+      self2.worker.postMessage(Object.assign({}, msg, { id: id }), transfer || []);
+    });
+  };
+  var sb = new Sandbox();
+  window.addEventListener('message', function (ev) {
+    var m = ev.data;
+    if (!m || typeof m !== 'object') return;
+    if (m.cmd === 'load') {
+      sb.call({ cmd: 'load', code: m.code, w: W, h: H }).then(function (r) {
+        window.parent.postMessage({ rid: m.rid, ok: r.ok, error: r.error, killed: !!r.killed }, '*');
+      });
+    } else if (m.cmd === 'render') {
+      sb.call({ cmd: 'render', t: m.t }).then(function (r) {
+        if (r.ok) window.parent.postMessage({ rid: m.rid, ok: true, bmp: r.bmp }, '*', [r.bmp]);
+        else window.parent.postMessage({ rid: m.rid, ok: false, error: r.error, killed: !!r.killed }, '*');
+      });
+    }
+  });
+})();
+</script></body></html>`;
+}
+
+export type SandboxResult = { ok: true; bmp?: ImageBitmap } | { ok: false; error: string; killed: boolean };
+
+/**
+ * One independent sandbox: its own hidden opaque-origin iframe + its own
+ * postMessage request/response bridge, correlated by a per-instance request id.
+ * Several instances can run side by side (one per generated-canvas layer) without
+ * cross-talk — each instance only resolves messages whose `event.source` is its
+ * own iframe's `contentWindow`.
+ */
+export class GeneratedCanvasSandbox {
+  private width: number;
+  private height: number;
+  private iframe: HTMLIFrameElement | null = null;
+  private pending = new Map<number, (r: SandboxResult) => void>();
+  private nextRid = 1;
+  private onMessage = (ev: MessageEvent) => {
+    if (!this.iframe || ev.source !== this.iframe.contentWindow) return;
+    const m = ev.data;
+    if (!m || typeof m !== "object" || typeof m.rid !== "number") return;
+    const resolve = this.pending.get(m.rid);
+    if (!resolve) return;
+    this.pending.delete(m.rid);
+    resolve(m.ok ? { ok: true, bmp: m.bmp } : { ok: false, error: m.error, killed: !!m.killed });
+  };
+
+  constructor(width: number, height: number) {
+    this.width = width;
+    this.height = height;
+  }
+
+  private ensureIframe(): HTMLIFrameElement {
+    if (this.iframe) return this.iframe;
+    const f = document.createElement("iframe");
+    f.setAttribute("sandbox", "allow-scripts");
+    f.setAttribute("aria-hidden", "true");
+    f.style.cssText = "position:fixed;width:0;height:0;border:0;visibility:hidden;pointer-events:none;";
+    f.srcdoc = buildIframeSrcDoc(this.width, this.height);
+    document.body.appendChild(f);
+    window.addEventListener("message", this.onMessage);
+    this.iframe = f;
+    return f;
+  }
+
+  private call(msg: { cmd: "load"; code: string } | { cmd: "render"; t: number }): Promise<SandboxResult> {
+    const iframe = this.ensureIframe();
+    return new Promise((resolve) => {
+      const rid = this.nextRid++;
+      let settled = false;
+      const settle = (r: SandboxResult) => {
+        if (settled) return;
+        settled = true;
+        this.pending.delete(rid);
+        resolve(r);
+      };
+      const outerTimer = setTimeout(() => settle({ ok: false, error: "Sandbox unresponsive", killed: true }), OUTER_TIMEOUT_MS);
+      this.pending.set(rid, (r) => { clearTimeout(outerTimer); settle(r); });
+      iframe.contentWindow?.postMessage({ ...msg, rid }, "*");
+    });
+  }
+
+  load(code: string): Promise<SandboxResult> { return this.call({ cmd: "load", code }); }
+  render(t: number): Promise<SandboxResult> { return this.call({ cmd: "render", t }); }
+
+  dispose() {
+    window.removeEventListener("message", this.onMessage);
+    this.iframe?.remove();
+    this.iframe = null;
+    this.pending.clear();
+  }
+}

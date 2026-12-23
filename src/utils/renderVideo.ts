@@ -20,7 +20,7 @@
 import { v4 as uuidv4 } from "uuid";
 import {
   AudioDetails, BlurDetails, ClipDetails, ImageDetails, RenderJob, TextDetails, TransitionFrame, ClipEffectDetails,
-  ShapeDetails, BrushDetails,
+  ShapeDetails, BrushDetails, GeneratedCanvasDetails,
 } from "../types/types";
 import { clientRender } from "./clientRender";
 import { renderWithWebCodecs, pickSupportedWebCodecsConfig } from "./webCodecsRender";
@@ -51,6 +51,7 @@ export async function renderVideo(
   shapesDetails: ShapeDetails[] = [],
   brushesDetails: BrushDetails[] = [],
   saveHandle?: FileSystemFileHandle,
+  generatedCanvasesDetails: GeneratedCanvasDetails[] = [],
 ): Promise<string> {
   const width = Math.max(2, Math.round(containerDimensions.width || 1280));
   const height = Math.max(2, Math.round(containerDimensions.height || 720));
@@ -86,6 +87,7 @@ export async function renderVideo(
       blurs: blursDetails,
       shapes: shapesDetails,
       brushes: brushesDetails,
+      generatedCanvases: generatedCanvasesDetails,
       clipEffects,
       audioTracks: audioDetails,
       layerOrder: layerOrder ?? [],

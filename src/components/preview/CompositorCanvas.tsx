@@ -10,6 +10,9 @@ import { useEffect, useRef } from "react";
 import { useAppDetailsContext } from "../../context/useAppContext";
 import { CanvasEngine } from "../../utils/CanvasEngine";
 import { compositeFrame } from "../../utils/compositeFrame";
+import { GeneratedCanvasSandbox } from "../../utils/ai/generatedCanvasSandbox";
+import { GeneratedCanvasBitmapCache } from "../../utils/ai/generatedCanvasBitmapCache";
+import { loopPhase } from "@/app/experiments/graphics-agent/loop";
 
 interface Props {
   width: number;
@@ -24,7 +27,7 @@ interface Props {
 export default function CompositorCanvas({ width, height, onTimeUpdate, onEngineReady, onEnded }: Props) {
   const {
     clipsDetails, textsDetails, imagesDetails, blursDetails, shapesDetails, brushesDetails, clipEffects,
-    audioDetails, layerOrder, currentTime, fps, imageRefs, totalTime,
+    generatedCanvasesDetails, audioDetails, layerOrder, currentTime, fps, imageRefs, totalTime,
   } = useAppDetailsContext();
 
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -34,6 +37,91 @@ export default function CompositorCanvas({ width, height, onTimeUpdate, onEngine
   // (reserved for future use; referenced via `void` so strict TS build doesn't flag it as unused)
   const lastFrameCache = useRef<Map<string, ImageBitmap>>(new Map());
   void lastFrameCache;
+
+  // ── Generated-canvas layers (Graphics Agent Milestone 3) ──────────────────
+  // compositeFrame() is fully synchronous (same constraint video drawables already
+  // have — see getVideoDrawable below), but the sandbox renders a frame
+  // asynchronously (it's a postMessage round trip to a Worker inside an opaque-
+  // origin iframe). So — same shape as the video pool — a background loop
+  // (independent of the main rAF-driven draw loop) keeps re-rendering each active
+  // layer's sandbox into a cached ImageBitmap that compositeFrame reads
+  // synchronously; drawFrame() is kicked again once a fresh bitmap lands so the
+  // canvas doesn't wait for the next playhead-driven repaint to pick it up.
+  interface GcEntry {
+    sandbox: GeneratedCanvasSandbox;
+    loadedCode: string | null;
+    loading: boolean;
+    rendering: boolean;
+  }
+  const gcCacheRef = useRef<Map<string, GcEntry>>(new Map());
+  const gcBitmapsRef = useRef(new GeneratedCanvasBitmapCache());
+
+  const getGeneratedFrame = (id: string): ImageBitmap | null => gcBitmapsRef.current.get(id);
+
+  // Create/dispose one sandbox per generated-canvas layer id as the list changes;
+  // reload a sandbox's code if the layer's own `code` field changed (e.g. a refine
+  // round applied after the layer was already on the timeline).
+  useEffect(() => {
+    const cache = gcCacheRef.current;
+    const liveIds = new Set(generatedCanvasesDetails.map(g => g.id));
+    for (const [id, entry] of cache) {
+      if (!liveIds.has(id)) {
+        entry.sandbox.dispose();
+        gcBitmapsRef.current.delete(id);
+        cache.delete(id);
+      }
+    }
+    for (const gc of generatedCanvasesDetails) {
+      let entry = cache.get(gc.id);
+      if (!entry) {
+        entry = { sandbox: new GeneratedCanvasSandbox(gc.width, gc.height), loadedCode: null, loading: false, rendering: false };
+        cache.set(gc.id, entry);
+      }
+      if (entry.loadedCode !== gc.code && !entry.loading) {
+        entry.loading = true;
+        entry.sandbox.load(gc.code).then((r) => {
+          entry!.loading = false;
+          entry!.loadedCode = r.ok ? gc.code : null;
+        });
+      }
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [generatedCanvasesDetails.map(g => `${g.id}:${g.code}:${g.width}:${g.height}`).join("|")]);
+
+  // Dispose every sandbox and close every cached bitmap on unmount — no leaks.
+  useEffect(() => () => {
+    for (const entry of gcCacheRef.current.values()) entry.sandbox.dispose();
+    gcCacheRef.current.clear();
+    gcBitmapsRef.current.disposeAll();
+  }, []);
+
+  // Background render-refresh loop — not tied to the rAF draw loop (that one only
+  // re-fires on a video timeupdate/content change), so this layer's animation keeps
+  // advancing during playback AND while paused/scrubbing, same as a live preview.
+  useEffect(() => {
+    const interval = setInterval(() => {
+      for (const gc of generatedCanvasesRef.current) {
+        const entry = gcCacheRef.current.get(gc.id);
+        if (!entry || entry.loadedCode !== gc.code || entry.rendering) continue;
+        const t0 = timeRef.current;
+        if (t0 < gc.startTime || t0 > gc.endTime) continue;
+        entry.rendering = true;
+        const localT = loopPhase(t0 * 1000, gc.startTime * 1000, gc.periodSeconds ?? 3);
+        entry.sandbox.render(localT).then((r) => {
+          entry.rendering = false;
+          if (r.ok && r.bmp) {
+            gcBitmapsRef.current.set(gc.id, r.bmp);
+            drawFrame();
+          }
+          // On failure/timeout, deliberately keep the last-good bitmap (or the
+          // placeholder, if there never was one) rather than clearing it — a single
+          // bad frame must never blank out an already-visible layer.
+        });
+      }
+    }, 120);
+    return () => clearInterval(interval);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // ── ALL mutable state in refs so drawFrame never goes stale ──────────
   const onTimeUpdateRef = useRef(onTimeUpdate);
@@ -45,6 +133,7 @@ export default function CompositorCanvas({ width, height, onTimeUpdate, onEngine
   const blursRef = useRef(blursDetails);
   const shapesRef = useRef(shapesDetails);
   const brushesRef = useRef(brushesDetails);
+  const generatedCanvasesRef = useRef(generatedCanvasesDetails);
   const clipEffectsRef = useRef(clipEffects);
   const imageRefsRef = useRef(imageRefs);
   const audioDetailsRef = useRef(audioDetails);
@@ -65,6 +154,7 @@ export default function CompositorCanvas({ width, height, onTimeUpdate, onEngine
   useEffect(() => { blursRef.current = blursDetails; }, [blursDetails]);
   useEffect(() => { shapesRef.current = shapesDetails; }, [shapesDetails]);
   useEffect(() => { brushesRef.current = brushesDetails; }, [brushesDetails]);
+  useEffect(() => { generatedCanvasesRef.current = generatedCanvasesDetails; }, [generatedCanvasesDetails]);
   useEffect(() => { clipEffectsRef.current = clipEffects; }, [clipEffects]);
   useEffect(() => { imageRefsRef.current = imageRefs; }, [imageRefs]);
   useEffect(() => { audioDetailsRef.current = audioDetails; }, [audioDetails]);
@@ -95,6 +185,7 @@ export default function CompositorCanvas({ width, height, onTimeUpdate, onEngine
       blurs: blursRef.current,
       shapes: shapesRef.current,
       brushes: brushesRef.current,
+      generatedCanvases: generatedCanvasesRef.current,
       clipEffects: clipEffectsRef.current,
       imageEls: imageRefsRef.current,
       layerOrder: layerOrderRef.current,
@@ -104,6 +195,7 @@ export default function CompositorCanvas({ width, height, onTimeUpdate, onEngine
         const vid = engine?.getVideoElement(clipId);
         return (vid && vid.readyState >= 2) ? vid : null;
       },
+      getGeneratedFrame,
     });
   };
 
@@ -199,7 +291,7 @@ export default function CompositorCanvas({ width, height, onTimeUpdate, onEngine
   useEffect(() => {
     drawFrame();
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [textsDetails, imagesDetails, blursDetails, shapesDetails, brushesDetails]);
+  }, [textsDetails, imagesDetails, blursDetails, shapesDetails, brushesDetails, generatedCanvasesDetails]);
 
   return (
     <canvas

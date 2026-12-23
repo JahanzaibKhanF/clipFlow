@@ -1,6 +1,6 @@
-import { ClipDetails, ImageDetails, TextDetails, BlurDetails, ShapeDetails, BrushDetails } from "../types/types";
+import { ClipDetails, ImageDetails, TextDetails, BlurDetails, ShapeDetails, BrushDetails, GeneratedCanvasDetails } from "../types/types";
 
-export type LayerKind = "video" | "image" | "text" | "blur" | "shape" | "brush";
+export type LayerKind = "video" | "image" | "text" | "blur" | "shape" | "brush" | "generatedCanvas";
 
 export interface StackEntry {
   kind: LayerKind;
@@ -44,6 +44,7 @@ export function buildMergedEntries(
   blurs: BlurDetails[],
   shapes: ShapeDetails[] = [],
   brushes: BrushDetails[] = [],
+  generatedCanvases: GeneratedCanvasDetails[] = [],
 ): StackEntry[] {
   const trackZs = Array.from(new Set(clips.map(c => c.zIndex ?? 0)));
   const textZs = Array.from(new Set(texts.map(t => t.zIndex ?? 0)));
@@ -54,6 +55,7 @@ export function buildMergedEntries(
     ...blurs.map(b => ({ kind: "blur" as const, z: b.zIndex ?? 0, id: b.id })),
     ...shapes.map(s => ({ kind: "shape" as const, z: s.zIndex ?? 0, id: s.id })),
     ...brushes.map(b => ({ kind: "brush" as const, z: b.zIndex ?? 0, id: b.id })),
+    ...generatedCanvases.map(g => ({ kind: "generatedCanvas" as const, z: g.zIndex ?? 0, id: g.id })),
   ];
   return entries.sort((a, b) => a.z - b.z);
 }

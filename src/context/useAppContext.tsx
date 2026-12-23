@@ -1,10 +1,11 @@
 "use client";
 
 import type { EditorDocument } from "../utils/ai/editorPlan";
+import { mergeAiDocument } from "../utils/ai/applyAiDocument";
 import React, { createContext, useState, useContext, useRef, useCallback, useEffect } from "react";
 import {
   AppContextType, ActiveTemplate, AudioDetails, BlurDetails, BrushDetails, ClipDetails, ClipEffectDetails,
-  ImageDetails, LayerOrder, RenderJob, ShapeDetails, TextDetails, TransitionFrame,
+  GeneratedCanvasDetails, ImageDetails, LayerOrder, RenderJob, ShapeDetails, TextDetails, TransitionFrame,
 } from "../types/types";
 
 export const AppContext = createContext<AppContextType | null>(null);
@@ -28,6 +29,8 @@ export const AppContextProvider = ({ children }: { children: React.ReactNode }) 
   const [selectedShapeId, setSelectedShapeId] = useState<string | null>(null);
   const [brushesDetails, setBrushesDetails] = useState<BrushDetails[]>([]);
   const [selectedBrushId, setSelectedBrushId] = useState<string | null>(null);
+  const [generatedCanvasesDetails, setGeneratedCanvasesDetails] = useState<GeneratedCanvasDetails[]>([]);
+  const [selectedGeneratedCanvasId, setSelectedGeneratedCanvasId] = useState<string | null>(null);
   const [isDrawingBrush, setIsDrawingBrush] = useState(false);
   const [brushDraft, setBrushDraft] = useState({ color: "#FF4D6D", strokeWidth: 10, smooth: true, closed: false, fill: "transparent" });
   const [audioDetails, setAudioDetails] = useState<AudioDetails[]>([]);
@@ -80,12 +83,17 @@ export const AppContextProvider = ({ children }: { children: React.ReactNode }) 
   // hold the live array/object references directly (not serialized), which
   // is safe because every mutation in this codebase already replaces arrays
   // immutably (`prev.map/filter/[...prev, x]`), never mutates in place.
-  type DocSnapshot = EditorDocument;
+  // Widened LOCALLY (not on EditorDocument itself) so the AI Director's own plan-
+  // document shape stays completely untouched — see applyAiDocument below, which
+  // merges the CURRENT generatedCanvases value back in on every AI-plan apply so the
+  // Director (which only ever supplies an EditorDocument, never this field) can
+  // never see or clear generated-canvas layers.
+  type DocSnapshot = EditorDocument & { generatedCanvases: GeneratedCanvasDetails[] };
   const snapshot = useCallback((): DocSnapshot => ({
     clips: clipsDetails, texts: textsDetails, images: imagesDetails, blurs: blursDetails,
     shapes: shapesDetails, brushes: brushesDetails, audio: audioDetails,
-    effects: clipEffects, layerOrder, totalTime,
-  }), [clipsDetails, textsDetails, imagesDetails, blursDetails, shapesDetails, brushesDetails, audioDetails, clipEffects, layerOrder, totalTime]);
+    effects: clipEffects, layerOrder, totalTime, generatedCanvases: generatedCanvasesDetails,
+  }), [clipsDetails, textsDetails, imagesDetails, blursDetails, shapesDetails, brushesDetails, audioDetails, clipEffects, layerOrder, totalTime, generatedCanvasesDetails]);
 
   const applyingDocumentRef = useRef(false);
   const applySnapshot = useCallback((s: DocSnapshot) => {
@@ -93,6 +101,7 @@ export const AppContextProvider = ({ children }: { children: React.ReactNode }) 
     setClipsDetails(s.clips); setTextsDetails(s.texts); setImagesDetails(s.images);
     setBlursDetails(s.blurs); setShapesDetails(s.shapes); setBrushesDetails(s.brushes);
     setAudioDetails(s.audio); setClipEffects(s.effects); setLayerOrder(s.layerOrder); setTotalTime(s.totalTime);
+    setGeneratedCanvasesDetails(s.generatedCanvases);
   }, []);
 
   const historyRef = useRef<{ past: DocSnapshot[]; future: DocSnapshot[] }>({ past: [], future: [] });
@@ -117,23 +126,28 @@ export const AppContextProvider = ({ children }: { children: React.ReactNode }) 
     }, 600);
     return () => { if (debounceRef.current) clearTimeout(debounceRef.current); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [clipsDetails, textsDetails, imagesDetails, blursDetails, shapesDetails, brushesDetails, audioDetails, clipEffects, layerOrder, totalTime]);
+  }, [clipsDetails, textsDetails, imagesDetails, blursDetails, shapesDetails, brushesDetails, audioDetails, clipEffects, layerOrder, totalTime, generatedCanvasesDetails]);
 
-  // AI changes are one immediate undo step, independent of slider debounce.
+  // AI changes are one immediate undo step, independent of slider debounce. The AI
+  // Director only ever supplies an EditorDocument — it has no concept of a
+  // generated-canvas layer and must never be able to clear one, so the CURRENT
+  // generatedCanvasesDetails value is merged straight back in here rather than ever
+  // being read from (or defaulted away by) the AI's own plan document.
   const applyAiDocument = useCallback((next: EditorDocument) => {
     if (debounceRef.current) { clearTimeout(debounceRef.current); debounceRef.current = null; }
     const before = snapshot();
     const committed = lastCommittedRef.current;
-    if (committed && Object.keys(before).some(k => before[k as keyof EditorDocument] !== committed[k as keyof EditorDocument])) {
+    if (committed && Object.keys(before).some(k => before[k as keyof DocSnapshot] !== committed[k as keyof DocSnapshot])) {
       historyRef.current.past.push(committed);
     }
     historyRef.current.past.push(before);
     historyRef.current.past = historyRef.current.past.slice(-HISTORY_LIMIT);
     historyRef.current.future = [];
     restoringRef.current = true;
-    lastCommittedRef.current = next;
-    applySnapshot(next);
-  }, [snapshot, applySnapshot]);
+    const full: DocSnapshot = mergeAiDocument(next, generatedCanvasesDetails);
+    lastCommittedRef.current = full;
+    applySnapshot(full);
+  }, [snapshot, applySnapshot, generatedCanvasesDetails]);
 
   const undo = useCallback(() => {
     if (debounceRef.current) { clearTimeout(debounceRef.current); debounceRef.current = null; }
@@ -215,16 +229,17 @@ export const AppContextProvider = ({ children }: { children: React.ReactNode }) 
       ...blursDetails.map(b => b.endTime ?? 0),
       ...shapesDetails.map(s => s.endTime ?? 0),
       ...brushesDetails.map(b => b.endTime ?? 0),
+      ...generatedCanvasesDetails.map(g => g.endTime ?? 0),
     );
     if (maxEnd > 0) {
       setTotalTime(prev => (Math.abs(prev - maxEnd) > 0.001 ? maxEnd : prev));
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [clipsDetails.length, textsDetails, imagesDetails, blursDetails, shapesDetails, brushesDetails]);
+  }, [clipsDetails.length, textsDetails, imagesDetails, blursDetails, shapesDetails, brushesDetails, generatedCanvasesDetails]);
 
   // Explicit document restores already include timing. Do not let the normal
   // auto-fit/follow effects rewrite that transaction or add a second undo step.
-  useEffect(() => { applyingDocumentRef.current = false; }, [clipsDetails, textsDetails, imagesDetails, blursDetails, shapesDetails, brushesDetails, audioDetails, clipEffects, layerOrder, totalTime]);
+  useEffect(() => { applyingDocumentRef.current = false; }, [clipsDetails, textsDetails, imagesDetails, blursDetails, shapesDetails, brushesDetails, audioDetails, clipEffects, layerOrder, totalTime, generatedCanvasesDetails]);
 
   return (
     <AppContext.Provider value={{
@@ -247,6 +262,8 @@ export const AppContextProvider = ({ children }: { children: React.ReactNode }) 
       selectedShapeId, setSelectedShapeId,
       brushesDetails, setBrushesDetails,
       selectedBrushId, setSelectedBrushId,
+      generatedCanvasesDetails, setGeneratedCanvasesDetails,
+      selectedGeneratedCanvasId, setSelectedGeneratedCanvasId,
       isDrawingBrush, setIsDrawingBrush,
       brushDraft, setBrushDraft,
       audioDetails, setAudioDetails,

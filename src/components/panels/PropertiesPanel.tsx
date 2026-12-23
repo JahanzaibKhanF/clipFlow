@@ -120,6 +120,7 @@ export default function PropertiesPanel() {
     selectedBlurId, selectedImageID, selectedTextId,
     selectedClipId, clipsDetails, setClipsDetails,
     audioDetails, setAudioDetails,
+    selectedGeneratedCanvasId,
     currentTime, totalTime, setCurrentTime, containerDimenions,
   } = useAppDetailsContext();
   const { seekTo } = useEngineControls();
@@ -145,6 +146,24 @@ export default function PropertiesPanel() {
       return { ...cl, keyframes: upsertTrack(cl.keyframes, upsertKey(tr, currentTime, kfValue)) };
     }));
   };
+
+  // Generated-canvas layers (Graphics Agent) have no property controls here yet —
+  // only move/resize/rotate/trim/delete (shared with every other layer type, via
+  // InteractionOverlay + GeneratedCanvasRangeSlider). Distinct from "nothing
+  // selected" so the panel doesn't claim nothing is selected when something is.
+  if (selectedGeneratedCanvasId && !clip && !text && !image && !blur && !shape && !brush) {
+    return (
+      <PanelShell>
+        <PanelBody className="flex items-center justify-center">
+          <EmptyState
+            icon={<MousePointerClick size={19} strokeWidth={1.7} />}
+            title="Generated canvas layer"
+            hint="Move, resize, rotate or trim it directly on the canvas or timeline. No other properties here yet."
+          />
+        </PanelBody>
+      </PanelShell>
+    );
+  }
 
   if (!clip && !text && !image && !blur && !shape && !brush) {
     return (

@@ -45,7 +45,7 @@ interface Props {
   height: number;
 }
 
-type Kind = "clip" | "image" | "text" | "blur" | "shape" | "brush";
+type Kind = "clip" | "image" | "text" | "blur" | "shape" | "brush" | "generatedCanvas";
 type HandleDir = "nw" | "ne" | "sw" | "se" | "w" | "e" | "n" | "s";
 type ResizeMode = "scale" | "free" | "width";
 
@@ -70,6 +70,7 @@ const ACCENT: Record<Kind, string> = {
   blur: "#33D8A0",
   shape: "#14B8A6",
   brush: "#F97316",
+  generatedCanvas: "#D946EF",
 };
 
 const MIN_SIZE = 16;
@@ -87,12 +88,14 @@ export default function InteractionOverlay({ width, height }: Props) {
     clipsDetails, setClipsDetails,
     shapesDetails, setShapesDetails,
     brushesDetails, setBrushesDetails,
+    generatedCanvasesDetails, setGeneratedCanvasesDetails,
     selectedImageID, setSelectedImageID,
     selectedTextId, setSelectedTextId,
     selectedBlurId, setSelectedBlurId,
     selectedClipId, setSelectedClipId,
     selectedShapeId, setSelectedShapeId,
     selectedBrushId, setSelectedBrushId,
+    selectedGeneratedCanvasId, setSelectedGeneratedCanvasId,
     isDrawingBrush, setIsDrawingBrush, brushDraft,
   } = useAppDetailsContext();
 
@@ -128,8 +131,9 @@ export default function InteractionOverlay({ width, height }: Props) {
     setSelectedClipId(null);
     setSelectedShapeId(null);
     setSelectedBrushId(null);
+    setSelectedGeneratedCanvasId(null);
     setEditingTextId(null);
-  }, [setSelectedImageID, setSelectedTextId, setSelectedBlurId, setSelectedClipId, setSelectedShapeId, setSelectedBrushId]);
+  }, [setSelectedImageID, setSelectedTextId, setSelectedBlurId, setSelectedClipId, setSelectedShapeId, setSelectedBrushId, setSelectedGeneratedCanvasId]);
 
   const selectOnly = useCallback((kind: Kind, id: string) => {
     setSelectedImageID(kind === "image" ? id : null);
@@ -138,8 +142,9 @@ export default function InteractionOverlay({ width, height }: Props) {
     setSelectedClipId(kind === "clip" ? id : null);
     setSelectedShapeId(kind === "shape" ? id : null);
     setSelectedBrushId(kind === "brush" ? id : null);
+    setSelectedGeneratedCanvasId(kind === "generatedCanvas" ? id : null);
     if (kind !== "text") setEditingTextId(null);
-  }, [setSelectedImageID, setSelectedTextId, setSelectedBlurId, setSelectedClipId, setSelectedShapeId, setSelectedBrushId]);
+  }, [setSelectedImageID, setSelectedTextId, setSelectedBlurId, setSelectedClipId, setSelectedShapeId, setSelectedBrushId, setSelectedGeneratedCanvasId]);
 
   // ── Animated transform for a layer at the current playhead ───────────────
   const animOf = (
@@ -190,6 +195,13 @@ export default function InteractionOverlay({ width, height }: Props) {
   const getBrushRect = (b: typeof brushesDetails[number]): Rect => {
     if (liveRect?.id === b.id) return liveRect.rect;
     return scaledRect(b.animation, b.x, b.y, b.width, b.height, b.startTime, b.endTime, b.keyframes);
+  };
+  // Generated-canvas layers are geometrically identical to shapes — a resizable,
+  // centre-scaled bounding box; compositeFrame.ts just draws whatever frame the
+  // sandbox last rendered into that box, same as an image's <img>.
+  const getGeneratedCanvasRect = (g: typeof generatedCanvasesDetails[number]): Rect => {
+    if (liveRect?.id === g.id) return liveRect.rect;
+    return scaledRect(g.animation, g.x, g.y, g.width, g.height, g.startTime, g.endTime, g.keyframes);
   };
 
   // Text: the box the user sees. When NOT editing (and no background fill)
@@ -244,6 +256,11 @@ export default function InteractionOverlay({ width, height }: Props) {
       if (!b) return 0;
       return animOf(b.animation, b.x, b.y, b.startTime, b.endTime, 100, b.keyframes).rotation + (b.rotation ?? 0);
     }
+    if (kind === "generatedCanvas") {
+      const g = generatedCanvasesDetails.find(x => x.id === id);
+      if (!g) return 0;
+      return animOf(g.animation, g.x, g.y, g.startTime, g.endTime, 100, g.keyframes).rotation + (g.rotation ?? 0);
+    }
     return 0;
   };
 
@@ -274,6 +291,10 @@ export default function InteractionOverlay({ width, height }: Props) {
       setBrushesDetails(prev => prev.map(b => b.id !== id ? b : kfActive(b.keyframes, "rotation")
         ? { ...b, keyframes: writeKf(b.keyframes, "rotation", (evalKeyframes(b.keyframes, currentTime).rotation ?? 0) + delta) }
         : { ...b, rotation: (b.rotation ?? 0) + delta }));
+    } else if (kind === "generatedCanvas") {
+      setGeneratedCanvasesDetails(prev => prev.map(g => g.id !== id ? g : kfActive(g.keyframes, "rotation")
+        ? { ...g, keyframes: writeKf(g.keyframes, "rotation", (evalKeyframes(g.keyframes, currentTime).rotation ?? 0) + delta) }
+        : { ...g, rotation: (g.rotation ?? 0) + delta }));
     }
   };
 
@@ -284,6 +305,7 @@ export default function InteractionOverlay({ width, height }: Props) {
     if (kind === "blur") { const b = blursDetails.find(x => x.id === id); return b ? { x: b.x, y: b.y, w: b.width, h: b.height } : { x: 0, y: 0, w: 0, h: 0 }; }
     if (kind === "shape") { const s = shapesDetails.find(x => x.id === id); return s ? { x: s.x, y: s.y, w: s.width, h: s.height } : { x: 0, y: 0, w: 0, h: 0 }; }
     if (kind === "brush") { const b = brushesDetails.find(x => x.id === id); return b ? { x: b.x, y: b.y, w: b.width, h: b.height } : { x: 0, y: 0, w: 0, h: 0 }; }
+    if (kind === "generatedCanvas") { const g = generatedCanvasesDetails.find(x => x.id === id); return g ? { x: g.x, y: g.y, w: g.width, h: g.height } : { x: 0, y: 0, w: 0, h: 0 }; }
     const c = clipsDetails.find(x => x.id === id);
     return c ? { x: c.x ?? 0, y: c.y ?? 0, w: (c.width ?? width) * (c.scale ?? 1), h: (c.height ?? height) * (c.scale ?? 1) } : { x: 0, y: 0, w: 0, h: 0 };
   };
@@ -296,6 +318,7 @@ export default function InteractionOverlay({ width, height }: Props) {
     if (kind === "blur") return blursDetails.find(x => x.id === id)?.keyframes;
     if (kind === "shape") return shapesDetails.find(x => x.id === id)?.keyframes;
     if (kind === "brush") return brushesDetails.find(x => x.id === id)?.keyframes;
+    if (kind === "generatedCanvas") return generatedCanvasesDetails.find(x => x.id === id)?.keyframes;
     return clipsDetails.find(x => x.id === id)?.keyframes;
   };
   // Path anchor = the layer's centre with NO keyframe offset applied.
@@ -305,6 +328,7 @@ export default function InteractionOverlay({ width, height }: Props) {
     if (kind === "blur") { const b = blursDetails.find(x => x.id === id); return b ? { x: b.x + b.width / 2, y: b.y + b.height / 2 } : null; }
     if (kind === "shape") { const s = shapesDetails.find(x => x.id === id); return s ? { x: s.x + s.width / 2, y: s.y + s.height / 2 } : null; }
     if (kind === "brush") { const b = brushesDetails.find(x => x.id === id); return b ? { x: b.x + b.width / 2, y: b.y + b.height / 2 } : null; }
+    if (kind === "generatedCanvas") { const g = generatedCanvasesDetails.find(x => x.id === id); return g ? { x: g.x + g.width / 2, y: g.y + g.height / 2 } : null; }
     const c = clipsDetails.find(x => x.id === id);
     return c ? { x: (c.x ?? 0) + ((c.width ?? width) * (c.scale ?? 1)) / 2, y: (c.y ?? 0) + ((c.height ?? height) * (c.scale ?? 1)) / 2 } : null;
   };
@@ -455,6 +479,25 @@ export default function InteractionOverlay({ width, height }: Props) {
           return { ...next, keyframes: kfs };
         }));
         break;
+      case "generatedCanvas":
+        setGeneratedCanvasesDetails(prev => prev.map(g => {
+          if (g.id !== id) return g;
+          let kfs = g.keyframes; const next = { ...g };
+          if (kfActive(g.keyframes, "x")) kfs = writeKf(kfs, "x", (evalKeyframes(g.keyframes, currentTime).x ?? 0) + dx); else next.x = base.x;
+          if (kfActive(g.keyframes, "y")) kfs = writeKf(kfs, "y", (evalKeyframes(g.keyframes, currentTime).y ?? 0) + dy); else next.y = base.y;
+          if (mode === "resize") {
+            if (resizeMode === "free") {
+              if (kfActive(g.keyframes, "scaleX") || kfActive(g.keyframes, "scaleY")) {
+                kfs = writeKf(kfs, "scaleX", clampPos(anim.w / g.width));
+                kfs = writeKf(kfs, "scaleY", clampPos(anim.h / g.height));
+              } else { next.width = Math.max(MIN_SIZE, base.w); next.height = Math.max(MIN_SIZE, base.h); }
+            } else if (kfActive(g.keyframes, "scale")) {
+              kfs = writeKf(kfs, "scale", clampPos(Math.min(anim.w / g.width, anim.h / g.height)));
+            } else { next.width = Math.max(MIN_SIZE, base.w); next.height = Math.max(MIN_SIZE, base.h); }
+          }
+          return { ...next, keyframes: kfs };
+        }));
+        break;
       case "text":
         setTextsDetails(prev => prev.map(t => {
           if (t.id !== id) return t;
@@ -499,7 +542,7 @@ export default function InteractionOverlay({ width, height }: Props) {
         }));
         break;
     }
-  }, [width, height, currentTime, setClipsDetails, setImagesDetails, setTextsDetails, setBlursDetails, setShapesDetails, setBrushesDetails]);
+  }, [width, height, currentTime, setClipsDetails, setImagesDetails, setTextsDetails, setBlursDetails, setShapesDetails, setBrushesDetails, setGeneratedCanvasesDetails]);
 
   // ── Front-to-back layer list for hit-testing (frontmost first) ───────────
   // Same convention as compositeFrame / layerStack: LOWER zIndex = frontmost.
@@ -519,9 +562,11 @@ export default function InteractionOverlay({ width, height }: Props) {
       .forEach(s => out.push({ kind: "shape", id: s.id, rect: getShapeRect(s), z: s.zIndex ?? 0, order: order++ }));
     brushesDetails.filter(b => currentTime >= b.startTime && currentTime <= b.endTime)
       .forEach(b => out.push({ kind: "brush", id: b.id, rect: getBrushRect(b), z: b.zIndex ?? 0, order: order++ }));
+    generatedCanvasesDetails.filter(g => currentTime >= g.startTime && currentTime <= g.endTime)
+      .forEach(g => out.push({ kind: "generatedCanvas", id: g.id, rect: getGeneratedCanvasRect(g), z: g.zIndex ?? 0, order: order++ }));
     // frontmost first: ascending z; tie-break so later-added / overlay-ish
     // kinds (blur, text) sit above clips/images, matching the draw order.
-    const kindRank: Record<Kind, number> = { clip: 0, image: 1, shape: 2, brush: 3, text: 4, blur: 5 };
+    const kindRank: Record<Kind, number> = { clip: 0, image: 1, shape: 2, generatedCanvas: 2, brush: 3, text: 4, blur: 5 };
     return out.sort((a, b) => a.z - b.z || kindRank[b.kind] - kindRank[a.kind] || b.order - a.order);
   };
 
@@ -608,7 +653,8 @@ export default function InteractionOverlay({ width, height }: Props) {
       (hit.kind === "blur" && selectedBlurId === hit.id) ||
       (hit.kind === "clip" && selectedClipId === hit.id) ||
       (hit.kind === "shape" && selectedShapeId === hit.id) ||
-      (hit.kind === "brush" && selectedBrushId === hit.id);
+      (hit.kind === "brush" && selectedBrushId === hit.id) ||
+      (hit.kind === "generatedCanvas" && selectedGeneratedCanvasId === hit.id);
 
     // Tapping an already-selected text a second time enters edit mode
     // (works on touch, where dblclick is unreliable). A drag cancels it.
@@ -721,6 +767,7 @@ export default function InteractionOverlay({ width, height }: Props) {
             ...clipsDetails.map(c => c.zIndex ?? 0), ...imagesDetails.map(i => i.zIndex ?? 0),
             ...textsDetails.map(t => t.zIndex ?? 0), ...blursDetails.map(b => b.zIndex ?? 0),
             ...shapesDetails.map(s => s.zIndex ?? 0), ...brushesDetails.map(b => b.zIndex ?? 0),
+            ...generatedCanvasesDetails.map(g => g.zIndex ?? 0),
           ];
           const endTime = totalTime > 0 ? totalTime : 5;
           const newBrush: BrushDetails = {
@@ -770,7 +817,7 @@ export default function InteractionOverlay({ width, height }: Props) {
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [width, height, commit, currentTime, isDrawingBrush, setIsDrawingBrush, brushDraft, setBrushesDetails, setTotalTime, selectOnly,
-      clipsDetails, imagesDetails, textsDetails, blursDetails, shapesDetails, brushesDetails]);
+      clipsDetails, imagesDetails, textsDetails, blursDetails, shapesDetails, brushesDetails, generatedCanvasesDetails]);
 
   // ── Keyboard delete ────────────────────────────────────────────────────
   useEffect(() => {
@@ -784,12 +831,13 @@ export default function InteractionOverlay({ width, height }: Props) {
       else if (selectedBlurId) { setBlursDetails(prev => prev.filter(d => d.id !== selectedBlurId)); setSelectedBlurId(null); }
       else if (selectedShapeId) { setShapesDetails(prev => prev.filter(d => d.id !== selectedShapeId)); setSelectedShapeId(null); }
       else if (selectedBrushId) { setBrushesDetails(prev => prev.filter(d => d.id !== selectedBrushId)); setSelectedBrushId(null); }
+      else if (selectedGeneratedCanvasId) { setGeneratedCanvasesDetails(prev => prev.filter(d => d.id !== selectedGeneratedCanvasId)); setSelectedGeneratedCanvasId(null); }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [editingTextId, selectedTextId, selectedImageID, selectedBlurId, selectedShapeId, selectedBrushId,
-      setTextsDetails, setImagesDetails, setBlursDetails, setShapesDetails, setBrushesDetails,
-      setSelectedTextId, setSelectedImageID, setSelectedBlurId, setSelectedShapeId, setSelectedBrushId]);
+  }, [editingTextId, selectedTextId, selectedImageID, selectedBlurId, selectedShapeId, selectedBrushId, selectedGeneratedCanvasId,
+      setTextsDetails, setImagesDetails, setBlursDetails, setShapesDetails, setBrushesDetails, setGeneratedCanvasesDetails,
+      setSelectedTextId, setSelectedImageID, setSelectedBlurId, setSelectedShapeId, setSelectedBrushId, setSelectedGeneratedCanvasId]);
 
   // ── Chrome ─────────────────────────────────────────────────────────────
   const HANDLE_HIT = 38;
@@ -958,6 +1006,21 @@ export default function InteractionOverlay({ width, height }: Props) {
     });
   });
 
+  generatedCanvasesDetails.filter(g => currentTime >= g.startTime && currentTime <= g.endTime).forEach(g => {
+    const rect = getGeneratedCanvasRect(g);
+    const selected = selectedGeneratedCanvasId === g.id;
+    const rotateDeg = getRotationFor("generatedCanvas", g.id);
+    items.push({
+      key: `generatedCanvas-${g.id}`, z: g.zIndex ?? 0, sel: selected,
+      node: (
+        <div key={`generatedCanvas-${g.id}`} style={box(rect, ACCENT.generatedCanvas, { selected, rotateDeg })}>
+          {selected && renderHandles("generatedCanvas", g.id, rect, ACCENT.generatedCanvas, "scale")}
+          {selected && renderRotateHandle("generatedCanvas", g.id, rect, ACCENT.generatedCanvas)}
+        </div>
+      ),
+    });
+  });
+
   textsDetails.filter(t => currentTime >= t.startTime && currentTime <= t.endTime).forEach(t => {
     const editing = editingTextId === t.id;
     const selected = selectedTextId === t.id;
@@ -1008,8 +1071,8 @@ export default function InteractionOverlay({ width, height }: Props) {
 
   // Motion path for whichever single layer is selected.
   const selKind: Kind | null = selectedTextId ? "text" : selectedImageID ? "image" : selectedClipId ? "clip"
-    : selectedBlurId ? "blur" : selectedShapeId ? "shape" : selectedBrushId ? "brush" : null;
-  const selId = selectedTextId || selectedImageID || selectedClipId || selectedBlurId || selectedShapeId || selectedBrushId || null;
+    : selectedBlurId ? "blur" : selectedShapeId ? "shape" : selectedBrushId ? "brush" : selectedGeneratedCanvasId ? "generatedCanvas" : null;
+  const selId = selectedTextId || selectedImageID || selectedClipId || selectedBlurId || selectedShapeId || selectedBrushId || selectedGeneratedCanvasId || null;
   const mPath = selKind && selId && !editingTextId ? motionPath(selKind, selId) : null;
   // While dragging a position-keyframed layer, a rubber-band line from where
   // the playhead-time keyframe currently sits → where you're dragging it.

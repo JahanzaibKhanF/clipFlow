@@ -31,11 +31,14 @@
  * FFmpeg fallback below are unrelated to this and are unchanged.
  */
 import {
-  ClipDetails, TextDetails, ImageDetails, BlurDetails, ShapeDetails, BrushDetails, AudioDetails, LayerOrder, ClipEffectDetails,
+  ClipDetails, TextDetails, ImageDetails, BlurDetails, ShapeDetails, BrushDetails, GeneratedCanvasDetails, AudioDetails, LayerOrder, ClipEffectDetails,
 } from "../types/types";
 import { pickVideoEncoderConfig, isAudioEncodingSupported, PickedVideoConfig } from "./videoCodecSelect";
 import { mapOutputElapsedToSourceTime, totalSourceConsumed } from "./speedRamp";
 import { Input, ALL_FORMATS, BlobSource, CanvasSink } from "mediabunny";
+import { GeneratedCanvasSandbox } from "./ai/generatedCanvasSandbox";
+import { GeneratedCanvasBitmapCache } from "./ai/generatedCanvasBitmapCache";
+import { loopPhase } from "@/app/experiments/graphics-agent/loop";
 
 export interface WebCodecsRenderParams {
   clips: ClipDetails[];
@@ -44,6 +47,7 @@ export interface WebCodecsRenderParams {
   blurs: BlurDetails[];
   shapes?: ShapeDetails[];
   brushes?: BrushDetails[];
+  generatedCanvases?: GeneratedCanvasDetails[];
   clipEffects?: ClipEffectDetails[];
   audioTracks: AudioDetails[];
   layerOrder: LayerOrder[];
@@ -77,7 +81,7 @@ export async function pickSupportedWebCodecsConfig(width: number, height: number
 }
 
 export async function renderWithWebCodecs(params: WebCodecsRenderParams): Promise<Blob> {
-  const { clips, texts, images, blurs, shapes = [], brushes = [], clipEffects = [], audioTracks, layerOrder, imageEls, width, height, fps, totalDuration, videoConfig, onProgress, saveHandle } = params;
+  const { clips, texts, images, blurs, shapes = [], brushes = [], generatedCanvases = [], clipEffects = [], audioTracks, layerOrder, imageEls, width, height, fps, totalDuration, videoConfig, onProgress, saveHandle } = params;
 
   onProgress?.(0, "Opening video sources…");
 
@@ -329,6 +333,24 @@ export async function renderWithWebCodecs(params: WebCodecsRenderParams): Promis
   const currentCanvasByClipId = new Map<string, HTMLCanvasElement | OffscreenCanvas | null>();
   const getVideoDrawable = (clipId: string) => currentCanvasByClipId.get(clipId) ?? null;
 
+  // ── Generated-canvas layers (Graphics Agent Milestone 3) ────────────────
+  // Per the approved design: export renders the EXACT frame for every output
+  // frame — no lower internal fps, no frame holding — by awaiting a real sandbox
+  // render on every frame a layer is active (this loop is already async per-
+  // iteration for the video decode above, so this just joins that same await).
+  // Model code still only ever runs inside the same opaque-origin iframe/Worker
+  // sandbox as the live preview and Milestone 1/2 — never on this page/thread.
+  const gcSandboxes = new Map<string, GeneratedCanvasSandbox>();
+  const gcBitmaps = new GeneratedCanvasBitmapCache();
+  for (const gc of generatedCanvases) {
+    gcSandboxes.set(gc.id, new GeneratedCanvasSandbox(gc.width, gc.height));
+  }
+  await Promise.all(generatedCanvases.map(async (gc) => {
+    const sandbox = gcSandboxes.get(gc.id)!;
+    try { await sandbox.load(gc.code); } catch { /* render() below will keep failing harmlessly; never aborts the export */ }
+  }));
+  const getGeneratedFrame = (id: string) => gcBitmaps.get(id);
+
   try {
     for (let i = 0; i < totalFrames; i++) {
       // FAIL-FAST GUARD (fixes the "VideoFrame was garbage collected without
@@ -352,8 +374,23 @@ export async function renderWithWebCodecs(params: WebCodecsRenderParams): Promis
         currentCanvasByClipId.set(clipId, value ? value.canvas : null);
       }));
 
+      await Promise.all(generatedCanvases
+        .filter(gc => t >= gc.startTime && t <= gc.endTime)
+        .map(async (gc) => {
+          const sandbox = gcSandboxes.get(gc.id);
+          if (!sandbox) return;
+          const localT = loopPhase(t * 1000, gc.startTime * 1000, gc.periodSeconds ?? 3);
+          try {
+            const r = await sandbox.render(localT);
+            if (r.ok && r.bmp) gcBitmaps.set(gc.id, r.bmp);
+            // On failure (timeout/crash), deliberately keep whatever bitmap is
+            // already cached (or null → placeholder) — never abort the export
+            // over one bad frame.
+          } catch { /* same tolerance as above */ }
+        }));
+
       try {
-        compositeFrameSafe(ctx, width, height, t, fps, clips, texts, images, blurs, shapes, brushes, clipEffects, imageEls, layerOrder, getVideoDrawable);
+        compositeFrameSafe(ctx, width, height, t, fps, clips, texts, images, blurs, shapes, brushes, generatedCanvases, clipEffects, imageEls, layerOrder, getVideoDrawable, getGeneratedFrame);
       } catch (err) {
         throw new Error(`Compositing failed at frame ${i} (t=${t.toFixed(2)}s): ${(err as Error)?.message ?? String(err)}`);
       }
@@ -387,6 +424,10 @@ export async function renderWithWebCodecs(params: WebCodecsRenderParams): Promis
     // Release each iterator's internal decoder resources (per Mediabunny's
     // "always call return() on a manually-driven iterator" guidance).
     await Promise.all(Array.from(sinkIterators.values()).map(it => it.return?.(undefined)?.catch(() => {})));
+    // Close every cached generated-canvas bitmap and dispose every sandbox
+    // (its iframe + Worker) — no leaks, matches the preview cache's own cleanup.
+    gcBitmaps.disposeAll();
+    for (const sandbox of gcSandboxes.values()) sandbox.dispose();
   }
 }
 
@@ -396,14 +437,15 @@ import { compositeFrame } from "./compositeFrame";
 function compositeFrameSafe(
   ctx: OffscreenCanvasRenderingContext2D, width: number, height: number, t: number, fps: number,
   clips: ClipDetails[], texts: TextDetails[], images: ImageDetails[], blurs: BlurDetails[],
-  shapes: ShapeDetails[], brushes: BrushDetails[],
+  shapes: ShapeDetails[], brushes: BrushDetails[], generatedCanvases: GeneratedCanvasDetails[],
   clipEffects: ClipEffectDetails[],
   imageEls: Record<number, HTMLImageElement | null>, layerOrder: LayerOrder[],
   getVideoDrawable: (src: string) => CanvasImageSource | null,
+  getGeneratedFrame: (id: string) => CanvasImageSource | null,
 ) {
   compositeFrame({
     ctx: ctx as unknown as CanvasRenderingContext2D,
-    width, height, t, fps, clips, texts, images, blurs, shapes, brushes, clipEffects, imageEls, layerOrder, getVideoDrawable,
+    width, height, t, fps, clips, texts, images, blurs, shapes, brushes, generatedCanvases, clipEffects, imageEls, layerOrder, getVideoDrawable, getGeneratedFrame,
   });
 }
 

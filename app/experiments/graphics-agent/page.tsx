@@ -1,7 +1,9 @@
 'use client';
 import { useEffect, useRef, useState } from 'react';
+import { v4 as uuidv4 } from 'uuid';
 import { IFRAME_SRC_DOC, type SandboxResult } from './sandbox';
 import { loopPhase, shouldKeepPlaying } from './loop';
+import { writePendingHandoff } from '@/utils/ai/generatedCanvasHandoff';
 
 const SAMPLE_TIMES = [0.25, 0.75, 1.25, 1.75, 2.25, 2.75];
 const MAX_ROUNDS = 3;
@@ -148,6 +150,16 @@ export default function GraphicsAgentExperiment() {
     finally { setBusy(false); }
   }
   function retry() { if (lastPrompt.current) { setPrompt(lastPrompt.current); void generate(); } else void generate(); }
+  // Milestone 3: hand this round's code to the real editor timeline. Default
+  // geometry/duration — the user can move/resize/trim it like any other layer once
+  // it lands; this page has no access to the editor's actual composition size.
+  function addToTimeline(round: Round) {
+    writePendingHandoff({
+      id: uuidv4(), code: round.code, prompt: lastPrompt.current, periodSeconds: 3,
+      x: 0, y: 0, width: 640, height: 360, opacity: 1, startTime: 0, endTime: 5, animation: 'none',
+    });
+    window.location.href = '/editor';
+  }
   async function usePreviousRound(round: Round) {
     if (busy) return;
     setBusy(true); setError('');
@@ -188,6 +200,7 @@ export default function GraphicsAgentExperiment() {
             {r.critique && <span className="text-sm text-slate-300">{r.critique}</span>}
             {r.satisfied && <span className="text-xs text-green-400">satisfied</span>}
             <button className={button} onClick={() => usePreviousRound(r)} disabled={busy}>Use this round</button>
+            <button className={button} onClick={() => addToTimeline(r)} disabled={busy}>Add to timeline</button>
           </div>
           <div className="flex gap-2 flex-wrap">{r.thumbs.map((src, i) => <img key={i} src={src} width={THUMB_W} height={THUMB_H} className="rounded bg-black" alt={`Round ${r.n} frame ${i + 1}`} />)}</div>
         </div>)}

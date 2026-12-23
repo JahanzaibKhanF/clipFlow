@@ -252,6 +252,34 @@ export interface ShapeDetails {
   keyframes?: KeyframeTrack[];
 }
 
+// ── Generated canvas ─────────────────────────────────────────────────────
+// A layer whose pixels come from model-generated Canvas-drawing code (Graphics
+// Agent, see app/experiments/graphics-agent and src/utils/ai/generatedCanvasSandbox.ts)
+// instead of a user-authored shape/image. Geometrically identical to ShapeDetails — a
+// resizable/rotatable bounding box — since compositeFrame.ts just draws whatever frame
+// the sandbox last rendered into that box, the same way it draws an ImageDetails'
+// <img>. `code` always defines `function draw(ctx, t, w, h)`; `t` is the layer's own
+// local animation clock, wrapped every `periodSeconds` (see loopPhase in
+// app/experiments/graphics-agent/loop.ts) so the same master-timeline time always
+// produces the same frame — required for a scrub/export to be reproducible.
+export interface GeneratedCanvasDetails {
+  id: string;
+  code: string;
+  prompt?: string;
+  periodSeconds?: number;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  rotation?: number;
+  opacity?: number;
+  startTime: number;
+  endTime: number;
+  zIndex?: number;
+  animation?: string;
+  keyframes?: KeyframeTrack[];
+}
+
 // ── Brush ────────────────────────────────────────────────────────────────
 // A freehand-drawn stroke. Points are normalized 0..1 within the stroke's
 // OWN bounding box (x/y/width/height) — same trick a resizable image uses —
@@ -315,7 +343,7 @@ export type AspectRatio =
   | "instareels"
   | "tiktok";
 
-export type LayerType = "video" | "audio" | "image" | "text" | "blur" | "shape" | "brush";
+export type LayerType = "video" | "audio" | "image" | "text" | "blur" | "shape" | "brush" | "generatedCanvas";
 
 export interface LayerOrder {
   type: LayerType;
@@ -391,6 +419,10 @@ export interface AppContextType {
   setBrushesDetails: React.Dispatch<React.SetStateAction<BrushDetails[]>>;
   selectedBrushId: string | null;
   setSelectedBrushId: React.Dispatch<React.SetStateAction<string | null>>;
+  generatedCanvasesDetails: GeneratedCanvasDetails[];
+  setGeneratedCanvasesDetails: React.Dispatch<React.SetStateAction<GeneratedCanvasDetails[]>>;
+  selectedGeneratedCanvasId: string | null;
+  setSelectedGeneratedCanvasId: React.Dispatch<React.SetStateAction<string | null>>;
   isDrawingBrush: boolean;
   setIsDrawingBrush: React.Dispatch<React.SetStateAction<boolean>>;
   brushDraft: { color: string; strokeWidth: number; smooth: boolean; closed: boolean; fill: string };

@@ -13,6 +13,7 @@ import { AspectRatio } from "@/types/types";
 import { Template, templateDuration } from "@/utils/templates";
 import { aspectRatioDimensions } from "@/utils/aspectRatios";
 import { restoreProjectMedia } from "@/utils/restoreProjectMedia";
+import { restoreGeneratedCanvases, readAndClearPendingHandoff, mergeHandoff } from "@/utils/ai/generatedCanvasHandoff";
 
 const Editor = dynamic(() => import("@/components/editor/EditorShell"), {
   loading: () => <LoadingScreen stages={["Loading the editor"]} />,
@@ -31,7 +32,7 @@ function EditorWithSetup({
     setSelectedAspectRatio, setTextsDetails, setBlursDetails,
     setClipsDetails, setImagesDetails, setAudioDetails, setLayerOrder,
     setTotalTime, setVideos, setResumedProjectId, setMissingMediaNames, setClipEffects,
-    setShapesDetails, setBrushesDetails,
+    setShapesDetails, setBrushesDetails, setGeneratedCanvasesDetails,
   } = useAppDetailsContext();
 
   useEffect(() => { setSelectedAspectRatio(initialAspect); }, [initialAspect]);
@@ -56,8 +57,17 @@ function EditorWithSetup({
   // MediaRelinkBanner (mounted inside Editor) picks up the retry the moment
   // the user links or reconnects their media folder.
   const hydrated = useRef(false);
+  // Flips once restore has actually applied (or, for a brand-new project with no
+  // resumeData, immediately — there's nothing to wait for). A SEPARATE, later effect
+  // consumes the "Add to timeline" handoff only once this is true, so autosave
+  // restore (which replaces generatedCanvasesDetails wholesale from the saved JSON)
+  // can never race ahead of — and silently overwrite — a layer the handoff already
+  // applied. See src/utils/ai/generatedCanvasHandoff.ts for the testable core of
+  // this ordering contract.
+  const [restored, setRestored] = useState(false);
   useEffect(() => {
-    if (!resumeData || hydrated.current) return;
+    if (!resumeData) { setRestored(true); return; }
+    if (hydrated.current) return;
     hydrated.current = true;
 
     const json = resumeData.projectJson ?? {};
@@ -72,13 +82,25 @@ function EditorWithSetup({
     setBlursDetails(Array.isArray(json.blurs) ? json.blurs : []);
     setShapesDetails(Array.isArray(json.shapes) ? json.shapes : []);
     setBrushesDetails(Array.isArray(json.brushes) ? json.brushes : []);
+    setGeneratedCanvasesDetails(restoreGeneratedCanvases(json));
     setAudioDetails(Array.isArray(json.audio) ? json.audio : []);
     setClipEffects(Array.isArray(json.clipEffects) ? json.clipEffects : []);
     setLayerOrder(Array.isArray(json.layerOrder) ? json.layerOrder : []);
     setTotalTime(typeof json.totalTime === "number" ? json.totalTime : 0);
     setMissingMediaNames(result.missingNames);
     setResumedProjectId(resumeData.id);
+    setRestored(true);
   }, [resumeData]);
+
+  // "Add to timeline" from app/experiments/graphics-agent navigates here and leaves
+  // one pending layer in sessionStorage — applied here, strictly after `restored`
+  // flips (a later effect pass, never the same one the restore above runs in).
+  useEffect(() => {
+    if (!restored) return;
+    const pending = readAndClearPendingHandoff();
+    if (!pending) return;
+    setGeneratedCanvasesDetails(prev => mergeHandoff(prev, pending));
+  }, [restored]);
 
   return <Editor pendingTemplate={template} />;
 }
