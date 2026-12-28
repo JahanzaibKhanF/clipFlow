@@ -16,6 +16,7 @@ import { AspectRatio } from "../../types/types";
 import { TEMPLATES, Template } from "../../utils/templates";
 import { deleteBgRemovedForProject } from "../../utils/bgRemovedStore";
 import { readPendingHandoff } from "../../utils/ai/generatedCanvasHandoff";
+import { readPendingScene } from "../../utils/ai/scene/handoff";
 import { useAuth } from "../../context/useAuthContext";
 import {
   Plus, Film, Clapperboard, Square, RectangleVertical, RectangleHorizontal,
@@ -69,7 +70,7 @@ export default function StartupScreen({ onStart, onResumeProject, resuming, resu
   const [closing, setClosing] = useState(false);
   // Read in an effect, not during render: sessionStorage doesn't exist on the server.
   const [graphicWaiting, setGraphicWaiting] = useState(false);
-  useEffect(() => { setGraphicWaiting(readPendingHandoff() !== null); }, []);
+  useEffect(() => { setGraphicWaiting(readPendingHandoff() !== null || readPendingScene() !== null); }, []);
 
   const [recentProjects, setRecentProjects] = useState<RecentProject[]>([]);
   const [loadingRecent, setLoadingRecent] = useState(false);

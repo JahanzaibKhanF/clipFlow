@@ -1,0 +1,789 @@
+[
+ {
+  "name": "cat-park",
+  "prompt": "A cat running in a park",
+  "plan": {
+   "duration": 6,
+   "background": {
+    "color": "#8fd3f4",
+    "color2": "#e3f6d8",
+    "groundColor": "#7bbf5a",
+    "groundHeight": 0.32
+   },
+   "texts": [],
+   "actors": [
+    {
+     "query": "cat",
+     "alternatives": [
+      "kitten",
+      "feline"
+     ],
+     "x": 0.5,
+     "y": 0.7,
+     "size": 0.42,
+     "depth": 8,
+     "facing": "auto",
+     "onGround": true,
+     "start": 0,
+     "end": 6,
+     "motions": [
+      {
+       "type": "travel",
+       "start": 0,
+       "end": 6,
+       "from": {
+        "x": -0.2,
+        "y": 0.7
+       },
+       "to": {
+        "x": 1.2,
+        "y": 0.7
+       }
+      },
+      {
+       "type": "hop",
+       "start": 0,
+       "end": 6,
+       "amount": 0.04,
+       "count": 12
+      }
+     ]
+    },
+    {
+     "query": "tree",
+     "alternatives": [
+      "deciduous tree",
+      "oak"
+     ],
+     "x": 0.18,
+     "y": 0.5,
+     "size": 0.6,
+     "depth": 2,
+     "facing": "auto",
+     "onGround": true,
+     "start": 0,
+     "end": 6,
+     "motions": [
+      {
+       "type": "sway",
+       "start": 0,
+       "end": 6,
+       "amount": 2,
+       "count": 2
+      }
+     ]
+    },
+    {
+     "query": "evergreen tree",
+     "alternatives": [
+      "pine tree"
+     ],
+     "x": 0.84,
+     "y": 0.5,
+     "size": 0.5,
+     "depth": 1,
+     "facing": "auto",
+     "onGround": true,
+     "start": 0,
+     "end": 6,
+     "motions": []
+    },
+    {
+     "query": "sun",
+     "alternatives": [],
+     "x": 0.88,
+     "y": 0.14,
+     "size": 0.2,
+     "depth": 0,
+     "facing": "auto",
+     "onGround": false,
+     "start": 0,
+     "end": 6,
+     "motions": [
+      {
+       "type": "pulse",
+       "start": 0,
+       "end": 6,
+       "amount": 0.06,
+       "count": 3
+      }
+     ]
+    },
+    {
+     "query": "cloud",
+     "alternatives": [],
+     "x": 0.4,
+     "y": 0.15,
+     "size": 0.24,
+     "depth": 0,
+     "facing": "auto",
+     "onGround": false,
+     "start": 0,
+     "end": 6,
+     "motions": [
+      {
+       "type": "travel",
+       "start": 0,
+       "end": 6,
+       "from": {
+        "x": 0.3,
+        "y": 0.15
+       },
+       "to": {
+        "x": 0.5,
+        "y": 0.15
+       }
+      }
+     ]
+    },
+    {
+     "query": "park bench",
+     "alternatives": [
+      "bench"
+     ],
+     "x": 0.6,
+     "y": 0.6,
+     "size": 0.25,
+     "depth": 3,
+     "facing": "auto",
+     "onGround": true,
+     "start": 0,
+     "end": 6,
+     "motions": []
+    }
+   ]
+  }
+ },
+ {
+  "name": "bee-flower",
+  "prompt": "A bee flying around a flower",
+  "plan": {
+   "duration": 6,
+   "background": {
+    "color": "#bfe8ff",
+    "color2": "#f7fbe8",
+    "groundColor": "#8ccf6b",
+    "groundHeight": 0.2
+   },
+   "texts": [],
+   "actors": [
+    {
+     "query": "bee",
+     "alternatives": [
+      "honeybee"
+     ],
+     "x": 0.3,
+     "y": 0.45,
+     "size": 0.24,
+     "depth": 9,
+     "facing": "auto",
+     "onGround": false,
+     "start": 0,
+     "end": 6,
+     "motions": [
+      {
+       "type": "travel",
+       "start": 0,
+       "end": 1.5,
+       "from": {
+        "x": -0.2,
+        "y": 0.3
+       },
+       "to": {
+        "x": 0.5,
+        "y": 0.18
+       }
+      },
+      {
+       "type": "travel",
+       "start": 1.5,
+       "end": 3,
+       "from": {
+        "x": 0.5,
+        "y": 0.18
+       },
+       "to": {
+        "x": 0.72,
+        "y": 0.42
+       }
+      },
+      {
+       "type": "travel",
+       "start": 3,
+       "end": 4.5,
+       "from": {
+        "x": 0.72,
+        "y": 0.42
+       },
+       "to": {
+        "x": 0.5,
+        "y": 0.62
+       }
+      },
+      {
+       "type": "travel",
+       "start": 4.5,
+       "end": 6,
+       "from": {
+        "x": 0.5,
+        "y": 0.62
+       },
+       "to": {
+        "x": 0.28,
+        "y": 0.4
+       }
+      },
+      {
+       "type": "hover",
+       "start": 0,
+       "end": 6,
+       "amount": 0.02,
+       "count": 9
+      }
+     ]
+    },
+    {
+     "query": "sunflower",
+     "alternatives": [
+      "flower"
+     ],
+     "x": 0.5,
+     "y": 0.6,
+     "size": 0.55,
+     "depth": 5,
+     "facing": "auto",
+     "onGround": true,
+     "start": 0,
+     "end": 6,
+     "motions": [
+      {
+       "type": "sway",
+       "start": 0,
+       "end": 6,
+       "amount": 4,
+       "count": 2
+      }
+     ]
+    },
+    {
+     "query": "tulip",
+     "alternatives": [
+      "flower"
+     ],
+     "x": 0.15,
+     "y": 0.7,
+     "size": 0.26,
+     "depth": 3,
+     "facing": "auto",
+     "onGround": true,
+     "start": 0,
+     "end": 6,
+     "motions": [
+      {
+       "type": "sway",
+       "start": 0,
+       "end": 6,
+       "amount": 5,
+       "count": 3
+      }
+     ]
+    },
+    {
+     "query": "tulip",
+     "alternatives": [
+      "flower"
+     ],
+     "x": 0.86,
+     "y": 0.7,
+     "size": 0.26,
+     "depth": 3,
+     "facing": "auto",
+     "onGround": true,
+     "start": 0,
+     "end": 6,
+     "motions": [
+      {
+       "type": "sway",
+       "start": 0,
+       "end": 6,
+       "amount": 5,
+       "count": 3
+      }
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "name": "fish-water",
+  "prompt": "Fish swimming under water",
+  "plan": {
+   "duration": 8,
+   "background": {
+    "color": "#4fb8e0",
+    "color2": "#0b3f73",
+    "groundColor": "#d9c48b",
+    "groundHeight": 0.14
+   },
+   "texts": [],
+   "actors": [
+    {
+     "query": "tropical fish",
+     "alternatives": [
+      "fish"
+     ],
+     "x": 0.5,
+     "y": 0.45,
+     "size": 0.36,
+     "depth": 8,
+     "facing": "auto",
+     "onGround": false,
+     "start": 0,
+     "end": 8,
+     "motions": [
+      {
+       "type": "travel",
+       "start": 0,
+       "end": 8,
+       "from": {
+        "x": 1.2,
+        "y": 0.5
+       },
+       "to": {
+        "x": -0.2,
+        "y": 0.4
+       }
+      },
+      {
+       "type": "hover",
+       "start": 0,
+       "end": 8,
+       "amount": 0.03,
+       "count": 4
+      }
+     ]
+    },
+    {
+     "query": "fish",
+     "alternatives": [],
+     "x": 0.3,
+     "y": 0.25,
+     "size": 0.2,
+     "depth": 4,
+     "facing": "auto",
+     "onGround": false,
+     "start": 0,
+     "end": 8,
+     "motions": [
+      {
+       "type": "travel",
+       "start": 0,
+       "end": 4,
+       "from": {
+        "x": 0.2,
+        "y": 0.25
+       },
+       "to": {
+        "x": 0.8,
+        "y": 0.25
+       }
+      },
+      {
+       "type": "travel",
+       "start": 4,
+       "end": 8,
+       "from": {
+        "x": 0.8,
+        "y": 0.25
+       },
+       "to": {
+        "x": 0.2,
+        "y": 0.25
+       }
+      },
+      {
+       "type": "hover",
+       "start": 0,
+       "end": 8,
+       "amount": 0.02,
+       "count": 4
+      }
+     ]
+    },
+    {
+     "query": "coral",
+     "alternatives": [],
+     "x": 0.2,
+     "y": 0.85,
+     "size": 0.3,
+     "depth": 3,
+     "facing": "auto",
+     "onGround": true,
+     "start": 0,
+     "end": 8,
+     "motions": [
+      {
+       "type": "sway",
+       "start": 0,
+       "end": 8,
+       "amount": 3,
+       "count": 3
+      }
+     ]
+    },
+    {
+     "query": "spiral shell",
+     "alternatives": [
+      "shell"
+     ],
+     "x": 0.7,
+     "y": 0.9,
+     "size": 0.12,
+     "depth": 5,
+     "facing": "auto",
+     "onGround": true,
+     "start": 0,
+     "end": 8,
+     "motions": []
+    },
+    {
+     "query": "bubbles",
+     "alternatives": [
+      "bubble"
+     ],
+     "x": 0.8,
+     "y": 0.6,
+     "size": 0.18,
+     "depth": 2,
+     "facing": "auto",
+     "onGround": false,
+     "start": 0,
+     "end": 8,
+     "motions": [
+      {
+       "type": "travel",
+       "start": 0,
+       "end": 8,
+       "from": {
+        "x": 0.8,
+        "y": 1.1
+       },
+       "to": {
+        "x": 0.8,
+        "y": -0.1
+       }
+      },
+      {
+       "type": "sway",
+       "start": 0,
+       "end": 8,
+       "amount": 6,
+       "count": 3
+      }
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "name": "car-road",
+  "prompt": "A car driving on a road",
+  "plan": {
+   "duration": 5,
+   "background": {
+    "color": "#ffd9a0",
+    "color2": "#ffeedd",
+    "groundColor": "#555a63",
+    "groundHeight": 0.3
+   },
+   "texts": [],
+   "actors": [
+    {
+     "query": "car",
+     "alternatives": [
+      "automobile"
+     ],
+     "x": 0.5,
+     "y": 0.75,
+     "size": 0.4,
+     "depth": 9,
+     "facing": "auto",
+     "onGround": true,
+     "start": 0,
+     "end": 5,
+     "motions": [
+      {
+       "type": "travel",
+       "start": 0,
+       "end": 5,
+       "from": {
+        "x": -0.2,
+        "y": 0.75
+       },
+       "to": {
+        "x": 1.2,
+        "y": 0.75
+       }
+      },
+      {
+       "type": "hover",
+       "start": 0,
+       "end": 5,
+       "amount": 0.006,
+       "count": 12
+      }
+     ]
+    },
+    {
+     "query": "house",
+     "alternatives": [],
+     "x": 0.2,
+     "y": 0.5,
+     "size": 0.36,
+     "depth": 2,
+     "facing": "auto",
+     "onGround": true,
+     "start": 0,
+     "end": 5,
+     "motions": []
+    },
+    {
+     "query": "office building",
+     "alternatives": [
+      "building"
+     ],
+     "x": 0.52,
+     "y": 0.5,
+     "size": 0.46,
+     "depth": 1,
+     "facing": "auto",
+     "onGround": true,
+     "start": 0,
+     "end": 5,
+     "motions": []
+    },
+    {
+     "query": "tree",
+     "alternatives": [
+      "deciduous tree"
+     ],
+     "x": 0.82,
+     "y": 0.5,
+     "size": 0.4,
+     "depth": 2,
+     "facing": "auto",
+     "onGround": true,
+     "start": 0,
+     "end": 5,
+     "motions": []
+    }
+   ]
+  }
+ },
+ {
+  "name": "bouncing-ball",
+  "prompt": "A bouncing ball",
+  "plan": {
+   "duration": 5,
+   "background": {
+    "color": "#fff3c9",
+    "groundColor": "#e29a5b",
+    "groundHeight": 0.22
+   },
+   "texts": [],
+   "actors": [
+    {
+     "query": "soccer ball",
+     "alternatives": [
+      "ball",
+      "basketball"
+     ],
+     "x": 0.5,
+     "y": 0.7,
+     "size": 0.26,
+     "depth": 5,
+     "facing": "auto",
+     "onGround": true,
+     "start": 0,
+     "end": 5,
+     "motions": [
+      {
+       "type": "travel",
+       "start": 0,
+       "end": 5,
+       "from": {
+        "x": 0.15,
+        "y": 0.7
+       },
+       "to": {
+        "x": 0.85,
+        "y": 0.7
+       }
+      },
+      {
+       "type": "bounce",
+       "start": 0,
+       "end": 5,
+       "amount": 0.45,
+       "count": 5
+      },
+      {
+       "type": "spin",
+       "start": 0,
+       "end": 5,
+       "count": 2
+      }
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "name": "rocket-title",
+  "prompt": "A rocket launch with a title",
+  "plan": {
+   "duration": 6,
+   "background": {
+    "color": "#0b1026",
+    "color2": "#3b2f6b",
+    "groundColor": "#4a4a5a",
+    "groundHeight": 0.15
+   },
+   "actors": [
+    {
+     "query": "rocket",
+     "alternatives": [
+      "spaceship"
+     ],
+     "x": 0.5,
+     "y": 0.7,
+     "size": 0.5,
+     "depth": 8,
+     "facing": "auto",
+     "onGround": true,
+     "start": 0,
+     "end": 6,
+     "motions": [
+      {
+       "type": "travel",
+       "start": 1.5,
+       "end": 5,
+       "from": {
+        "x": 0.5,
+        "y": 0.7
+       },
+       "to": {
+        "x": 0.5,
+        "y": -0.3
+       }
+      },
+      {
+       "type": "pulse",
+       "start": 0,
+       "end": 1.5,
+       "amount": 0.04,
+       "count": 4
+      }
+     ]
+    },
+    {
+     "query": "crescent moon",
+     "alternatives": [
+      "moon"
+     ],
+     "x": 0.85,
+     "y": 0.18,
+     "size": 0.18,
+     "depth": 1,
+     "facing": "auto",
+     "onGround": false,
+     "start": 0,
+     "end": 6,
+     "motions": [
+      {
+       "type": "fade",
+       "start": 0,
+       "end": 1,
+       "mode": "in"
+      }
+     ]
+    },
+    {
+     "query": "star",
+     "alternatives": [],
+     "x": 0.15,
+     "y": 0.2,
+     "size": 0.08,
+     "depth": 1,
+     "facing": "auto",
+     "onGround": false,
+     "start": 0,
+     "end": 6,
+     "motions": [
+      {
+       "type": "pulse",
+       "start": 0,
+       "end": 6,
+       "amount": 0.3,
+       "count": 4
+      }
+     ]
+    },
+    {
+     "query": "star",
+     "alternatives": [],
+     "x": 0.3,
+     "y": 0.42,
+     "size": 0.06,
+     "depth": 1,
+     "facing": "auto",
+     "onGround": false,
+     "start": 0,
+     "end": 6,
+     "motions": [
+      {
+       "type": "pulse",
+       "start": 1,
+       "end": 6,
+       "amount": 0.3,
+       "count": 4
+      }
+     ]
+    },
+    {
+     "query": "star",
+     "alternatives": [],
+     "x": 0.72,
+     "y": 0.45,
+     "size": 0.06,
+     "depth": 1,
+     "facing": "auto",
+     "onGround": false,
+     "start": 0,
+     "end": 6,
+     "motions": [
+      {
+       "type": "pulse",
+       "start": 0,
+       "end": 5,
+       "amount": 0.3,
+       "count": 4
+      }
+     ]
+    }
+   ],
+   "texts": [
+    {
+     "content": "Lift off!",
+     "x": 0.5,
+     "y": 0.3,
+     "size": 0.16,
+     "color": "#ffd84d",
+     "start": 0.5,
+     "end": 6,
+     "entrance": "pop-in"
+    }
+   ]
+  }
+ }
+]

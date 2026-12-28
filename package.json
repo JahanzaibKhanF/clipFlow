@@ -34,6 +34,7 @@
     "webm-muxer": "^5.1.4"
   },
   "devDependencies": {
+    "@iconify-json/noto": "^1.2.10",
     "@types/bcryptjs": "^2.4.6",
     "@types/jsonwebtoken": "^9.0.6",
     "@types/node": "^20.14.0",
@@ -41,6 +42,8 @@
     "@types/react-dom": "^18.3.0",
     "@types/uuid": "^10.0.0",
     "autoprefixer": "^10.4.20",
+    "emojilib": "^4.0.3",
+    "gemoji": "^8.1.0",
     "jsdom": "^31.3.0",
     "postcss": "^8.4.41",
     "tailwindcss": "^3.4.9",

@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import { useRouter, useSearchParams } from "next/navigation";
+import { toast } from "react-toastify";
 import { AppContextProvider, EngineControlsProvider } from "@/context/useAppContext";
 import { useAppDetailsContext } from "@/context/useAppContext";
 import { AuthProvider, useAuth } from "@/context/useAuthContext";
@@ -15,6 +16,8 @@ import { aspectRatioDimensions } from "@/utils/aspectRatios";
 import { allLayerZs, frontmostZ } from "@/utils/zStack";
 import { restoreProjectMedia } from "@/utils/restoreProjectMedia";
 import { restoreGeneratedCanvases, readPendingHandoff, clearPendingHandoff, fitToComposition, mergeHandoff } from "@/utils/ai/generatedCanvasHandoff";
+import { readPendingScene, clearPendingScene, addSceneToDocument } from "@/utils/ai/scene/handoff";
+import { buildScene, loadImage } from "@/utils/ai/scene/build";
 
 const Editor = dynamic(() => import("@/components/editor/EditorShell"), {
   loading: () => <LoadingScreen stages={["Loading the editor"]} />,
@@ -35,7 +38,7 @@ function EditorWithSetup({
     setClipsDetails, setImagesDetails, setAudioDetails, setLayerOrder,
     setTotalTime, setVideos, setResumedProjectId, setMissingMediaNames, setClipEffects,
     setShapesDetails, setBrushesDetails, setGeneratedCanvasesDetails,
-    generatedCanvasesDetails, containerDimenions,
+    generatedCanvasesDetails, containerDimenions, imagesDetails, imageRefs, setImageRefs,
   } = app;
 
   useEffect(() => { setSelectedAspectRatio(initialAspect); }, [initialAspect]);
@@ -108,6 +111,37 @@ function EditorWithSetup({
     if (generatedCanvasesDetails.some(g => g.id === pending.id)) { clearPendingHandoff(); return; }
     setGeneratedCanvasesDetails(prev => mergeHandoff(prev, { ...fitToComposition(pending, width, height), zIndex: frontmostZ(allLayerZs(app)) }));
   }, [restored, containerDimenions, generatedCanvasesDetails]);
+
+  // "Open in editor" from app/experiments/scene-builder: same timing rules as above, but the
+  // whole scene goes in through applyAiDocument, so one undo removes all of it.
+  const appRef = useRef(app); appRef.current = app;
+  const sceneStarted = useRef<string | null>(null);
+  useEffect(() => {
+    const { width, height } = containerDimenions;
+    if (!restored || !width || !height) return;
+    const pending = readPendingScene();
+    if (!pending || sceneStarted.current === pending.id) return;
+    sceneStarted.current = pending.id;
+    buildScene(pending.plan, pending.art, { width, height, id: pending.id, frontZ: frontmostZ(allLayerZs(app)) }).then(scene => {
+      const now = appRef.current;
+      now.applyAiDocument(addSceneToDocument({
+        clips: now.clipsDetails, texts: now.textsDetails, images: now.imagesDetails, blurs: now.blursDetails, shapes: now.shapesDetails,
+        brushes: now.brushesDetails, audio: now.audioDetails, effects: now.clipEffects, layerOrder: now.layerOrder, totalTime: now.totalTime,
+      }, scene));
+      clearPendingScene();
+    }).catch(err => { sceneStarted.current = null; toast.error(`The scene could not be added: ${(err as Error).message}`); });
+  }, [restored, containerDimenions]);
+
+  // Only importing a file used to create the <img> the compositor draws, so image layers of a
+  // reopened project (and any layer added in code) had a src but stayed invisible.
+  const imageLoads = useRef(new Set<string>());
+  useEffect(() => {
+    for (const { id, src } of imagesDetails) {
+      if (!src || imageRefs[id] || imageLoads.current.has(id + src)) continue;
+      imageLoads.current.add(id + src);
+      loadImage(src).then(el => setImageRefs(prev => ({ ...prev, [id]: el })), () => console.error(`[image] could not load ${id}`));
+    }
+  }, [imagesDetails, imageRefs]);
 
   return <Editor pendingTemplate={template} />;
 }

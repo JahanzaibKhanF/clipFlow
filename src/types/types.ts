@@ -104,6 +104,9 @@ export interface ImageDetails {
   sourceFileName?: string;
   // Manual green/blue-screen removal, same as clips — see utils/chromaKey.ts.
   chromaKey?: ChromaKeySettings;
+  // Library artwork (Scene builder) keeps its own markup here, so a saved project can
+  // rebuild `src`/`image` by itself instead of asking for a file that was never on disk.
+  svg?: string;
 }
 
 /**

@@ -1,4 +1,5 @@
 import { ClipDetails, ImageDetails } from "../types/types";
+import { svgMedia } from "./ai/scene/svg";
 
 /**
  * Rehydrates saved project metadata (clips/images minus their `src`/`image`,
@@ -55,6 +56,12 @@ export function restoreProjectMedia(
   });
 
   const images: ImageDetails[] = savedImages.map((img) => {
+    if (img.svg) {
+      // Library artwork carries its own markup: nothing on disk to look for. Markup that
+      // fails the safety check is left empty rather than shown.
+      try { return { ...img, ...svgMedia(img.svg, img.sourceFileName ?? "artwork.svg") }; }
+      catch { return { ...img, src: "", image: new File([], "missing") }; }
+    }
     const matchKey = img.sourceFileName ?? img.id;
     const file = filesByName.get(matchKey);
     if (!file) {
