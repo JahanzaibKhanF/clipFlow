@@ -90,6 +90,9 @@ const FRAME_TIMEOUT_MS = 1500;
 // itself never responding at all (e.g. the whole frame failing to load), so a
 // caller (the export loop in particular) can never hang forever on one layer.
 const OUTER_TIMEOUT_MS = FRAME_TIMEOUT_MS + 1500;
+// How long the iframe may take to load its srcdoc and announce itself (see `ready`
+// below). Separate from the per-call timeouts, which only start once it is listening.
+const READY_TIMEOUT_MS = 10000;
 
 // Builds the sandboxed iframe's full srcdoc HTML. `width`/`height` size the
 // OffscreenCanvas the Worker draws into; clamped to sane positive integers so a
@@ -144,6 +147,9 @@ export function buildIframeSrcDoc(width: number, height: number): string {
       });
     }
   });
+  // Announce that the listener above exists. Anything the host posts before this point
+  // is delivered to the iframe's initial about:blank document and silently lost.
+  window.parent.postMessage({ ready: true }, '*');
 })();
 </script></body></html>`;
 }
@@ -163,10 +169,15 @@ export class GeneratedCanvasSandbox {
   private iframe: HTMLIFrameElement | null = null;
   private pending = new Map<number, (r: SandboxResult) => void>();
   private nextRid = 1;
+  private ready: Promise<boolean> = Promise.resolve(false);
+  private settleReady: (ok: boolean) => void = () => {};
+  private reported = false;
   private onMessage = (ev: MessageEvent) => {
     if (!this.iframe || ev.source !== this.iframe.contentWindow) return;
     const m = ev.data;
-    if (!m || typeof m !== "object" || typeof m.rid !== "number") return;
+    if (!m || typeof m !== "object") return;
+    if (m.ready === true) { this.settleReady(true); return; }
+    if (typeof m.rid !== "number") return;
     const resolve = this.pending.get(m.rid);
     if (!resolve) return;
     this.pending.delete(m.rid);
@@ -185,14 +196,33 @@ export class GeneratedCanvasSandbox {
     f.setAttribute("aria-hidden", "true");
     f.style.cssText = "position:fixed;width:0;height:0;border:0;visibility:hidden;pointer-events:none;";
     f.srcdoc = buildIframeSrcDoc(this.width, this.height);
-    document.body.appendChild(f);
-    window.addEventListener("message", this.onMessage);
+    this.ready = new Promise((resolve) => {
+      const timer = setTimeout(() => resolve(false), READY_TIMEOUT_MS);
+      this.settleReady = (ok) => { clearTimeout(timer); resolve(ok); };
+    });
     this.iframe = f;
+    window.addEventListener("message", this.onMessage);
+    document.body.appendChild(f);
     return f;
   }
 
-  private call(msg: { cmd: "load"; code: string } | { cmd: "render"; t: number }): Promise<SandboxResult> {
+  private async call(msg: { cmd: "load"; code: string } | { cmd: "render"; t: number }): Promise<SandboxResult> {
     const iframe = this.ensureIframe();
+    const isReady = await this.ready;
+    // Disposed while waiting (StrictMode unmount, layer deleted): expected, not an error.
+    if (this.iframe !== iframe) return { ok: false, error: "Sandbox disposed", killed: true };
+    const result: SandboxResult = isReady
+      ? await this.send(iframe, msg)
+      : { ok: false, error: `Sandbox iframe did not become ready within ${READY_TIMEOUT_MS} ms`, killed: true };
+    // One error per load(), so a layer failing on every frame can't flood the console.
+    if (!result.ok && this.iframe === iframe && !this.reported) {
+      this.reported = true;
+      console.error(`[generated-canvas] Sandbox ${msg.cmd} failed: ${result.error}`);
+    }
+    return result;
+  }
+
+  private send(iframe: HTMLIFrameElement, msg: { cmd: "load"; code: string } | { cmd: "render"; t: number }): Promise<SandboxResult> {
     return new Promise((resolve) => {
       const rid = this.nextRid++;
       let settled = false;
@@ -208,13 +238,15 @@ export class GeneratedCanvasSandbox {
     });
   }
 
-  load(code: string): Promise<SandboxResult> { return this.call({ cmd: "load", code }); }
+  load(code: string): Promise<SandboxResult> { this.reported = false; return this.call({ cmd: "load", code }); }
   render(t: number): Promise<SandboxResult> { return this.call({ cmd: "render", t }); }
 
   dispose() {
     window.removeEventListener("message", this.onMessage);
     this.iframe?.remove();
     this.iframe = null;
+    this.settleReady(false);
+    for (const resolve of [...this.pending.values()]) resolve({ ok: false, error: "Sandbox disposed", killed: true });
     this.pending.clear();
   }
 }

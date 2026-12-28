@@ -34,7 +34,7 @@ export default function TimeLine({ compact = false }: { compact?: boolean }) {
   const {
     clipsDetails, totalTime, timelineZoom, setTimelineZoom,
     setCurrentTime, setSeekTime, seekTime, videos, activeTemplate,
-    textsDetails, imagesDetails, blursDetails, shapesDetails, brushesDetails,
+    textsDetails, imagesDetails, blursDetails, shapesDetails, brushesDetails, generatedCanvasesDetails,
   } = useAppDetailsContext();
   const { seekTo } = useEngineControls();
 
@@ -43,7 +43,8 @@ export default function TimeLine({ compact = false }: { compact?: boolean }) {
   // still show its timeline (ruler, layer rows, playhead), not the "Import a
   // video" empty state.
   const hasAnyLayer = videos.length > 0 || textsDetails.length > 0 || imagesDetails.length > 0
-    || blursDetails.length > 0 || shapesDetails.length > 0 || brushesDetails.length > 0;
+    || blursDetails.length > 0 || shapesDetails.length > 0 || brushesDetails.length > 0
+    || generatedCanvasesDetails.length > 0;
 
   const scrollRef = useRef<HTMLDivElement>(null);
   const trackRef  = useRef<HTMLDivElement>(null);
@@ -308,7 +309,7 @@ function Ruler({ totalTime }: { totalTime: number }) {
 function LabelColumn() {
   const {
     blursDetails, textsDetails, imagesDetails, clipsDetails, audioDetails, setAudioDetails,
-    shapesDetails, brushesDetails, activeTemplate,
+    shapesDetails, brushesDetails, generatedCanvasesDetails, activeTemplate,
   } = useAppDetailsContext();
 
   if (activeTemplate) return null;
@@ -321,9 +322,10 @@ function LabelColumn() {
     video: { label: "Video", color: "#FFB648" },
     shape: { label: "Shape", color: "#14B8A6" },
     brush: { label: "Brush", color: "#F97316" },
+    generatedCanvas: { label: "Graphic", color: "#D946EF" },
   } as const;
 
-  const entries = buildMergedEntries(clipsDetails, imagesDetails, textsDetails, blursDetails, shapesDetails, brushesDetails);
+  const entries = buildMergedEntries(clipsDetails, imagesDetails, textsDetails, blursDetails, shapesDetails, brushesDetails, generatedCanvasesDetails);
   const runs = groupIntoRuns(entries);
 
   const rows: { key: string; type: LayerType; label: string; color: string; sub?: string; trackZ?: number }[] = [];
@@ -364,6 +366,11 @@ function LabelColumn() {
     } else if (run.kind === "brush") {
       run.entries.forEach(entry => {
         rows.push({ key: `run-${runIdx}-brush-${entry.id}`, type: "brush", label: CFG.brush.label, color: CFG.brush.color });
+      });
+    } else if (run.kind === "generatedCanvas") {
+      run.entries.forEach(entry => {
+        const g = generatedCanvasesDetails.find(gc => gc.id === entry.id);
+        rows.push({ key: `run-${runIdx}-generatedCanvas-${entry.id}`, type: "generatedCanvas", label: CFG.generatedCanvas.label, color: CFG.generatedCanvas.color, sub: g?.prompt });
       });
     } else {
       run.entries.forEach(entry => {

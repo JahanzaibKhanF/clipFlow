@@ -37,6 +37,7 @@ export default function MediaPanel({ activeTab, pendingTemplate }: { activeTab: 
     textsDetails, setTextsDetails, setSelectedTextId, selectedTextId,
     blursDetails, setBlursDetails, setSelectedBlurId, selectedBlurId, selectedImageID, totalTime, containerDimenions, currentTime,
     setMediaImportError, activeTemplate, selectedClipId,
+    generatedCanvasesDetails, setGeneratedCanvasesDetails, selectedGeneratedCanvasId, setSelectedGeneratedCanvasId,
   } = useAppDetailsContext();
 
   const { registerFiles } = useProjectMedia();
@@ -503,7 +504,7 @@ export default function MediaPanel({ activeTab, pendingTemplate }: { activeTab: 
       <PanelHeader
         icon={<FiLayers size={13} />}
         title="All Layers"
-        subtitle={`${clipsDetails.length + textsDetails.length + imagesDetails.length + blursDetails.length} layers total`}
+        subtitle={`${clipsDetails.length + textsDetails.length + imagesDetails.length + blursDetails.length + generatedCanvasesDetails.length} layers total`}
       />
       <div className="px-3 py-2 border-b border-studio-border flex flex-wrap gap-1.5 flex-shrink-0">
         {[
@@ -519,7 +520,7 @@ export default function MediaPanel({ activeTab, pendingTemplate }: { activeTab: 
         ))}
       </div>
       <PanelBody>
-        {clipsDetails.length === 0 && textsDetails.length === 0 && imagesDetails.length === 0 && blursDetails.length === 0
+        {clipsDetails.length === 0 && textsDetails.length === 0 && imagesDetails.length === 0 && blursDetails.length === 0 && generatedCanvasesDetails.length === 0
           ? <EmptyState compact icon={<FiLayers size={18} strokeWidth={1.7} />} title="No layers yet" hint="Import a video to start." />
           : <>
             {clipsDetails.length > 0 && <SectionLabel>Video Clips</SectionLabel>}
@@ -564,6 +565,23 @@ export default function MediaPanel({ activeTab, pendingTemplate }: { activeTab: 
                 </div>
                 <button aria-label="Delete blur" className="w-6 h-6 flex items-center justify-center flex-shrink-0 text-ink-faint hover:text-danger hover:bg-danger/10 rounded-md transition-colors"
                   onClick={e => { e.stopPropagation(); setBlursDetails(prev => prev.filter(d => d.id !== b.id)); }}>
+                  <X size={13} />
+                </button>
+              </div>
+            ))}
+            {generatedCanvasesDetails.length > 0 && <SectionLabel>Graphics</SectionLabel>}
+            {generatedCanvasesDetails.map((g, i) => (
+              <div key={g.id} className={`${rowBase} ${selectedGeneratedCanvasId === g.id ? "border-signal bg-signal/10" : "border-transparent hover:bg-studio-hover"}`}
+                onClick={() => setSelectedGeneratedCanvasId(g.id)}>
+                <div className="w-8 h-8 rounded-lg flex items-center justify-center flex-shrink-0 bg-signal/10 border border-signal/20">
+                  <Sparkles size={13} className="text-signal" />
+                </div>
+                <div className="flex-1 min-w-0">
+                  <div className="text-[12px] font-semibold text-ink-primary truncate">{g.prompt || `Graphic ${i + 1}`}</div>
+                  <div className="text-[10.5px] text-ink-secondary">{(g.endTime - g.startTime).toFixed(1)}s</div>
+                </div>
+                <button aria-label="Delete graphic" className="w-6 h-6 flex items-center justify-center flex-shrink-0 text-ink-faint hover:text-danger hover:bg-danger/10 rounded-md transition-colors"
+                  onClick={e => { e.stopPropagation(); setGeneratedCanvasesDetails(prev => prev.filter(d => d.id !== g.id)); }}>
                   <X size={13} />
                 </button>
               </div>

@@ -15,6 +15,7 @@ import { useEffect, useRef, useState, MouseEvent } from "react";
 import { AspectRatio } from "../../types/types";
 import { TEMPLATES, Template } from "../../utils/templates";
 import { deleteBgRemovedForProject } from "../../utils/bgRemovedStore";
+import { readPendingHandoff } from "../../utils/ai/generatedCanvasHandoff";
 import { useAuth } from "../../context/useAuthContext";
 import {
   Plus, Film, Clapperboard, Square, RectangleVertical, RectangleHorizontal,
@@ -66,6 +67,9 @@ export default function StartupScreen({ onStart, onResumeProject, resuming, resu
   const [step, setStep] = useState<CreateStep>("grid");
   const [selAspect, setSelAspect] = useState<AspectRatio | null>(null);
   const [closing, setClosing] = useState(false);
+  // Read in an effect, not during render: sessionStorage doesn't exist on the server.
+  const [graphicWaiting, setGraphicWaiting] = useState(false);
+  useEffect(() => { setGraphicWaiting(readPendingHandoff() !== null); }, []);
 
   const [recentProjects, setRecentProjects] = useState<RecentProject[]>([]);
   const [loadingRecent, setLoadingRecent] = useState(false);
@@ -248,6 +252,14 @@ export default function StartupScreen({ onStart, onResumeProject, resuming, resu
             </div>
           </div>
         </div>
+
+        {graphicWaiting && (
+          <p role="status" className="flex items-center gap-2 mb-4 px-3.5 py-2 rounded-full text-[12px] font-semibold text-white/85"
+            style={{ background: "rgba(217,70,239,.14)", border: "1px solid rgba(217,70,239,.4)" }}>
+            <Sparkles size={13} />
+            Your graphic will be added when you create or open a project
+          </p>
+        )}
 
         {/* The ClipFlow title above stays put on every screen size — only
             this area (tabs + template grid) scrolls, in a height-bounded

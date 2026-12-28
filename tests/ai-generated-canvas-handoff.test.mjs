@@ -9,7 +9,7 @@ const code = ts.transpileModule(
   await readFile('src/utils/ai/generatedCanvasHandoff.ts', 'utf8'),
   { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext } },
 ).outputText;
-const { restoreGeneratedCanvases, mergeHandoff } = await import('data:text/javascript;base64,' + Buffer.from(code).toString('base64'));
+const { restoreGeneratedCanvases, mergeHandoff, fitToComposition, writePendingHandoff, readPendingHandoff, clearPendingHandoff } = await import('data:text/javascript;base64,' + Buffer.from(code).toString('base64'));
 
 const layer = { id: 'gc-1', code: 'function draw(){}', x: 0, y: 0, width: 100, height: 100, startTime: 0, endTime: 5 };
 
@@ -56,4 +56,39 @@ test('ordering contract: the reverse order (handoff-then-restore) is the exact b
   let state = mergeHandoff([], layer); // handoff applied first (wrong order)
   state = restoreGeneratedCanvases(savedProjectJson); // restore then overwrites it wholesale
   assert.deepEqual(state, []); // the layer is gone — this is why the real code must never do this
+});
+
+const box = ({ x, y, width, height }) => ({ x, y, width, height });
+const wide = { ...layer, width: 640, height: 360 };
+
+test('fitToComposition fills a composition of the same aspect ratio', () => {
+  assert.deepEqual(box(fitToComposition(wide, 1280, 720)), { x: 0, y: 0, width: 1280, height: 720 });
+});
+
+test('fitToComposition centres and keeps the aspect ratio when the composition differs, scaling down if needed', () => {
+  assert.deepEqual(box(fitToComposition(wide, 720, 1280)), { x: 0, y: 438, width: 720, height: 405 });
+  assert.deepEqual(box(fitToComposition(wide, 720, 720)), { x: 0, y: 158, width: 720, height: 405 });
+  assert.deepEqual(box(fitToComposition(wide, 320, 180)), { x: 0, y: 0, width: 320, height: 180 });
+  assert.deepEqual(box(fitToComposition({ ...wide, width: 100, height: 200 }, 1280, 720)), { x: 460, y: 0, width: 360, height: 720 });
+});
+
+test('fitToComposition changes only geometry and leaves a layer with unusable dimensions alone', () => {
+  const fitted = fitToComposition(wide, 1280, 720);
+  assert.deepEqual({ ...fitted, ...box(wide) }, wide);
+  const broken = { ...wide, width: 0, height: 0 };
+  assert.equal(fitToComposition(broken, 1280, 720), broken);
+});
+
+test('reading the pending handoff keeps it until it is explicitly cleared', (t) => {
+  const store = new Map();
+  const saved = Object.getOwnPropertyDescriptor(globalThis, 'sessionStorage');
+  Object.defineProperty(globalThis, 'sessionStorage', { configurable: true, value: {
+    getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, v), removeItem: (k) => store.delete(k),
+  } });
+  t.after(() => { if (saved) Object.defineProperty(globalThis, 'sessionStorage', saved); else delete globalThis.sessionStorage; });
+  writePendingHandoff(layer);
+  assert.deepEqual(readPendingHandoff(), layer);
+  assert.deepEqual(readPendingHandoff(), layer);
+  clearPendingHandoff();
+  assert.equal(readPendingHandoff(), null);
 });

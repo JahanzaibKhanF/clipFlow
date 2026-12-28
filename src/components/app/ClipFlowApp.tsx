@@ -13,7 +13,7 @@ import { AspectRatio } from "@/types/types";
 import { Template, templateDuration } from "@/utils/templates";
 import { aspectRatioDimensions } from "@/utils/aspectRatios";
 import { restoreProjectMedia } from "@/utils/restoreProjectMedia";
-import { restoreGeneratedCanvases, readAndClearPendingHandoff, mergeHandoff } from "@/utils/ai/generatedCanvasHandoff";
+import { restoreGeneratedCanvases, readPendingHandoff, clearPendingHandoff, fitToComposition, mergeHandoff } from "@/utils/ai/generatedCanvasHandoff";
 
 const Editor = dynamic(() => import("@/components/editor/EditorShell"), {
   loading: () => <LoadingScreen stages={["Loading the editor"]} />,
@@ -33,6 +33,7 @@ function EditorWithSetup({
     setClipsDetails, setImagesDetails, setAudioDetails, setLayerOrder,
     setTotalTime, setVideos, setResumedProjectId, setMissingMediaNames, setClipEffects,
     setShapesDetails, setBrushesDetails, setGeneratedCanvasesDetails,
+    generatedCanvasesDetails, containerDimenions,
   } = useAppDetailsContext();
 
   useEffect(() => { setSelectedAspectRatio(initialAspect); }, [initialAspect]);
@@ -94,13 +95,17 @@ function EditorWithSetup({
 
   // "Add to timeline" from app/experiments/graphics-agent navigates here and leaves
   // one pending layer in sessionStorage — applied here, strictly after `restored`
-  // flips (a later effect pass, never the same one the restore above runs in).
+  // flips (a later effect pass, never the same one the restore above runs in), and
+  // once Screen has worked out the composition size the layer is fitted into. The
+  // pending item is only cleared on the pass that sees the layer in the project.
   useEffect(() => {
-    if (!restored) return;
-    const pending = readAndClearPendingHandoff();
+    const { width, height } = containerDimenions;
+    if (!restored || !width || !height) return;
+    const pending = readPendingHandoff();
     if (!pending) return;
-    setGeneratedCanvasesDetails(prev => mergeHandoff(prev, pending));
-  }, [restored]);
+    if (generatedCanvasesDetails.some(g => g.id === pending.id)) { clearPendingHandoff(); return; }
+    setGeneratedCanvasesDetails(prev => mergeHandoff(prev, fitToComposition(pending, width, height)));
+  }, [restored, containerDimenions, generatedCanvasesDetails]);
 
   return <Editor pendingTemplate={template} />;
 }

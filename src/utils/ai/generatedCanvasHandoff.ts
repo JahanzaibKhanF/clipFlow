@@ -12,17 +12,33 @@ export function writePendingHandoff(layer: GeneratedCanvasDetails): void {
   sessionStorage.setItem(HANDOFF_KEY, JSON.stringify(layer));
 }
 
-/** Reads and clears the pending handoff — a reload of /editor consumes it at most once. */
-export function readAndClearPendingHandoff(): GeneratedCanvasDetails | null {
-  const raw = sessionStorage.getItem(HANDOFF_KEY);
-  if (!raw) return null;
-  sessionStorage.removeItem(HANDOFF_KEY);
+/** Reads the pending handoff WITHOUT clearing it — call clearPendingHandoff() once the layer is really in the project. */
+export function readPendingHandoff(): GeneratedCanvasDetails | null {
   try {
+    const raw = sessionStorage.getItem(HANDOFF_KEY);
+    if (!raw) return null;
     const parsed = JSON.parse(raw);
     return parsed && typeof parsed === "object" && typeof parsed.id === "string" ? parsed : null;
   } catch {
     return null;
   }
+}
+
+export function clearPendingHandoff(): void {
+  try { sessionStorage.removeItem(HANDOFF_KEY); } catch { /* storage unavailable — nothing was pending */ }
+}
+
+/** Largest centred box with the layer's own aspect ratio that fits the composition. */
+export function fitToComposition(
+  layer: GeneratedCanvasDetails, compositionWidth: number, compositionHeight: number,
+): GeneratedCanvasDetails {
+  const scale = Math.min(compositionWidth / layer.width, compositionHeight / layer.height);
+  if (!Number.isFinite(scale) || scale <= 0) return layer;
+  const width = Math.round(layer.width * scale), height = Math.round(layer.height * scale);
+  return {
+    ...layer, width, height,
+    x: Math.round((compositionWidth - width) / 2), y: Math.round((compositionHeight - height) / 2),
+  };
 }
 
 /**

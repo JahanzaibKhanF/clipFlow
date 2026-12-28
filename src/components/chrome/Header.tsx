@@ -16,7 +16,7 @@ import { startNewProject } from "../../utils/startNewProject";
 export default function Header() {
   const {
     totalTime, videos, clipsDetails, setIsCompositionSettingsOpen, fps,
-    textsDetails, imagesDetails, blursDetails, shapesDetails, brushesDetails,
+    textsDetails, imagesDetails, blursDetails, shapesDetails, brushesDetails, generatedCanvasesDetails,
   } = useAppDetailsContext();
   const { user, promptLogin } = useAuth();
   const { status: saveStatus, errorMessage: saveErrorMessage, limitReached } = useProjectAutosave();
@@ -29,7 +29,8 @@ export default function Header() {
       {/* Logo — click to leave for the project picker / new project */}
       <button
         onClick={() => startNewProject((clipsDetails.length > 0 || videos.length > 0 || textsDetails.length > 0
-          || imagesDetails.length > 0 || blursDetails.length > 0 || shapesDetails.length > 0 || brushesDetails.length > 0)
+          || imagesDetails.length > 0 || blursDetails.length > 0 || shapesDetails.length > 0 || brushesDetails.length > 0
+          || generatedCanvasesDetails.length > 0)
           && saveStatus !== "saved")}
         title="New project / switch projects"
         className="group flex items-center gap-2 mr-0.5 sm:mr-1 flex-shrink-0 cursor-pointer"
