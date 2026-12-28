@@ -38,13 +38,15 @@ function roundedLimb(ctx, x1, y1, x2, y2, width) {
   ctx.beginPath();
   ctx.moveTo(x1 + nx, y1 + ny);
   ctx.lineTo(x2 + nx, y2 + ny);
-  ctx.arc(x2, y2, width / 2, Math.atan2(ny, nx), Math.atan2(-ny, -nx));
+  ctx.arc(x2, y2, width / 2, Math.atan2(ny, nx), Math.atan2(-ny, -nx), true);
   ctx.lineTo(x1 - nx, y1 - ny);
-  ctx.arc(x1, y1, width / 2, Math.atan2(-ny, -nx), Math.atan2(ny, nx));
+  ctx.arc(x1, y1, width / 2, Math.atan2(-ny, -nx), Math.atan2(ny, nx), true);
   ctx.closePath();
   ctx.fill();
 }
+function pts(list) { return (list || []).map(function (p) { return Array.isArray(p) ? { x: p[0], y: p[1] } : p; }); }
 function smoothPath(ctx, points, closed) {
+  points = pts(points);
   if (!points || points.length < 2) return;
   ctx.beginPath();
   ctx.moveTo(points[0].x, points[0].y);
@@ -55,6 +57,79 @@ function smoothPath(ctx, points, closed) {
     ctx.quadraticCurveTo(p0.x, p0.y, midX, midY);
   }
   if (closed) ctx.closePath();
+}
+function smoothShape(ctx, points) {
+  points = pts(points);
+  var n = points.length; if (n < 3) return;
+  var at = function (i) { return points[(i + n) % n]; };
+  ctx.beginPath(); ctx.moveTo(points[0].x, points[0].y);
+  for (var i = 0; i < n; i++) {
+    var a = at(i - 1), b = at(i), c = at(i + 1), d = at(i + 2);
+    ctx.bezierCurveTo(b.x + (c.x - a.x) / 6, b.y + (c.y - a.y) / 6, c.x - (d.x - b.x) / 6, c.y - (d.y - b.y) / 6, c.x, c.y);
+  }
+  ctx.closePath();
+}
+function taperedLimb(ctx, x1, y1, x2, y2, w1, w2) {
+  var r1 = Math.abs(w1) / 2, r2 = Math.abs(w2) / 2, len = Math.hypot(x2 - x1, y2 - y1), dir = Math.atan2(y2 - y1, x2 - x1);
+  ctx.beginPath();
+  if (len <= Math.abs(r1 - r2)) { var big = r1 > r2; ctx.arc(big ? x1 : x2, big ? y1 : y2, Math.max(r1, r2), 0, Math.PI * 2); }
+  else { var a = Math.acos((r1 - r2) / len); ctx.arc(x1, y1, r1, dir + a, dir - a + Math.PI * 2); ctx.arc(x2, y2, r2, dir - a, dir + a); ctx.closePath(); }
+  ctx.fill();
+}
+function jointedLimb(ctx, x, y, angle1, len1, bend, len2, w1, w2) {
+  var a2 = angle1 + bend, jx = x + Math.sin(angle1) * len1, jy = y + Math.cos(angle1) * len1;
+  var ex = jx + Math.sin(a2) * len2, ey = jy + Math.cos(a2) * len2, mid = (w1 + w2) / 2;
+  taperedLimb(ctx, x, y, jx, jy, w1, mid); taperedLimb(ctx, jx, jy, ex, ey, mid, w2);
+  return { jointX: jx, jointY: jy, endX: ex, endY: ey, angle: a2 };
+}
+function stops(g, colors) { for (var i = 0; i < colors.length; i++) g.addColorStop(colors.length > 1 ? i / (colors.length - 1) : 0, colors[i]); return g; }
+function linearFill(ctx, x1, y1, x2, y2, colors) { return stops(ctx.createLinearGradient(x1, y1, x2, y2), colors); }
+function radialFill(ctx, x, y, r, colors) { return stops(ctx.createRadialGradient(x, y, 0, x, y, Math.max(0.01, r)), colors); }
+function softShadow(ctx, cx, cy, rx, ry, alpha) {
+  var a = alpha === undefined ? 0.35 : alpha;
+  ctx.save(); ctx.translate(cx, cy); ctx.scale(Math.max(0.01, Math.abs(rx)), Math.max(0.01, Math.abs(ry)));
+  ctx.fillStyle = radialFill(ctx, 0, 0, 1, ['rgba(0,0,0,' + a + ')', 'rgba(0,0,0,' + a * 0.6 + ')', 'rgba(0,0,0,0)']);
+  ctx.beginPath(); ctx.arc(0, 0, 1, 0, Math.PI * 2); ctx.fill(); ctx.restore();
+}
+function outline(ctx, color, width) { ctx.save(); ctx.lineJoin = 'round'; ctx.lineCap = 'round'; ctx.strokeStyle = color; ctx.lineWidth = width || 2; ctx.stroke(); ctx.restore(); }
+function tint(hex, k) {
+  var m = /^#([0-9a-f]{6})$/i.exec(hex); if (!m) return hex;
+  var to = k > 0 ? 255 : 0, a = Math.abs(k), out = 'rgb(';
+  for (var i = 0; i < 3; i++) { var c = parseInt(m[1].substr(i * 2, 2), 16); out += Math.round(c + (to - c) * a) + (i < 2 ? ',' : ')'); }
+  return out;
+}
+function paintPath(ctx, top, bottom, color, lineColor) {
+  ctx.save(); ctx.fillStyle = linearFill(ctx, 0, top, 0, bottom, [tint(color, 0.25), color, tint(color, -0.2)]); ctx.fill(); ctx.restore();
+  if (lineColor) outline(ctx, lineColor, 2.5);
+}
+function paintShape(ctx, points, color, lineColor) {
+  points = pts(points);
+  if (points.length < 3) return;
+  var ys = points.map(function (p) { return p.y; });
+  smoothShape(ctx, points); paintPath(ctx, Math.min.apply(null, ys), Math.max.apply(null, ys), color, lineColor);
+}
+function paintPolygon(ctx, points, radius, color, lineColor) {
+  points = pts(points);
+  var n = points.length; if (n < 3) return;
+  var a = points[n - 1], ys = points.map(function (p) { return p.y; });
+  ctx.beginPath(); ctx.moveTo((a.x + points[0].x) / 2, (a.y + points[0].y) / 2);
+  for (var i = 0; i < n; i++) {
+    var p = points[i], q = points[(i + 1) % n], o = points[(i + n - 1) % n];
+    var r = Math.min(Math.abs(radius || 0), Math.hypot(q.x - p.x, q.y - p.y) / 2.5, Math.hypot(o.x - p.x, o.y - p.y) / 2.5);
+    ctx.arcTo(p.x, p.y, q.x, q.y, r);
+  }
+  ctx.closePath(); paintPath(ctx, Math.min.apply(null, ys), Math.max.apply(null, ys), color, lineColor);
+}
+function paintEllipse(ctx, cx, cy, rx, ry, rotation, color, lineColor) {
+  rx = Math.abs(rx); ry = Math.abs(ry);
+  ctx.beginPath(); ctx.ellipse(cx, cy, rx, ry, rotation || 0, 0, Math.PI * 2); paintPath(ctx, cy - ry, cy + ry, color, lineColor);
+}
+function ease(u) { u = Math.max(0, Math.min(1, u)); return u * u * (3 - 2 * u); }
+function gait(t, period, offset) {
+  var p = phase(t + (offset || 0) * (period || 1), period);
+  if (p < 0.5) return { swing: 1 - 4 * p, lift: 0 };
+  var u = (p - 0.5) * 2;
+  return { swing: -1 + 2 * ease(u), lift: Math.sin(Math.PI * u) };
 }
 `;
 
@@ -68,7 +143,7 @@ for (const k of BLOCK) {
   try { Object.defineProperty(self, k, { value: undefined, writable: false, configurable: false }); }
   catch (e) { try { self[k] = undefined; } catch (_) {} }
 }
-let ctx = null, canvas = null, fn = null, W = 0, H = 0, SX = 1, SY = 1, setCTM = null;
+let ctx = null, canvas = null, fn = null, subjectFn = null, W = 0, H = 0, SX = 1, SY = 1, OX = 0, OY = 0, setCTM = null;
 // Shadows and px filters ignore the context transform, and setTransform/resetTransform
 // replace it. Shadow those members on this one context so scaled output still matches
 // what the code draws at its authoring size.
@@ -76,13 +151,13 @@ function adaptContext(c) {
   const proto = Object.getPrototypeOf(c);
   setCTM = c.setTransform.bind(c);
   const getCTM = c.getTransform && c.getTransform.bind(c);
-  c.resetTransform = () => setCTM(SX, 0, 0, SY, 0, 0);
+  c.resetTransform = () => setCTM(SX, 0, 0, SY, OX, OY);
   c.setTransform = (...a) => {
-    setCTM(SX, 0, 0, SY, 0, 0);
+    setCTM(SX, 0, 0, SY, OX, OY);
     if (a.length >= 6) c.transform(...a);
     else if (a[0]) { const m = DOMMatrix.fromMatrix(a[0]); c.transform(m.a, m.b, m.c, m.d, m.e, m.f); }
   };
-  if (getCTM) c.getTransform = () => new DOMMatrix([1 / SX, 0, 0, 1 / SY, 0, 0]).multiply(getCTM());
+  if (getCTM) c.getTransform = () => new DOMMatrix([1 / SX, 0, 0, 1 / SY, -OX / SX, -OY / SY]).multiply(getCTM());
   const scaled = (name, scale) => {
     const d = Object.getOwnPropertyDescriptor(proto, name); if (!d || !d.set) return;
     Object.defineProperty(c, name, { get: () => d.get.call(c) / scale(), set: (v) => d.set.call(c, v * scale()) });
@@ -105,17 +180,24 @@ self.onmessage = (ev) => {
       canvas = new OC(W, H);
       ctx = canvas.getContext('2d');
       adaptContext(ctx);
-      fn = new Function(m.code + '\\n;return (typeof draw === "function") ? draw : null;')();
+      const made = new Function(m.code + '\\n;return { draw: typeof draw === "function" ? draw : null, subject: typeof drawSubject === "function" ? drawSubject : null };')();
+      fn = made.draw; subjectFn = made.subject;
       if (!fn) throw new Error('Code must define function draw(ctx, t, w, h)');
-      post({ id: m.id, ok: true });
+      post({ id: m.id, ok: true, hasSubject: !!subjectFn });
     } catch (e) { post({ id: m.id, ok: false, error: String(e && e.message || e) }); }
   } else if (m.cmd === 'render') {
     try {
       const ow = m.ow || W, oh = m.oh || H;
       if (canvas.width !== ow || canvas.height !== oh) { canvas.width = ow; canvas.height = oh; }
-      SX = ow / W; SY = oh / H;
-      ctx.save(); setCTM(SX, 0, 0, SY, 0, 0); ctx.clearRect(0, 0, W, H);
-      fn(ctx, m.t, W, H);
+      // Measuring: drawSubject() alone on a transparent canvas, with 'pad' extra frame sizes
+      // on every side so anything outside the visible frame can be seen.
+      const pad = m.subject ? m.pad || 0 : 0;
+      if (m.subject && !subjectFn) throw new Error('Code has no drawSubject(ctx, t, w, h)');
+      SX = ow / (W * (1 + 2 * pad)); SY = oh / (H * (1 + 2 * pad)); OX = pad * W * SX; OY = pad * H * SY;
+      // Code split into its own small functions sometimes reads t, w or h without passing them on.
+      self.t = m.t; self.w = W; self.h = H;
+      ctx.save(); setCTM(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, ow, oh); setCTM(SX, 0, 0, SY, OX, OY);
+      (m.subject ? subjectFn : fn)(ctx, m.t, W, H);
       ctx.restore();
       const bmp = canvas.transferToImageBitmap();
       post({ id: m.id, ok: true, bmp }, [bmp]);
@@ -178,10 +260,10 @@ export function buildIframeSrcDoc(width: number, height: number): string {
     if (!m || typeof m !== 'object') return;
     if (m.cmd === 'load') {
       sb.call({ cmd: 'load', code: m.code, w: W, h: H }).then(function (r) {
-        window.parent.postMessage({ rid: m.rid, ok: r.ok, error: r.error, killed: !!r.killed }, '*');
+        window.parent.postMessage({ rid: m.rid, ok: r.ok, error: r.error, killed: !!r.killed, hasSubject: r.hasSubject }, '*');
       });
     } else if (m.cmd === 'render') {
-      sb.call({ cmd: 'render', t: m.t, ow: m.ow, oh: m.oh }).then(function (r) {
+      sb.call({ cmd: 'render', t: m.t, ow: m.ow, oh: m.oh, subject: m.subject, pad: m.pad }).then(function (r) {
         if (r.ok) window.parent.postMessage({ rid: m.rid, ok: true, bmp: r.bmp }, '*', [r.bmp]);
         else window.parent.postMessage({ rid: m.rid, ok: false, error: r.error, killed: !!r.killed }, '*');
       });
@@ -194,7 +276,7 @@ export function buildIframeSrcDoc(width: number, height: number): string {
 </script></body></html>`;
 }
 
-export type SandboxResult = { ok: true; bmp?: ImageBitmap } | { ok: false; error: string; killed: boolean };
+export type SandboxResult = { ok: true; bmp?: ImageBitmap; hasSubject?: boolean } | { ok: false; error: string; killed: boolean };
 
 type SandboxCommand = { cmd: "load"; code: string } | { cmd: "render"; t: number; ow?: number; oh?: number };
 

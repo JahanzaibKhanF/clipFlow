@@ -54,6 +54,7 @@ const FIXED = `function draw(ctx,t,w,h){
   ctx.resetTransform();ctx.filter='blur(6px)';ctx.fillStyle='white';ctx.fillRect(500,40,80,80);ctx.filter='none';
   ctx.strokeStyle='white';ctx.lineWidth=8;ctx.strokeRect(20,20,ctx.canvas.width-40,ctx.canvas.height-40);
 }`;
+const PLAN = { subject: 'thing', view: 'side', facing: 'right', travel: 'none', heightFraction: 0.5, aspect: 1, features: ['x'], parts: [], layerOrder: [], background: { description: '', colors: ['#ffffff'] } };
 // Mean colour of every 4x4 block at 640x360, so pictures of different sizes are comparable.
 const thumb = (page, w, h) => page.evaluate(([w, h]) => {
   const c = [...document.querySelectorAll('canvas')].find((c) => c.width === w && c.height === h);
@@ -161,6 +162,7 @@ try {
     let refineFails = false;
     await page.route('**/api/ai/director', (r) => r.fulfill({ json: { models: [{ name: 'stub' }] } }));
     await page.route('**/api/ai/graphics-agent**', (r) => r.fulfill({ json: { code: FIXED, critique: 'ok', satisfied: true } }));
+    await page.route('**/api/ai/graphics-agent/plan', (r) => r.fulfill({ json: { plan: PLAN, apiCalls: 1 } }));
     await page.route('**/api/ai/graphics-agent/refine', (r) => (refineFails
       ? r.fulfill({ status: 502, json: { error: 'openrouter request failed (HTTP 503).', debugUpstream: { reason: 'No capacity right now', providerName: 'X' } } })
       : r.fulfill({ json: { code: FIXED, critique: 'ok', satisfied: true } })));
@@ -178,6 +180,7 @@ try {
     const authored = await thumb(page, 640, 360);
     await page.evaluate(() => sessionStorage.setItem('clipflow-guest-start-ack', '1'));
     await page.getByRole('button', { name: 'Add to timeline' }).first().click();
+    await page.getByText(NOTICE).waitFor(); // shown by an effect, so the page is interactive by now
     await page.getByText('New composition', { exact: true }).click(); await page.getByText('16:9', { exact: true }).click();
     await page.getByRole('button', { name: 'Create Project' }).click();
     await page.locator('.video-generated-canvas').waitFor();
@@ -190,6 +193,41 @@ try {
     console.log('Fixed-pixel difference 640x360 vs 1280x720 (0-255):', diff);
     await page.screenshot({ path: `${out}/fixed-pixel.png` });
     await page.context().close();
+  }), section('quality', async () => {
+    // Plan -> code -> image review (fails) -> one measured fix. Exactly 4 calls, every round kept.
+    const page = await (await browser.newContext({ viewport: { width: 1440, height: 1400 } })).newPage(); page.setDefaultTimeout(60000);
+    const sent = [];
+    // Round 1: a small body with a part floating beside it. Round 2: larger, joined by helpers.
+    const scene = (body) => `function drawBackground(ctx,t,w,h){ctx.fillStyle='#9cf';ctx.fillRect(0,0,w,h);} function drawSubject(ctx,t,w,h){${body}} function draw(ctx,t,w,h){drawBackground(ctx,t,w,h);drawSubject(ctx,t,w,h);}`;
+    const first = scene("ctx.fillStyle='#a20';ctx.fillRect(300,170,30,30);ctx.fillRect(345+t,170,20,20);");
+    const fixed = scene("ctx.fillStyle='#a20';smoothShape(ctx,[{x:220,y:120},{x:320,y:95},{x:420,y:120},{x:420,y:190},{x:320,y:205},{x:220,y:190}]);ctx.fill();var g=gait(t,1,0);jointedLimb(ctx,260,190,g.swing*0.5,40,-0.6*g.lift,40,24,12);jointedLimb(ctx,380,190,-g.swing*0.5,40,0,40,24,12);roundedLimb(ctx,400,130,470,100,30);");
+    await page.route('**/api/ai/director', (r) => r.fulfill({ json: { models: [{ name: 'stub' }] } }));
+    await page.route('**/api/ai/graphics-agent**', (r) => { sent.push(['code', r.request().postDataJSON()]); return r.fulfill({ json: { code: first, apiCalls: 1 } }); });
+    await page.route('**/api/ai/graphics-agent/plan', (r) => { sent.push(['plan', r.request().postDataJSON()]); return r.fulfill({ json: { plan: PLAN, apiCalls: 1 } }); });
+    await page.route('**/api/ai/graphics-agent/refine', (r) => {
+      const body = r.request().postDataJSON(); sent.push([body.image ? 'image' : 'measured', body]);
+      return body.image ? r.fulfill({ status: 502, json: { error: 'openrouter request failed (HTTP 503).', apiCalls: 1, debugUpstream: { reason: 'screening unavailable' } } })
+        : r.fulfill({ json: { code: fixed, critique: 'Bigger and joined.', satisfied: false, apiCalls: 1 } });
+    });
+    await page.goto(base + '/experiments/graphics-agent');
+    await page.locator('select option').first().waitFor({ state: 'attached' });
+    await page.getByLabel('Drawing request').fill('x'); await page.getByRole('button', { name: 'Generate', exact: true }).click();
+    await page.getByText('Finished at round 2').waitFor();
+    assert.deepEqual(sent.map((e) => e[0]), ['plan', 'code', 'image', 'measured']);
+    assert.deepEqual(sent.map((e) => e[1].maxCalls), [4, 3, 2, 1]);
+    await page.getByText('API calls used: 4 of 4').waitFor();
+    await page.getByText('measured, not seen by the model').waitFor();
+    await page.getByText(/screening unavailable/).waitFor();
+    const numbers = sent[3][1].measurements;
+    assert.match(numbers, /too small/); assert.match(numbers, /1 piece\(s\)/);
+    assert.equal(await page.getByRole('button', { name: 'Use this round' }).count(), 2);
+    // The fixed drawing really measures as large, joined and moving in Chrome's own pixels.
+    const measured = await page.locator('details', { hasText: 'Measured' }).allTextContents();
+    assert.match(measured[1], /subject layer\): no problems found/, measured[1]);
+    await page.getByRole('button', { name: 'Use this round' }).first().click();
+    await page.getByText('Showing round 1').waitFor();
+    await page.screenshot({ path: `${out}/quality.png`, fullPage: true });
+    await page.context().close();
   })]);
-  if (!only) console.log('PASS generated canvas: start-screen notice, handshake, StrictMode, fit, row + label, scrub, playback, error reporting, stacking in preview + export, authoring size, provider reason.');
+  if (!only) console.log('PASS generated canvas: start-screen notice, handshake, StrictMode, fit, row + label, scrub, playback, error reporting, stacking in preview + export, authoring size, provider reason, plan + measured round.');
 } finally { await browser.close(); }

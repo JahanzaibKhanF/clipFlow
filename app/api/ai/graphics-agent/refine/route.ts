@@ -1,5 +1,7 @@
-import { createProvider, selection, publicError, ProviderError } from '../../../../../src/server/ai/providers';
-import { MAX_CODE, MAX_IMAGE_B64, HELPERS_DESCRIPTION, CODE_RULES, localOnly } from '../shared';
+import { ProviderError } from '../../../../../src/server/ai/providers';
+import { askJson, errorResponse } from '../ask';
+import { PlanError, describePlan, validatePlan } from '../plan';
+import { MAX_CODE, MAX_IMAGE_B64, HELPERS_DESCRIPTION, CODE_RULES, DRAWING_RULES, localOnly, repairCode } from '../shared';
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
@@ -17,6 +19,20 @@ const SYSTEM = `You are critiquing and improving a Canvas 2D animation written a
 Compare the picture to the request in general terms only — composition, proportion, clarity, whether the described subject and motion are recognizable. Never invent requirements the request did not ask for.
 
 Return ONLY compact JSON: {"critique":"<one or two sentences>","satisfied":<true or false>,"code":"<source>"}. Set "satisfied" to true only if the current picture already fulfills the request well; in that case return the SAME code unchanged. Otherwise set "satisfied" to false and return improved code that keeps the exact signature function draw(ctx, t, w, h).
+
+If you revise the code, follow the drawing plan when one is given. ${DRAWING_RULES}
+
+${HELPERS_DESCRIPTION} ${CODE_RULES} No prose outside the JSON object.`;
+// The text-only alternative, for when no upstream accepts the image. The numbers come from
+// app/experiments/graphics-agent/measure.ts, so the prompt says plainly that they are
+// measurements and that the model has not seen the picture.
+const MEASURED_SYSTEM = `You are improving a Canvas 2D animation written in JavaScript, looping every 3 seconds. You can NOT see the picture. You are given the original request, the drawing plan, the current code, and measurements a program took from the rendered frames.
+
+First fix every listed problem; if the code failed to run, fix that error. Then read the code against the plan as an illustrator would: find parts that are missing, crude (bare ellipses or rectangles standing in for a real outline), in the wrong place, wrongly proportioned or facing the wrong way, and redraw them. Keep what already works.
+
+Return ONLY compact JSON: {"code":"<complete revised source>","critique":"<one sentence on what you changed>"}. "code" is required and holds all three functions in full, never a fragment or a description of the changes.
+
+${DRAWING_RULES}
 
 ${HELPERS_DESCRIPTION} ${CODE_RULES} No prose outside the JSON object.`;
 // Diagnosed (docs/ai-audit/phase3-stage1-results.md follow-up): with the default
@@ -43,92 +59,51 @@ function debugImageInfo(image: unknown, imageWidth: unknown, imageHeight: unknow
 
 export async function POST(request: Request) {
   const blocked = localOnly(request); if (blocked) return blocked;
-  const started = performance.now();
-  let client: ReturnType<typeof createProvider> | undefined;
-  // Declared outside the try block so the catch block can still report dev-only image
-  // diagnostics for a request that got far enough to parse these, even if it later failed.
+  const started = performance.now(), calls = { used: 0 };
+  // Declared outside the try block so a failed request can still report image diagnostics.
   let image: unknown, imageWidth: unknown, imageHeight: unknown;
   try {
     const body = await request.text();
     if (body.length > 420000) throw new ProviderError('input', 'Request too large.', 413);
     const parsedBody = JSON.parse(body);
-    const { prompt, code, model, provider } = parsedBody;
+    const { prompt, code, model, provider, plan, measurements, maxCalls } = parsedBody;
     image = parsedBody.image; imageWidth = parsedBody.imageWidth; imageHeight = parsedBody.imageHeight;
     if (typeof prompt !== 'string' || !prompt.trim() || prompt.length > 1000 || typeof model !== 'string' || model.length > 200) throw new ProviderError('input', 'Enter a prompt and select an available model.', 400);
     if (typeof code !== 'string' || !code.trim()) throw new ProviderError('input', 'Missing current code to refine.', 400);
     if (code.length > MAX_CODE) throw new ProviderError('size', `Current code exceeded the ${MAX_CODE}-character limit.`, 413);
-    if (typeof image !== 'string' || !image.startsWith('data:image/')) throw new ProviderError('input', 'Missing a rendered contact-sheet image.', 400);
-    if (image.length > MAX_IMAGE_B64) throw new ProviderError('size', `Contact-sheet image exceeded the ${MAX_IMAGE_B64}-character limit.`, 413);
-    const imageUrl: string = image; // narrowed const, safe to capture in the closure below
-
-    const signal = AbortSignal.any([request.signal, AbortSignal.timeout(180000)]);
-    const chosen = selection(model, provider);
-    client = createProvider(chosen.provider, signal);
-    await client.validate(chosen.model);
-
-    const attempt = async () => {
-      const response = client!.generate({
-        model: chosen.model,
-        messages: [
-          { role: 'system', content: SYSTEM },
-          { role: 'user', content: [
-            { type: 'text', text: `Original request: ${prompt}\n\nCurrent code:\n${code}` },
-            { type: 'image_url', image_url: { url: imageUrl } },
-          ] },
-        ],
-        // No `schema` here — see the comment above SYSTEM. This route alone opts out of
-        // require_parameters; the Director and every other caller keep the true default
-        // (see providers.ts).
-        maxTokens: 12000,
-        contextSize: 16384,
-        ...(chosen.provider === 'openrouter' ? { reasoning: { enabled: false }, requireParameters: false } : {}),
-      });
-      let raw = '';
-      for await (const chunk of response) {
-        if (chunk.type === 'delta') raw += chunk.text;
-        if (raw.length > 64000) throw new ProviderError('size', 'Response exceeded 64 KB.');
-        if (chunk.type === 'finish') return { raw, truncated: chunk.truncated, usage: chunk.usage };
-      }
-      throw new ProviderError('incomplete', 'Model stream ended without a complete response.');
-    };
-
-    let result: Awaited<ReturnType<typeof attempt>>, retried = false;
-    try { result = await attempt(); }
-    catch (err) {
-      if (err instanceof ProviderError && err.code === 'empty') { retried = true; result = await attempt(); }
-      else throw err;
+    const measured = measurements !== undefined;
+    if (measured) {
+      if (typeof measurements !== 'string' || !measurements.trim() || measurements.length > 3000) throw new ProviderError('input', 'Invalid frame measurements.', 400);
+    } else {
+      if (typeof image !== 'string' || !image.startsWith('data:image/')) throw new ProviderError('input', 'Missing a rendered contact-sheet image.', 400);
+      if (image.length > MAX_IMAGE_B64) throw new ProviderError('size', `Contact-sheet image exceeded the ${MAX_IMAGE_B64}-character limit.`, 413);
     }
-
-    if (result.truncated) throw new ProviderError('incomplete', 'The assistant reached its output limit before finishing.', 502);
-    let parsed: unknown;
-    try { parsed = JSON.parse(result.raw); } catch { throw new ProviderError('invalid_response', 'The assistant did not return valid JSON.', 502); }
-    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new ProviderError('invalid_response', 'The assistant response was not a JSON object.', 502);
-    const { critique, satisfied, code: nextCode } = parsed as Record<string, unknown>;
-    if (typeof critique !== 'string' || typeof satisfied !== 'boolean' || typeof nextCode !== 'string') throw new ProviderError('invalid_response', 'The assistant response did not include critique, satisfied and code.', 502);
+    let planText = '';
+    if (plan !== undefined) try { planText = `\n\nDrawing plan:\n${describePlan(validatePlan(plan))}`; } catch (e) { throw e instanceof PlanError ? new ProviderError('input', e.message, 400) : e; }
+    const text = `Original request: ${prompt}${planText}\n\nCurrent code:\n${code}`;
+    const answer = await askJson(request, model, provider, measured
+      ? { messages: [{ role: 'system', content: MEASURED_SYSTEM }, { role: 'user', content: `${text}\n\nMeasured from the rendered frames:\n${measurements}` }], schema: { type: 'object', additionalProperties: false, required: ['code', 'critique'], properties: { code: { type: 'string' }, critique: { type: 'string' } } } }
+      // No schema with an image: see the comment above SYSTEM.
+      : { messages: [{ role: 'system', content: SYSTEM }, { role: 'user', content: [{ type: 'text', text }, { type: 'image_url', image_url: { url: image as string } }] }], requireParameters: false },
+    maxCalls, calls);
+    const nextCode = typeof answer.value.code === 'string' ? repairCode(answer.value.code) : undefined;
+    // A measured round is never "satisfied" (the model saw nothing) and can do without a critique.
+    const critique = answer.value.critique ?? (measured ? '' : undefined), satisfied = measured ? false : answer.value.satisfied;
+    if (typeof critique !== 'string' || typeof satisfied !== 'boolean' || typeof nextCode !== 'string') throw new ProviderError('invalid_response', `The assistant response did not include ${measured ? 'code' : 'critique, satisfied and code'}. It had: ${Object.keys(answer.value).map((k) => k.replace(/[^\w-]/g, '').slice(0, 20)).slice(0, 6).join(', ') || 'nothing'}.`, 502);
     if (!nextCode.trim()) throw new ProviderError('empty', 'The assistant returned empty code.', 502);
     if (nextCode.length > MAX_CODE) throw new ProviderError('size', `Generated code exceeded the ${MAX_CODE}-character limit.`, 413);
-
     const debugImage = debugImageInfo(image, imageWidth, imageHeight);
     return Response.json({
-      critique, satisfied, code: nextCode, diagnostics: {
-        provider: chosen.provider, model: chosen.model, retried,
-        promptChars: SYSTEM.length + prompt.length,
-        ...result.usage, totalMs: performance.now() - started,
-        promptTokens: result.usage.inputTokens, generatedTokens: result.usage.outputTokens,
+      critique, satisfied, code: nextCode, feedback: measured ? 'measured' : 'image', apiCalls: calls.used, diagnostics: {
+        step: measured ? 'measured fix' : 'image review', provider: answer.provider, model: answer.model, retried: answer.retried,
+        promptChars: (measured ? MEASURED_SYSTEM : SYSTEM).length + text.length,
+        ...answer.usage, totalMs: performance.now() - started,
+        promptTokens: answer.usage.inputTokens, generatedTokens: answer.usage.outputTokens,
         ...(debugImage ? { debugImage } : {}),
       },
     }, { headers: { 'Cache-Control': 'no-store' } });
   } catch (error) {
-    const safe = error instanceof SyntaxError ? new ProviderError('input', 'Invalid request JSON.', 400) : publicError(error);
-    const dev = process.env.NODE_ENV === 'development';
     const debugImage = debugImageInfo(image, imageWidth, imageHeight);
-    return Response.json({
-      error: safe.message, code: safe.code, totalMs: performance.now() - started,
-      // Dev-only, never present in production or for any other route — a SAFE subset of the
-      // upstream error body (see DebugUpstream in providers.ts), plus the image diagnostics
-      // above. Never keys, headers, the request body, or any image bytes.
-      ...(dev && safe.debugUpstream ? { debugUpstream: safe.debugUpstream } : {}),
-      ...(debugImage ? { debugImage } : {}),
-    }, { status: safe.status });
-  } finally { client?.abort(); }
+    return errorResponse(error, started, calls, debugImage ? { debugImage } : {});
+  }
 }

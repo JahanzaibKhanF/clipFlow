@@ -239,3 +239,35 @@ test('the provider reason is surfaced without the key, echoed prompt/code, or im
     } finally { delete globalThis.fetch; }
   }
 }));
+
+const PLAN = { subject: 'thing', view: 'side', facing: 'right', travel: 'right', heightFraction: 0.5, aspect: 2, features: ['x'], parts: [{ name: 'core', shape: 'oval', x: 0.5, y: 0.5, w: 1, h: 1, attachedTo: null, color: '#cc4400', motion: '' }], layerOrder: ['core'], background: { description: 'sky', colors: ['#ffffff'] } };
+test('measured round: sends numbers, plan and code but no image, and is labelled as measured', () => configured(async () => {
+  let sent; globalThis.fetch = async (_, init) => { sent = init.body; return Response.json(openrouterChoice(JSON.stringify({ critique: 'Bigger.', satisfied: false, code: IMPROVED_CODE }))); };
+  try {
+    const { image, ...rest } = baseBody();
+    const res = await route.POST(req({ ...rest, plan: PLAN, measurements: 'Subject too small: 18%' })), out = await res.json();
+    assert.equal(res.status, 200); assert.equal(out.feedback, 'measured'); assert.equal(out.apiCalls, 1);
+    assert.ok(!sent.includes('image_url')); assert.match(sent, /Subject too small: 18%/); assert.match(sent, /can NOT see the picture/); assert.match(sent, /Subject box/);
+  } finally { delete globalThis.fetch; }
+}));
+test('maxCalls:1 forbids the empty-answer retry, and every provider request is counted', () => configured(async () => {
+  globalThis.fetch = async () => Response.json(openrouterChoice(''));
+  try {
+    assert.equal((await (await route.POST(req({ ...baseBody(), maxCalls: 1 }))).json()).apiCalls, 1);
+    assert.equal((await (await route.POST(req(baseBody()))).json()).apiCalls, 2);
+    assert.equal((await (await route.POST(req({ ...baseBody(), plan: { nope: 1 } }))).json()).apiCalls, 0); // rejected before any call
+  } finally { delete globalThis.fetch; }
+}));
+const planRoute = await import(await mod('app/api/ai/graphics-agent/plan/route.ts')), codeRoute = await import(await mod('app/api/ai/graphics-agent/route.ts'));
+test('plan route returns a validated plan and rejects a bad one; the code route receives it as pixel geometry', () => configured(async () => {
+  const model = baseBody().model; let sent, reply = PLAN;
+  globalThis.fetch = async (_, init) => { sent = init.body; return Response.json(openrouterChoice(JSON.stringify(reply))); };
+  try {
+    const out = await (await planRoute.POST(req({ prompt: 'x', model }))).json();
+    assert.equal(out.plan.parts[0].name, 'core'); assert.equal(out.apiCalls, 1);
+    reply = { ...PLAN, parts: [] }; const bad = await planRoute.POST(req({ prompt: 'x', model }));
+    assert.equal(bad.status, 502); assert.match((await bad.json()).error, /1 to 20 parts/);
+    reply = { code: GOOD_CODE }; assert.equal((await codeRoute.POST(req({ prompt: 'x', model, plan: PLAN }))).status, 200);
+    assert.match(sent, /Subject box: 360x180 px/);
+  } finally { delete globalThis.fetch; }
+}));
