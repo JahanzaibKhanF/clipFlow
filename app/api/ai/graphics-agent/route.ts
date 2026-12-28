@@ -82,7 +82,10 @@ export async function POST(request: Request) {
     }, { headers: { 'Cache-Control': 'no-store' } });
   } catch (error) {
     const safe = error instanceof SyntaxError ? new ProviderError('input', 'Invalid request JSON.', 400) : publicError(error);
-    return Response.json({ error: safe.message, code: safe.code, totalMs: performance.now() - started }, { status: safe.status });
+    return Response.json({
+      error: safe.message, code: safe.code, totalMs: performance.now() - started,
+      ...(process.env.NODE_ENV === 'development' && safe.debugUpstream ? { debugUpstream: safe.debugUpstream } : {}),
+    }, { status: safe.status });
   } finally { client?.abort(); }
 }
 

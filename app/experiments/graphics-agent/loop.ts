@@ -12,6 +12,13 @@ export function loopPhase(nowMs: number, startMs: number, periodSeconds: number)
   return phase < 0 ? phase + periodSeconds : phase;
 }
 
+// One line for a failed API call: our own message plus the provider's short reason, which
+// the server has already stripped of keys and request content (see providers.ts).
+export function apiErrorText(data: { error?: string; debugUpstream?: { reason?: string; providerName?: string } }, fallback: string): string {
+  const { reason, providerName } = data.debugUpstream ?? {};
+  return (data.error ?? fallback) + (reason ? ` Reason${providerName ? ` from ${providerName}` : ''}: ${reason}` : '');
+}
+
 export function shouldKeepPlaying(playing: boolean, token: number, currentToken: number): boolean {
   return playing && token === currentToken;
 }

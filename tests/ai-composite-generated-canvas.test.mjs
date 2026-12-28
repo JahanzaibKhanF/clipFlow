@@ -87,3 +87,27 @@ test('compositeFrame draws a generated-canvas layer without crashing alongside e
   });
   assert.ok(ctx.calls.some(c => c[0] === 'drawImage' && c[1] === fakeFrame));
 });
+
+// The timeline's top row must be the layer drawn last. Compares the real layerStack
+// order with the real compositor's draw order, including equal zIndexes.
+const { buildMergedEntries } = await import(await moduleUrl('../src/utils/layerStack.ts'));
+const { allLayerZs, frontmostZ } = await import(await moduleUrl('../src/utils/zStack.ts'));
+const at = { startTime: 0, endTime: 5, x: 0, y: 0, width: 10, height: 10, animation: 'none' };
+function drawnOrder(shapes, gcs) {
+  const order = [], ctx = new Proxy({}, { get: (o, k) => o[k] ?? (() => {}), set: (o, k, v) => { if (k === 'fillStyle' && String(v).startsWith('shape')) order.push(v); return true; } });
+  compositeFrame({ ctx, width: 100, height: 100, t: 1, fps: 30, clips: [], texts: [], images: [], blurs: [], shapes, generatedCanvases: gcs, imageEls: {}, layerOrder: [], getVideoDrawable: () => null, getGeneratedFrame: (id) => { order.push(id); return null; } });
+  return order;
+}
+for (const [name, zs] of Object.entries({ 'all tied': [undefined, undefined, undefined, undefined], 'graphic in front': [0, 1, -1, 2], 'shape in front': [-3, 1, 0, 1] })) {
+  test(`timeline rows top-to-bottom are the compositor draw order reversed: ${name}`, () => {
+    const shapes = [{ ...at, id: 'shape-a', fill: 'shape-a', kind: 'rectangle', zIndex: zs[0] }, { ...at, id: 'shape-b', fill: 'shape-b', kind: 'rectangle', zIndex: zs[1] }];
+    const gcs = [{ ...at, id: 'gc-a', code: '', zIndex: zs[2] }, { ...at, id: 'gc-b', code: '', zIndex: zs[3] }];
+    const rows = buildMergedEntries([], [], [], [], shapes, [], gcs).map((e) => e.id);
+    assert.deepEqual(rows, drawnOrder(shapes, gcs).reverse());
+  });
+}
+test('a new layer lands in front of every existing layer type', () => {
+  const empty = { clipsDetails: [], imagesDetails: [], textsDetails: [], blursDetails: [], shapesDetails: [], brushesDetails: [], generatedCanvasesDetails: [] };
+  for (const key of Object.keys(empty)) assert.equal(frontmostZ(allLayerZs({ ...empty, [key]: [{ zIndex: -4 }] })), -5, key);
+  assert.equal(frontmostZ(allLayerZs({ ...empty, generatedCanvasesDetails: [{}] })), -1);
+});

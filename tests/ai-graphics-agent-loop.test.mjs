@@ -10,7 +10,7 @@ import ts from 'typescript';
 // of relying on a useEffect mirror. A full DOM/React render test isn't set up in this repo
 // (no @testing-library/react), so this covers what's actually unit-testable here.
 const code = ts.transpileModule(await readFile('app/experiments/graphics-agent/loop.ts', 'utf8'), { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext } }).outputText;
-const { loopPhase, shouldKeepPlaying } = await import('data:text/javascript;base64,' + Buffer.from(code).toString('base64'));
+const { apiErrorText, loopPhase, shouldKeepPlaying } = await import('data:text/javascript;base64,' + Buffer.from(code).toString('base64'));
 
 test('loopPhase wraps elapsed time into the animation period, including the exact boundary', () => {
   assert.equal(loopPhase(0, 0, 3), 0);
@@ -29,4 +29,10 @@ test('shouldKeepPlaying requires both the playing flag and a matching loop token
   assert.equal(shouldKeepPlaying(false, 1, 1), false); // stopped/paused
   assert.equal(shouldKeepPlaying(true, 1, 2), false); // a newer run superseded this one
   assert.equal(shouldKeepPlaying(false, 1, 2), false);
+});
+
+test('apiErrorText appends the provider reason when there is one', () => {
+  assert.equal(apiErrorText({ error: 'Failed (HTTP 503).', debugUpstream: { reason: 'No capacity', providerName: 'X' } }, 'f'), 'Failed (HTTP 503). Reason from X: No capacity');
+  assert.equal(apiErrorText({ error: 'Failed.' }, 'f'), 'Failed.');
+  assert.equal(apiErrorText({}, 'Refine failed.'), 'Refine failed.');
 });

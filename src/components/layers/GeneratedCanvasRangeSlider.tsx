@@ -54,9 +54,9 @@ export default function GeneratedCanvasRangeSlider({ onlyIds }: { onlyIds?: stri
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [selectedGcId, localGcs, setGeneratedCanvasesDetails]);
 
-  const updateGcTime = (id: string, newStart: number, newEnd: number) => {
+  const updateGcTime = (id: string, newStart: number, newEnd: number, zIndex?: number) => {
     const updated = localGcs.map(g => g.id === id
-      ? { ...g, startTime: Math.max(0, Math.min(newStart, totalTime)), endTime: Math.max(0, Math.min(newEnd, totalTime)) }
+      ? { ...g, startTime: Math.max(0, Math.min(newStart, totalTime)), endTime: Math.max(0, Math.min(newEnd, totalTime)), ...(zIndex !== undefined ? { zIndex } : {}) }
       : g);
     setLocalGcs(updated); setGeneratedCanvasesDetails(updated);
   };
@@ -104,7 +104,7 @@ export default function GeneratedCanvasRangeSlider({ onlyIds }: { onlyIds?: stri
       else if (dragType === "resize-left") { s += dt; if (end - s < (MIN_WIDTH_PERCENT / 100) * totalTime) return; }
       else if (dragType === "resize-right") { end += dt; if (end - s < (MIN_WIDTH_PERCENT / 100) * totalTime) return; }
       if (s < 0 || end > totalTime || end <= s) return;
-      updateGcTime(gcId, s, end);
+      updateGcTime(gcId, s, end, curZ);
     };
     const onMouseUp = () => { document.removeEventListener("pointermove", onMouseMove); document.removeEventListener("pointerup", onMouseUp); };
     document.addEventListener("pointermove", onMouseMove);
@@ -115,6 +115,7 @@ export default function GeneratedCanvasRangeSlider({ onlyIds }: { onlyIds?: stri
     <div ref={timelineRef} style={{ width: "100%", display: "flex", flexDirection: "column", gap: 3 }}>
       {[...localGcs]
         .filter(g => !onlyIds || onlyIds.includes(g.id))
+        .reverse() // ties: last added is drawn on top (see layerStack.ts)
         .sort((a, b) => (a.zIndex ?? 0) - (b.zIndex ?? 0)).map(gc => {
         if (gc.startTime === null || gc.endTime === null) return null;
         const left = `${(gc.startTime / totalTime) * 100}%`;

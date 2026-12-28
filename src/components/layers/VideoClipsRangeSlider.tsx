@@ -92,7 +92,7 @@ export default function VideoClipsRangeSlider({ onlyTrackZs }: { onlyTrackZs?: n
     setSelectedClipId: setCtxSel,
     setSelectedTextId: setCtxTextSel, setSelectedImageID: setCtxImageSel, setSelectedBlurId: setCtxBlurSel,
     setSelectedShapeId: setCtxShapeSel, setSelectedBrushId: setCtxBrushSel,
-    imagesDetails, textsDetails, blursDetails, shapesDetails, brushesDetails,
+    imagesDetails, textsDetails, blursDetails, shapesDetails, brushesDetails, generatedCanvasesDetails,
   } = useAppDetailsContext();
 
   // Every image/text/blur/shape/brush zIndex — used so a video clip
@@ -104,6 +104,7 @@ export default function VideoClipsRangeSlider({ onlyTrackZs }: { onlyTrackZs?: n
     ...blursDetails.map((b: BlurDetails) => b.zIndex ?? 0),
     ...shapesDetails.map((s: ShapeDetails) => s.zIndex ?? 0),
     ...brushesDetails.map((b: BrushDetails) => b.zIndex ?? 0),
+    ...generatedCanvasesDetails.map(g => g.zIndex ?? 0),
   ];
 
   const ref = useRef<HTMLDivElement>(null);

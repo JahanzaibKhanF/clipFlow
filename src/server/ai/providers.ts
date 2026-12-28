@@ -28,7 +28,32 @@ const CLOUD = {
 // explicitly read and return this field itself (see graphics-agent/refine/route.ts) — every
 // existing caller, the Director included, never reads it, so their own responses are
 // unchanged whether or not an error happens to carry one.
-export type DebugUpstream = { message?:string; code?:number|string; providerName?:string; raw?:string };
+// `reason` is the one short line worth showing a person: the upstream provider's own
+// message when OpenRouter wraps one, otherwise OpenRouter's.
+export type DebugUpstream = { message?:string; code?:number|string; providerName?:string; raw?:string; reason?:string };
+/** Removes the key, credentials, data URLs and anything echoed back from the request. */
+function redact(text:string,key:string,requestText:string):string {
+  let out=text.split(key).join('[redacted]').replace(/\bBearer\s+\S+|\bsk-[\w-]+/gi,'[redacted]').replace(/data:[^\s"'\\]+/g,'[data]');
+  const N=32;
+  for(let i=0;i+N<=out.length;i++){
+    if(!requestText.includes(out.slice(i,i+N)))continue;
+    let end=i+N;while(end<out.length&&requestText.includes(out.slice(i,end+1)))end++;
+    out=out.slice(0,i)+'[request content]'+out.slice(end);i+='[request content]'.length-1;
+  }
+  return out;
+}
+function upstreamSummary(error:unknown,key:string,input:GenerationInput):DebugUpstream|undefined {
+  if(!error||typeof error!=='object')return undefined;
+  const e=error as {message?:unknown;code?:unknown;metadata?:{provider_name?:unknown;raw?:unknown}};
+  // Provider JSON escapes the text it echoes, so compare against both forms.
+  const plain=input.messages.map(m=>typeof m.content==='string'?m.content:m.content.map(c=>c.type==='text'?c.text:c.image_url.url).join('\n')).join('\n');
+  const requestText=plain+'\n'+JSON.stringify(plain);
+  const clean=(v:unknown)=>typeof v==='string'&&v?redact(v.slice(0,4000),key,requestText).slice(0,300):undefined;
+  let nested:unknown;
+  try{const r=typeof e.metadata?.raw==='string'?JSON.parse(e.metadata.raw):undefined;nested=typeof r?.error==='string'?r.error:r?.error?.message??r?.message??r?.detail;}catch{ /* raw is plain text */ }
+  const message=clean(e.message),raw=clean(e.metadata?.raw);
+  return {message,code:typeof e.code==='number'||typeof e.code==='string'?e.code:undefined,providerName:clean(e.metadata?.provider_name),raw,reason:(clean(nested)??raw??message)?.slice(0,200)};
+}
 export class ProviderError extends Error {
   constructor(public code:string, message:string, public status=502, public debugUpstream?:DebugUpstream) { super(message); this.name='ProviderError'; }
 }
@@ -165,15 +190,7 @@ export function createProvider(id:ProviderId, signal:AbortSignal, transport:type
           try{
             const text=await response.text();
             if(text.length<=100_000){
-              const parsed=JSON.parse(text)?.error;
-              if(parsed&&typeof parsed==='object'){
-                debugUpstream={
-                  message:typeof parsed.message==='string'?parsed.message.slice(0,300):undefined,
-                  code:typeof parsed.code==='number'||typeof parsed.code==='string'?parsed.code:undefined,
-                  providerName:typeof parsed.metadata?.provider_name==='string'?parsed.metadata.provider_name.slice(0,300):undefined,
-                  raw:typeof parsed.metadata?.raw==='string'?parsed.metadata.raw.slice(0,300):undefined,
-                };
-              }
+              debugUpstream=upstreamSummary(JSON.parse(text)?.error,key,input);
             }
           }catch{ /* best-effort only; a capture failure must never break normal error handling */ }
         }else{
@@ -204,7 +221,7 @@ export function createProvider(id:ProviderId, signal:AbortSignal, transport:type
         // choice is trusted, using the same safe, upstream-text-free status mapping.
         if(data.error){
           const status=typeof data.error.code==='number'?data.error.code:502;
-          throw new ProviderError(status===429?'rate_limit':status===402?'payment_required':status===401||status===403?'authentication':'provider_request',`openrouter reported an error (code ${status}). ${status===429?'Rate or quota limit reached.':status===402?'Payment required; check account credits.':status===401||status===403?'Check server credentials and model access.':'Check model and structured-output compatibility.'}`,status===429?429:status===402?402:502);
+          throw new ProviderError(status===429?'rate_limit':status===402?'payment_required':status===401||status===403?'authentication':'provider_request',`openrouter reported an error (code ${status}). ${status===429?'Rate or quota limit reached.':status===402?'Payment required; check account credits.':status===401||status===403?'Check server credentials and model access.':'Check model and structured-output compatibility.'}`,status===429?429:status===402?402:502,process.env.NODE_ENV==='development'?upstreamSummary(data.error,key,input):undefined);
         }
         const choice=data.choices?.[0];reason=choice?.finish_reason;
         if(choice?.message?.refusal||reason==='content_filter')throw new ProviderError('refused','The provider declined this request.');

@@ -564,9 +564,9 @@ export default function InteractionOverlay({ width, height }: Props) {
       .forEach(b => out.push({ kind: "brush", id: b.id, rect: getBrushRect(b), z: b.zIndex ?? 0, order: order++ }));
     generatedCanvasesDetails.filter(g => currentTime >= g.startTime && currentTime <= g.endTime)
       .forEach(g => out.push({ kind: "generatedCanvas", id: g.id, rect: getGeneratedCanvasRect(g), z: g.zIndex ?? 0, order: order++ }));
-    // frontmost first: ascending z; tie-break so later-added / overlay-ish
-    // kinds (blur, text) sit above clips/images, matching the draw order.
-    const kindRank: Record<Kind, number> = { clip: 0, image: 1, shape: 2, generatedCanvas: 2, brush: 3, text: 4, blur: 5 };
+    // frontmost first: ascending z; ties use compositeFrame's draw order, so a
+    // click always hits the layer that is visibly on top.
+    const kindRank: Record<Kind, number> = { clip: 0, image: 1, text: 2, blur: 3, shape: 4, brush: 5, generatedCanvas: 6 };
     return out.sort((a, b) => a.z - b.z || kindRank[b.kind] - kindRank[a.kind] || b.order - a.order);
   };
 

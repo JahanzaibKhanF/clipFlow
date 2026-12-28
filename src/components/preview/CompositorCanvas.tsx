@@ -10,7 +10,7 @@ import { useEffect, useRef } from "react";
 import { useAppDetailsContext } from "../../context/useAppContext";
 import { CanvasEngine } from "../../utils/CanvasEngine";
 import { compositeFrame } from "../../utils/compositeFrame";
-import { GeneratedCanvasSandbox } from "../../utils/ai/generatedCanvasSandbox";
+import { createLayerSandbox, renderLayerFrame, type GeneratedCanvasSandbox } from "../../utils/ai/generatedCanvasSandbox";
 import { GeneratedCanvasBitmapCache } from "../../utils/ai/generatedCanvasBitmapCache";
 import { loopPhase } from "@/app/experiments/graphics-agent/loop";
 
@@ -74,7 +74,7 @@ export default function CompositorCanvas({ width, height, onTimeUpdate, onEngine
     for (const gc of generatedCanvasesDetails) {
       let entry = cache.get(gc.id);
       if (!entry) {
-        entry = { sandbox: new GeneratedCanvasSandbox(gc.width, gc.height), loadedCode: null, loading: false, rendering: false };
+        entry = { sandbox: createLayerSandbox(gc), loadedCode: null, loading: false, rendering: false };
         cache.set(gc.id, entry);
       }
       if (entry.loadedCode !== gc.code && !entry.loading) {
@@ -107,7 +107,7 @@ export default function CompositorCanvas({ width, height, onTimeUpdate, onEngine
         if (t0 < gc.startTime || t0 > gc.endTime) continue;
         entry.rendering = true;
         const localT = loopPhase(t0 * 1000, gc.startTime * 1000, gc.periodSeconds ?? 3);
-        entry.sandbox.render(localT).then((r) => {
+        renderLayerFrame(entry.sandbox, gc, localT).then((r) => {
           entry.rendering = false;
           if (r.ok && r.bmp) {
             gcBitmapsRef.current.set(gc.id, r.bmp);

@@ -14,12 +14,20 @@
  *     model's code can never reach `document`, `localStorage`, `fetch`, or the parent
  *     page, regardless of what runs inside it.
  *
- * Difference from the Milestone 1/2 version: the iframe's internal canvas size is a
- * parameter (`buildIframeSrcDoc(width, height)`) instead of a hardcoded 640x360, since
- * the editor can have generated-canvas layers of any size. `GeneratedCanvasSandbox` is
+ * Two sizes are involved. The AUTHORING size (`buildIframeSrcDoc(width, height)`) is the
+ * canvas the code was written for; draw() always gets it as w/h, so fixed pixel sizes in
+ * the code mean the same thing everywhere. The OUTPUT size is passed per render; the
+ * worker scales the context to it, so a large layer is drawn sharp, not upscaled.
+ * `GeneratedCanvasSandbox` is
  * a small class wrapping one iframe + its own postMessage request/response bridge, so
  * the editor can run several independent sandboxes (one per layer) side by side.
  */
+import type { GeneratedCanvasDetails } from "../../types/types";
+
+/** Canvas size the experiments page renders at, and the default for layers that don't store one. */
+export const AUTHOR_WIDTH = 640;
+export const AUTHOR_HEIGHT = 360;
+
 export const HELPERS_SRC = `
 function phase(t, period) { period = period || 1; var p = t % period; if (p < 0) p += period; return p / period; }
 function fillEllipse(ctx, cx, cy, rx, ry, rotation) {
@@ -60,7 +68,35 @@ for (const k of BLOCK) {
   try { Object.defineProperty(self, k, { value: undefined, writable: false, configurable: false }); }
   catch (e) { try { self[k] = undefined; } catch (_) {} }
 }
-let ctx = null, canvas = null, fn = null, W = 0, H = 0;
+let ctx = null, canvas = null, fn = null, W = 0, H = 0, SX = 1, SY = 1, setCTM = null;
+// Shadows and px filters ignore the context transform, and setTransform/resetTransform
+// replace it. Shadow those members on this one context so scaled output still matches
+// what the code draws at its authoring size.
+function adaptContext(c) {
+  const proto = Object.getPrototypeOf(c);
+  setCTM = c.setTransform.bind(c);
+  const getCTM = c.getTransform && c.getTransform.bind(c);
+  c.resetTransform = () => setCTM(SX, 0, 0, SY, 0, 0);
+  c.setTransform = (...a) => {
+    setCTM(SX, 0, 0, SY, 0, 0);
+    if (a.length >= 6) c.transform(...a);
+    else if (a[0]) { const m = DOMMatrix.fromMatrix(a[0]); c.transform(m.a, m.b, m.c, m.d, m.e, m.f); }
+  };
+  if (getCTM) c.getTransform = () => new DOMMatrix([1 / SX, 0, 0, 1 / SY, 0, 0]).multiply(getCTM());
+  const scaled = (name, scale) => {
+    const d = Object.getOwnPropertyDescriptor(proto, name); if (!d || !d.set) return;
+    Object.defineProperty(c, name, { get: () => d.get.call(c) / scale(), set: (v) => d.set.call(c, v * scale()) });
+  };
+  scaled('shadowBlur', () => Math.sqrt(SX * SY)); scaled('shadowOffsetX', () => SX); scaled('shadowOffsetY', () => SY);
+  const f = Object.getOwnPropertyDescriptor(proto, 'filter');
+  if (f && f.set) {
+    let value = 'none';
+    Object.defineProperty(c, 'filter', { get: () => value, set: (v) => {
+      value = v; f.set.call(c, String(v).replace(/(-?[\\d.]+)px/g, (_, n) => n * Math.sqrt(SX * SY) + 'px'));
+    } });
+  }
+  Object.defineProperty(c, 'canvas', { value: Object.freeze({ width: W, height: H }) });
+}
 self.onmessage = (ev) => {
   const m = ev.data;
   if (m.cmd === 'load') {
@@ -68,13 +104,17 @@ self.onmessage = (ev) => {
       W = m.w; H = m.h;
       canvas = new OC(W, H);
       ctx = canvas.getContext('2d');
+      adaptContext(ctx);
       fn = new Function(m.code + '\\n;return (typeof draw === "function") ? draw : null;')();
       if (!fn) throw new Error('Code must define function draw(ctx, t, w, h)');
       post({ id: m.id, ok: true });
     } catch (e) { post({ id: m.id, ok: false, error: String(e && e.message || e) }); }
   } else if (m.cmd === 'render') {
     try {
-      ctx.save(); ctx.clearRect(0, 0, W, H);
+      const ow = m.ow || W, oh = m.oh || H;
+      if (canvas.width !== ow || canvas.height !== oh) { canvas.width = ow; canvas.height = oh; }
+      SX = ow / W; SY = oh / H;
+      ctx.save(); setCTM(SX, 0, 0, SY, 0, 0); ctx.clearRect(0, 0, W, H);
       fn(ctx, m.t, W, H);
       ctx.restore();
       const bmp = canvas.transferToImageBitmap();
@@ -94,8 +134,8 @@ const OUTER_TIMEOUT_MS = FRAME_TIMEOUT_MS + 1500;
 // below). Separate from the per-call timeouts, which only start once it is listening.
 const READY_TIMEOUT_MS = 10000;
 
-// Builds the sandboxed iframe's full srcdoc HTML. `width`/`height` size the
-// OffscreenCanvas the Worker draws into; clamped to sane positive integers so a
+// Builds the sandboxed iframe's full srcdoc HTML. `width`/`height` are the authoring
+// size passed to draw(); clamped to sane positive integers so a
 // bad value can never get templated into the generated HTML/JS as anything other
 // than a number literal.
 export function buildIframeSrcDoc(width: number, height: number): string {
@@ -141,7 +181,7 @@ export function buildIframeSrcDoc(width: number, height: number): string {
         window.parent.postMessage({ rid: m.rid, ok: r.ok, error: r.error, killed: !!r.killed }, '*');
       });
     } else if (m.cmd === 'render') {
-      sb.call({ cmd: 'render', t: m.t }).then(function (r) {
+      sb.call({ cmd: 'render', t: m.t, ow: m.ow, oh: m.oh }).then(function (r) {
         if (r.ok) window.parent.postMessage({ rid: m.rid, ok: true, bmp: r.bmp }, '*', [r.bmp]);
         else window.parent.postMessage({ rid: m.rid, ok: false, error: r.error, killed: !!r.killed }, '*');
       });
@@ -155,6 +195,11 @@ export function buildIframeSrcDoc(width: number, height: number): string {
 }
 
 export type SandboxResult = { ok: true; bmp?: ImageBitmap } | { ok: false; error: string; killed: boolean };
+
+type SandboxCommand = { cmd: "load"; code: string } | { cmd: "render"; t: number; ow?: number; oh?: number };
+
+// Longest output edge the worker will rasterize; a larger layer is upscaled from this.
+const MAX_OUTPUT_EDGE = 4096;
 
 /**
  * One independent sandbox: its own hidden opaque-origin iframe + its own
@@ -206,7 +251,7 @@ export class GeneratedCanvasSandbox {
     return f;
   }
 
-  private async call(msg: { cmd: "load"; code: string } | { cmd: "render"; t: number }): Promise<SandboxResult> {
+  private async call(msg: SandboxCommand): Promise<SandboxResult> {
     const iframe = this.ensureIframe();
     const isReady = await this.ready;
     // Disposed while waiting (StrictMode unmount, layer deleted): expected, not an error.
@@ -222,7 +267,7 @@ export class GeneratedCanvasSandbox {
     return result;
   }
 
-  private send(iframe: HTMLIFrameElement, msg: { cmd: "load"; code: string } | { cmd: "render"; t: number }): Promise<SandboxResult> {
+  private send(iframe: HTMLIFrameElement, msg: SandboxCommand): Promise<SandboxResult> {
     return new Promise((resolve) => {
       const rid = this.nextRid++;
       let settled = false;
@@ -239,7 +284,12 @@ export class GeneratedCanvasSandbox {
   }
 
   load(code: string): Promise<SandboxResult> { this.reported = false; return this.call({ cmd: "load", code }); }
-  render(t: number): Promise<SandboxResult> { return this.call({ cmd: "render", t }); }
+  /** Renders draw(ctx, t, authoring w, authoring h), rasterized at outWidth x outHeight. */
+  render(t: number, outWidth = this.width, outHeight = this.height): Promise<SandboxResult> {
+    const fit = Math.min(1, MAX_OUTPUT_EDGE / Math.max(outWidth, outHeight));
+    const px = (n: number) => Math.max(1, Math.round(n * fit) || 1);
+    return this.call({ cmd: "render", t, ow: px(outWidth), oh: px(outHeight) });
+  }
 
   dispose() {
     window.removeEventListener("message", this.onMessage);
@@ -249,4 +299,12 @@ export class GeneratedCanvasSandbox {
     for (const resolve of [...this.pending.values()]) resolve({ ok: false, error: "Sandbox disposed", killed: true });
     this.pending.clear();
   }
+}
+
+/** The one way preview and export create a layer's sandbox and render its frames. */
+export function createLayerSandbox(gc: GeneratedCanvasDetails): GeneratedCanvasSandbox {
+  return new GeneratedCanvasSandbox(gc.authorWidth || AUTHOR_WIDTH, gc.authorHeight || AUTHOR_HEIGHT);
+}
+export function renderLayerFrame(sandbox: GeneratedCanvasSandbox, gc: GeneratedCanvasDetails, t: number): Promise<SandboxResult> {
+  return sandbox.render(t, gc.width, gc.height);
 }

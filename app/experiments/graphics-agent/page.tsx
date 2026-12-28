@@ -1,8 +1,8 @@
 'use client';
 import { useEffect, useRef, useState } from 'react';
 import { v4 as uuidv4 } from 'uuid';
-import { IFRAME_SRC_DOC, type SandboxResult } from './sandbox';
-import { loopPhase, shouldKeepPlaying } from './loop';
+import { AUTHOR_WIDTH, AUTHOR_HEIGHT, IFRAME_SRC_DOC, type SandboxResult } from './sandbox';
+import { apiErrorText, loopPhase, shouldKeepPlaying } from './loop';
 import { writePendingHandoff } from '@/utils/ai/generatedCanvasHandoff';
 
 const SAMPLE_TIMES = [0.25, 0.75, 1.25, 1.75, 2.25, 2.75];
@@ -116,7 +116,7 @@ export default function GraphicsAgentExperiment() {
     const sheet = sheetRef.current?.toDataURL('image/jpeg', 0.82) ?? '';
     const response = await fetch('/api/ai/graphics-agent/refine', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ prompt: lastPrompt.current, code: previous.code, image: sheet, model }) });
     const data = await response.json();
-    if (!response.ok) throw new Error(data.error ?? 'Refine failed.');
+    if (!response.ok) { setDiagnostics({ step: `round ${previous.n + 1}`, httpStatus: response.status, ...data }); throw new Error(apiErrorText(data, 'Refine failed.')); }
     setDiagnostics(data.diagnostics ?? {});
     const rendered = await renderRound(data.code as string);
     if (!rendered) return null;
@@ -131,7 +131,7 @@ export default function GraphicsAgentExperiment() {
     try {
       const response = await fetch('/api/ai/graphics-agent', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ prompt, model }) });
       const data = await response.json();
-      if (!response.ok) throw new Error(data.error ?? 'Generation failed.');
+      if (!response.ok) { setDiagnostics({ step: 'round 1', httpStatus: response.status, ...data }); throw new Error(apiErrorText(data, 'Generation failed.')); }
       setDiagnostics(data.diagnostics ?? {});
       const rendered = await renderRound(data.code as string);
       if (!rendered) return;
@@ -156,7 +156,8 @@ export default function GraphicsAgentExperiment() {
   function addToTimeline(round: Round) {
     writePendingHandoff({
       id: uuidv4(), code: round.code, prompt: lastPrompt.current, periodSeconds: 3,
-      x: 0, y: 0, width: 640, height: 360, opacity: 1, startTime: 0, endTime: 5, animation: 'none',
+      authorWidth: AUTHOR_WIDTH, authorHeight: AUTHOR_HEIGHT,
+      x: 0, y: 0, width: AUTHOR_WIDTH, height: AUTHOR_HEIGHT, opacity: 1, startTime: 0, endTime: 5, animation: 'none',
     });
     window.location.href = '/editor';
   }
@@ -183,7 +184,7 @@ export default function GraphicsAgentExperiment() {
       <span>{status}</span>
     </div>
     {error && <p role="alert" className="text-red-400">{error}</p>}
-    <canvas ref={stageRef} width={640} height={360} className="bg-black rounded w-full max-w-xl" />
+    <canvas ref={stageRef} width={AUTHOR_WIDTH} height={AUTHOR_HEIGHT} className="bg-black rounded w-full max-w-xl" />
     <h2>6 sample frames (what a vision model would see)</h2>
     <div className="grid grid-cols-6 gap-2 max-w-xl">
       {SAMPLE_TIMES.map((t, i) => <canvas key={t} ref={(el) => { frameRefs.current[i] = el; }} width={THUMB_W} height={THUMB_H} className="bg-black rounded w-full" />)}

@@ -9,7 +9,7 @@ import { useAppDetailsContext } from "../../context/useAppContext";
 import { addClipToTimeline } from "../../utils/addClipToTimeline";
 import { deleteVideo } from "../../utils/deleteVideo";
 import { splitLayer } from "../../utils/splitLayer";
-import { frontmostZ } from "../../utils/zStack";
+import { allLayerZs, frontmostZ } from "../../utils/zStack";
 import { formatVideoSize } from "../../utils/formatVideoSize";
 import ClipTransitionSelector from "../transitions/ClipTransitionSelector";
 import AnimationSelection from "../animations/AnimationSelection";
@@ -31,6 +31,7 @@ import EmptyState from "../ui/EmptyState";
 const AiDirectorPanel = dynamic(() => import("./AiDirectorPanel"), { loading: () => <p className="p-4 text-xs text-ink-secondary">Opening AI Director…</p> });
 
 export default function MediaPanel({ activeTab, pendingTemplate }: { activeTab: string; pendingTemplate?: Template }) {
+  const app = useAppDetailsContext();
   const {
     videos, setVideos, clipsDetails, setClipsDetails, setTotalTime, setPrimaryVideoDimensions, setAudioDetails, audioDetails,
     imagesDetails, setImagesDetails, setSelectedImageID, imageRefs, setImageRefs,
@@ -38,7 +39,7 @@ export default function MediaPanel({ activeTab, pendingTemplate }: { activeTab: 
     blursDetails, setBlursDetails, setSelectedBlurId, selectedBlurId, selectedImageID, totalTime, containerDimenions, currentTime,
     setMediaImportError, activeTemplate, selectedClipId,
     generatedCanvasesDetails, setGeneratedCanvasesDetails, selectedGeneratedCanvasId, setSelectedGeneratedCanvasId,
-  } = useAppDetailsContext();
+  } = app;
 
   const { registerFiles } = useProjectMedia();
 
@@ -108,12 +109,7 @@ export default function MediaPanel({ activeTab, pendingTemplate }: { activeTab: 
         // top. Explicitly placing it strictly in front of every existing
         // layer (video/image/text/blur) matches how every other editor
         // treats a newly added layer.
-        const zIndex = frontmostZ([
-          ...clipsDetails.map(c => c.zIndex ?? 0),
-          ...imagesDetails.map(i => i.zIndex ?? 0),
-          ...textsDetails.map(t => t.zIndex ?? 0),
-          ...blursDetails.map(b => b.zIndex ?? 0),
-        ]);
+        const zIndex = frontmostZ(allLayerZs(app));
         const imgEl = new Image();
         imgEl.src = URL.createObjectURL(file);
         imgEl.onload = () => {
@@ -184,12 +180,7 @@ export default function MediaPanel({ activeTab, pendingTemplate }: { activeTab: 
     // deliberately trim it shorter.
     const defaultDuration = totalTime > 0 ? totalTime : 5;
     // NEW-LAYER-ON-TOP FIX — see the matching comment in ingestFiles above.
-    const textZIndex = frontmostZ([
-      ...clipsDetails.map(c => c.zIndex ?? 0),
-      ...imagesDetails.map(i => i.zIndex ?? 0),
-      ...textsDetails.map(tx => tx.zIndex ?? 0),
-      ...blursDetails.map(b => b.zIndex ?? 0),
-    ]);
+    const textZIndex = frontmostZ(allLayerZs(app));
     const t = { text: defaultText, textColor: "white", backgroundColor: "transparent", shadowColor: "transparent", shadowBlur: 0, shadowOffsetX: 3, shadowOffsetY: 1, fontFamily: "Arial", textX: (containerDimenions.width - width) / 2, textY: (containerDimenions.height - height) / 2, width, height, fontSize, lineHeight: 1, isBold: false, isItalic: false, isUnderline: false, opacity: 1, id: uuidv4(), startTime: 0, endTime: defaultDuration, animation: "none", zIndex: textZIndex };
     setTextsDetails(prev => [...prev, t]);
     setSelectedTextId(t.id);
@@ -209,12 +200,7 @@ export default function MediaPanel({ activeTab, pendingTemplate }: { activeTab: 
     // something (via the old zIndex-0 tie) would render as if it did
     // nothing at all — exactly the "why did my blur not show up / show up
     // behind my image" symptom.
-    const blurZIndex = frontmostZ([
-      ...clipsDetails.map(c => c.zIndex ?? 0),
-      ...imagesDetails.map(i => i.zIndex ?? 0),
-      ...textsDetails.map(t => t.zIndex ?? 0),
-      ...blursDetails.map(b => b.zIndex ?? 0),
-    ]);
+    const blurZIndex = frontmostZ(allLayerZs(app));
     // `totalTime` can still be 0 in a brand-new, video-less project — fall
     // back to a real 5s duration instead of a 0-length (invisible) region,
     // same reasoning as addText above.

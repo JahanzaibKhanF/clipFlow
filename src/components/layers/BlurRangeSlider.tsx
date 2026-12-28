@@ -10,7 +10,7 @@ const MIN_WIDTH_PERCENT = 1;
 
 export default function BlurRangeSlider({ onlyIds }: { onlyIds?: string[] } = {}) {
   const {
-    totalTime, blursDetails, setBlursDetails, imagesDetails, clipsDetails, textsDetails,
+    totalTime, generatedCanvasesDetails, blursDetails, setBlursDetails, imagesDetails, clipsDetails, textsDetails,
     shapesDetails, brushesDetails,
     setSelectedBlurId: setCtxBlurSel, setSelectedTextId: setCtxTextSel,
     setSelectedImageID: setCtxImageSel, setSelectedClipId: setCtxClipSel,
@@ -50,9 +50,9 @@ export default function BlurRangeSlider({ onlyIds }: { onlyIds?: string[] } = {}
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [selectedBlurId, localBlurs, setBlursDetails]);
 
-  const updateBlurTime = (id: string, newStart: number, newEnd: number) => {
+  const updateBlurTime = (id: string, newStart: number, newEnd: number, zIndex?: number) => {
     const updated = localBlurs.map(b => b.id === id
-      ? { ...b, startTime: Math.max(0, Math.min(newStart, totalTime)), endTime: Math.max(0, Math.min(newEnd, totalTime)) }
+      ? { ...b, startTime: Math.max(0, Math.min(newStart, totalTime)), endTime: Math.max(0, Math.min(newEnd, totalTime)), ...(zIndex !== undefined ? { zIndex } : {}) }
       : b);
     setLocalBlurs(updated); setBlursDetails(updated);
   };
@@ -69,6 +69,7 @@ export default function BlurRangeSlider({ onlyIds }: { onlyIds?: string[] } = {}
       ...textsDetails.map(t => t.zIndex ?? 0),
       ...shapesDetails.map(s => s.zIndex ?? 0),
       ...brushesDetails.map(b => b.zIndex ?? 0),
+      ...generatedCanvasesDetails.map(g => g.zIndex ?? 0),
     ];
     const newZ = computeAdjacentZ(dir, curZ, others);
     const updated = localBlurs.map(b => b.id === id ? { ...b, zIndex: newZ } : b);
@@ -94,6 +95,7 @@ export default function BlurRangeSlider({ onlyIds }: { onlyIds?: string[] } = {}
       ...textsDetails.map(t => t.zIndex ?? 0),
       ...shapesDetails.map(s => s.zIndex ?? 0),
       ...brushesDetails.map(b => b.zIndex ?? 0),
+      ...generatedCanvasesDetails.map(g => g.zIndex ?? 0),
     ];
     let curZ = orig.zIndex ?? 0;
 
@@ -114,7 +116,7 @@ export default function BlurRangeSlider({ onlyIds }: { onlyIds?: string[] } = {}
       else if (dragType === "resize-left") { s += dt; if (end - s < (MIN_WIDTH_PERCENT / 100) * totalTime) return; }
       else if (dragType === "resize-right") { end += dt; if (end - s < (MIN_WIDTH_PERCENT / 100) * totalTime) return; }
       if (s < 0 || end > totalTime || end <= s) return;
-      updateBlurTime(blurId, s, end);
+      updateBlurTime(blurId, s, end, curZ);
     };
     const onMouseUp = () => { document.removeEventListener("pointermove", onMouseMove); document.removeEventListener("pointerup", onMouseUp); };
     document.addEventListener("pointermove", onMouseMove);
@@ -125,6 +127,7 @@ export default function BlurRangeSlider({ onlyIds }: { onlyIds?: string[] } = {}
     <div ref={timelineRef} style={{ width: "100%", display: "flex", flexDirection: "column", gap: 3 }}>
       {[...localBlurs]
         .filter(blur => !onlyIds || onlyIds.includes(blur.id))
+        .reverse() // ties: last added is drawn on top (see layerStack.ts)
         .sort((a, b) => (a.zIndex ?? 0) - (b.zIndex ?? 0)).map(blur => {
         if (blur.startTime === null || blur.endTime === null) return null;
         const left = `${(blur.startTime / totalTime) * 100}%`;

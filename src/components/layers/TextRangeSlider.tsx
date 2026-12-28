@@ -26,7 +26,7 @@ const MIN_WIDTH_PERCENT = 1;
 export default function TextRangeSlider({ onlyTrackZs }: { onlyTrackZs?: number[] } = {}) {
   const {
     totalTime, textsDetails, setTextsDetails, imagesDetails, clipsDetails, blursDetails,
-    shapesDetails, brushesDetails,
+    shapesDetails, brushesDetails, generatedCanvasesDetails,
     setSelectedTextId: setCtxTextSel, setSelectedImageID: setCtxImageSel,
     setSelectedBlurId: setCtxBlurSel, setSelectedClipId: setCtxClipSel,
     setSelectedShapeId: setCtxShapeSel, setSelectedBrushId: setCtxBrushSel,
@@ -44,6 +44,7 @@ export default function TextRangeSlider({ onlyTrackZs }: { onlyTrackZs?: number[
     ...blursDetails.map(b => b.zIndex ?? 0),
     ...shapesDetails.map(s => s.zIndex ?? 0),
     ...brushesDetails.map(b => b.zIndex ?? 0),
+    ...generatedCanvasesDetails.map(g => g.zIndex ?? 0),
   ];
 
   // Selecting a text on the timeline also makes it the active object in the
@@ -77,9 +78,9 @@ export default function TextRangeSlider({ onlyTrackZs }: { onlyTrackZs?: number[
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [selectedTextId, localTexts, setTextsDetails]);
 
-  const updateTextTime = (id: string, newStart: number, newEnd: number) => {
+  const updateTextTime = (id: string, newStart: number, newEnd: number, zIndex?: number) => {
     const updated = localTexts.map(t => t.id === id
-      ? { ...t, startTime: Math.max(0, Math.min(newStart, totalTime)), endTime: Math.max(0, Math.min(newEnd, totalTime)) }
+      ? { ...t, startTime: Math.max(0, Math.min(newStart, totalTime)), endTime: Math.max(0, Math.min(newEnd, totalTime)), ...(zIndex !== undefined ? { zIndex } : {}) }
       : t);
     setLocalTexts(updated); setTextsDetails(updated);
   };
@@ -167,7 +168,7 @@ export default function TextRangeSlider({ onlyTrackZs }: { onlyTrackZs?: number[
         if (end - s < minW) end = s + minW;
       }
       if (s < 0 || end > totalTime || end <= s) return;
-      updateTextTime(textId, s, end);
+      updateTextTime(textId, s, end, curZ);
     };
     const onMouseUp = () => { document.removeEventListener("pointermove", onMouseMove); document.removeEventListener("pointerup", onMouseUp); };
     document.addEventListener("pointermove", onMouseMove);

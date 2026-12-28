@@ -24,7 +24,7 @@ function fakeWorkerClass(blobs) {
       const scope = {
         OffscreenCanvas: function (w, h) {
           return {
-            getContext: () => ({ save() {}, restore() {}, clearRect() {}, fillRect() {} }),
+            getContext: () => ({ save() {}, restore() {}, setTransform() {}, clearRect() {}, fillRect() {} }),
             transferToImageBitmap: () => ({ width: w, height: h, close() {} }),
           };
         },

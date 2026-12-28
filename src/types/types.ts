@@ -267,6 +267,10 @@ export interface GeneratedCanvasDetails {
   code: string;
   prompt?: string;
   periodSeconds?: number;
+  /** Canvas size `code` was written for and is always called with, whatever size the
+   *  layer is drawn at. Absent on older layers: 640x360 (see generatedCanvasSandbox.ts). */
+  authorWidth?: number;
+  authorHeight?: number;
   x: number;
   y: number;
   width: number;

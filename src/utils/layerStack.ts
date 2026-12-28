@@ -57,7 +57,10 @@ export function buildMergedEntries(
     ...brushes.map(b => ({ kind: "brush" as const, z: b.zIndex ?? 0, id: b.id })),
     ...generatedCanvases.map(g => ({ kind: "generatedCanvas" as const, z: g.zIndex ?? 0, id: g.id })),
   ];
-  return entries.sort((a, b) => a.z - b.z);
+  // compositeFrame.ts builds the same list in the same order and sorts it back-to-front,
+  // so among equal zIndexes the LAST entry is drawn on top. Reverse before the (stable)
+  // front-to-back sort so equal-z rows are listed in that same order.
+  return entries.reverse().sort((a, b) => a.z - b.z);
 }
 
 /**

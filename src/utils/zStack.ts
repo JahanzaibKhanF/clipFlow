@@ -38,6 +38,23 @@ export function computeAdjacentZ(dir: "up" | "down", curZ: number, othersZ: numb
   }
 }
 
+type HasZ = { zIndex?: number }[];
+
+/**
+ * Every layer's zIndex, for frontmostZ. The one place that lists all layer types: call
+ * sites used to keep their own copies, and the ones that missed a type gave new layers
+ * a zIndex that tied with (or sat behind) layers of that type.
+ */
+export function allLayerZs(app: {
+  clipsDetails: HasZ; imagesDetails: HasZ; textsDetails: HasZ; blursDetails: HasZ;
+  shapesDetails: HasZ; brushesDetails: HasZ; generatedCanvasesDetails: HasZ;
+}): number[] {
+  return [
+    ...app.clipsDetails, ...app.imagesDetails, ...app.textsDetails, ...app.blursDetails,
+    ...app.shapesDetails, ...app.brushesDetails, ...app.generatedCanvasesDetails,
+  ].map(l => l.zIndex ?? 0);
+}
+
 /**
  * zIndex to give a BRAND NEW layer (freshly imported image, newly added
  * blur/text region) so it starts life at the very FRONT of the whole

@@ -92,3 +92,9 @@ test('reading the pending handoff keeps it until it is explicitly cleared', (t) 
   clearPendingHandoff();
   assert.equal(readPendingHandoff(), null);
 });
+
+test('the authoring size survives fitting and a save/load round trip', () => {
+  const saved = { generatedCanvases: [fitToComposition({ ...wide, authorWidth: 640, authorHeight: 360 }, 1280, 720)] };
+  const [restored] = restoreGeneratedCanvases(JSON.parse(JSON.stringify(saved)));
+  assert.deepEqual([restored.authorWidth, restored.authorHeight, restored.width, restored.height], [640, 360, 1280, 720]);
+});

@@ -12,6 +12,7 @@ import LoadingScreen from "@/components/startup/LoadingScreen";
 import { AspectRatio } from "@/types/types";
 import { Template, templateDuration } from "@/utils/templates";
 import { aspectRatioDimensions } from "@/utils/aspectRatios";
+import { allLayerZs, frontmostZ } from "@/utils/zStack";
 import { restoreProjectMedia } from "@/utils/restoreProjectMedia";
 import { restoreGeneratedCanvases, readPendingHandoff, clearPendingHandoff, fitToComposition, mergeHandoff } from "@/utils/ai/generatedCanvasHandoff";
 
@@ -28,13 +29,14 @@ interface ResumeData {
 function EditorWithSetup({
   initialAspect, template, resumeData,
 }: { initialAspect: AspectRatio; template?: Template; resumeData?: ResumeData }) {
+  const app = useAppDetailsContext();
   const {
     setSelectedAspectRatio, setTextsDetails, setBlursDetails,
     setClipsDetails, setImagesDetails, setAudioDetails, setLayerOrder,
     setTotalTime, setVideos, setResumedProjectId, setMissingMediaNames, setClipEffects,
     setShapesDetails, setBrushesDetails, setGeneratedCanvasesDetails,
     generatedCanvasesDetails, containerDimenions,
-  } = useAppDetailsContext();
+  } = app;
 
   useEffect(() => { setSelectedAspectRatio(initialAspect); }, [initialAspect]);
 
@@ -104,7 +106,7 @@ function EditorWithSetup({
     const pending = readPendingHandoff();
     if (!pending) return;
     if (generatedCanvasesDetails.some(g => g.id === pending.id)) { clearPendingHandoff(); return; }
-    setGeneratedCanvasesDetails(prev => mergeHandoff(prev, fitToComposition(pending, width, height)));
+    setGeneratedCanvasesDetails(prev => mergeHandoff(prev, { ...fitToComposition(pending, width, height), zIndex: frontmostZ(allLayerZs(app)) }));
   }, [restored, containerDimenions, generatedCanvasesDetails]);
 
   return <Editor pendingTemplate={template} />;

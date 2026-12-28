@@ -10,7 +10,7 @@ const MIN_WIDTH_PERCENT = 1;
 
 export default function ImagesRangeSlider({ onlyIds }: { onlyIds?: string[] } = {}) {
   const {
-    totalTime, imagesDetails, setImagesDetails, clipsDetails, textsDetails, blursDetails,
+    totalTime, generatedCanvasesDetails, imagesDetails, setImagesDetails, clipsDetails, textsDetails, blursDetails,
     shapesDetails, brushesDetails,
     setSelectedImageID: setCtxImageSel, setSelectedTextId: setCtxTextSel,
     setSelectedBlurId: setCtxBlurSel, setSelectedClipId: setCtxClipSel,
@@ -50,9 +50,9 @@ export default function ImagesRangeSlider({ onlyIds }: { onlyIds?: string[] } = 
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [selectedImageId, localImages, setImagesDetails]);
 
-  const updateImageTime = (id: string, newStart: number, newEnd: number) => {
+  const updateImageTime = (id: string, newStart: number, newEnd: number, zIndex?: number) => {
     const updated = localImages.map(img => img.id === id
-      ? { ...img, startTime: Math.max(0, Math.min(newStart, totalTime)), endTime: Math.max(0, Math.min(newEnd, totalTime)) }
+      ? { ...img, startTime: Math.max(0, Math.min(newStart, totalTime)), endTime: Math.max(0, Math.min(newEnd, totalTime)), ...(zIndex !== undefined ? { zIndex } : {}) }
       : img);
     setLocalImages(updated); setImagesDetails(updated);
   };
@@ -89,6 +89,7 @@ export default function ImagesRangeSlider({ onlyIds }: { onlyIds?: string[] } = 
       ...blursDetails.map(b => b.zIndex ?? 0),
       ...shapesDetails.map(s => s.zIndex ?? 0),
       ...brushesDetails.map(b => b.zIndex ?? 0),
+      ...generatedCanvasesDetails.map(g => g.zIndex ?? 0),
     ];
     const newZ = computeAdjacentZ(dir, curZ, others);
     const updated = localImages.map(img => img.id === id ? { ...img, zIndex: newZ } : img);
@@ -120,6 +121,7 @@ export default function ImagesRangeSlider({ onlyIds }: { onlyIds?: string[] } = 
       ...blursDetails.map(b => b.zIndex ?? 0),
       ...shapesDetails.map(s => s.zIndex ?? 0),
       ...brushesDetails.map(b => b.zIndex ?? 0),
+      ...generatedCanvasesDetails.map(g => g.zIndex ?? 0),
     ];
     let curZ = orig.zIndex ?? 0;
 
@@ -145,7 +147,7 @@ export default function ImagesRangeSlider({ onlyIds }: { onlyIds?: string[] } = 
       else if (dragType === "resize-left") { s += dt; if (end - s < (MIN_WIDTH_PERCENT / 100) * totalTime) return; }
       else if (dragType === "resize-right") { end += dt; if (end - s < (MIN_WIDTH_PERCENT / 100) * totalTime) return; }
       if (s < 0 || end > totalTime || end <= s) return;
-      updateImageTime(imageId, s, end);
+      updateImageTime(imageId, s, end, curZ);
     };
     const onMouseUp = () => { document.removeEventListener("pointermove", onMouseMove); document.removeEventListener("pointerup", onMouseUp); };
     document.addEventListener("pointermove", onMouseMove);
@@ -164,6 +166,7 @@ export default function ImagesRangeSlider({ onlyIds }: { onlyIds?: string[] } = 
           list was lying about it. */}
       {[...localImages]
         .filter(img => !onlyIds || onlyIds.includes(img.id))
+        .reverse() // ties: last added is drawn on top (see layerStack.ts)
         .sort((a, b) => (a.zIndex ?? 0) - (b.zIndex ?? 0)).map(img => {
         if (img.startTime === null || img.endTime === null) return null;
         const left = `${(img.startTime / totalTime) * 100}%`;

@@ -18,14 +18,12 @@ import { useAppDetailsContext } from "../../context/useAppContext";
 import { ClipDetails } from "../../types/types";
 import { generateCaptions, checkMemoryCapability, CaptionChunk, MemoryCapabilityResult } from "../../utils/generateCaptions";
 import { measureWrappedTextHeight } from "../../utils/measureText";
-import { frontmostZ } from "../../utils/zStack";
+import { allLayerZs, frontmostZ } from "../../utils/zStack";
 import { Captions, Loader2, CheckCircle2, RotateCcw, AlertTriangle, Zap, Ban, Sparkles } from "@/utils/icons";
 
 export default function CaptionsPanel({ clip }: { clip: ClipDetails }) {
-  const {
-    setTextsDetails, clipsDetails, imagesDetails, textsDetails, blursDetails, shapesDetails, brushesDetails,
-    containerDimenions,
-  } = useAppDetailsContext();
+  const app = useAppDetailsContext();
+  const { setTextsDetails, containerDimenions } = app;
   const abortRef = useRef<AbortController | null>(null);
   const [status, setStatus] = useState<"choosing" | "running" | "done" | "error" | "cancelled">("choosing");
   const [progress, setProgress] = useState(0);
@@ -90,11 +88,7 @@ export default function CaptionsPanel({ clip }: { clip: ClipDetails }) {
     const clipStart = clip.startPosition ?? 0;
     const clipEnd = clip.endPosition ?? clipStart + (clip.duration ?? 0);
 
-    const zIndex = frontmostZ([
-      ...clipsDetails.map(c => c.zIndex ?? 0), ...imagesDetails.map(i => i.zIndex ?? 0),
-      ...textsDetails.map(t => t.zIndex ?? 0), ...blursDetails.map(b => b.zIndex ?? 0),
-      ...shapesDetails.map(s => s.zIndex ?? 0), ...brushesDetails.map(b => b.zIndex ?? 0),
-    ]);
+    const zIndex = frontmostZ(allLayerZs(app));
 
     const newTexts = chunks.map((c) => {
       const h = measureWrappedTextHeight(c.text, fontSize, "Arial", 1.15, w, true, false);

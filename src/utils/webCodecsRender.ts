@@ -36,7 +36,7 @@ import {
 import { pickVideoEncoderConfig, isAudioEncodingSupported, PickedVideoConfig } from "./videoCodecSelect";
 import { mapOutputElapsedToSourceTime, totalSourceConsumed } from "./speedRamp";
 import { Input, ALL_FORMATS, BlobSource, CanvasSink } from "mediabunny";
-import { GeneratedCanvasSandbox } from "./ai/generatedCanvasSandbox";
+import { createLayerSandbox, renderLayerFrame, type GeneratedCanvasSandbox } from "./ai/generatedCanvasSandbox";
 import { GeneratedCanvasBitmapCache } from "./ai/generatedCanvasBitmapCache";
 import { loopPhase } from "@/app/experiments/graphics-agent/loop";
 
@@ -343,7 +343,7 @@ export async function renderWithWebCodecs(params: WebCodecsRenderParams): Promis
   const gcSandboxes = new Map<string, GeneratedCanvasSandbox>();
   const gcBitmaps = new GeneratedCanvasBitmapCache();
   for (const gc of generatedCanvases) {
-    gcSandboxes.set(gc.id, new GeneratedCanvasSandbox(gc.width, gc.height));
+    gcSandboxes.set(gc.id, createLayerSandbox(gc));
   }
   await Promise.all(generatedCanvases.map(async (gc) => {
     const sandbox = gcSandboxes.get(gc.id)!;
@@ -381,7 +381,7 @@ export async function renderWithWebCodecs(params: WebCodecsRenderParams): Promis
           if (!sandbox) return;
           const localT = loopPhase(t * 1000, gc.startTime * 1000, gc.periodSeconds ?? 3);
           try {
-            const r = await sandbox.render(localT);
+            const r = await renderLayerFrame(sandbox, gc, localT);
             if (r.ok && r.bmp) gcBitmaps.set(gc.id, r.bmp);
             // On failure (timeout/crash), deliberately keep whatever bitmap is
             // already cached (or null → placeholder) — never abort the export

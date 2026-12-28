@@ -219,3 +219,23 @@ test('debugImage reports width/height as absent when the caller does not send th
     assert.ok(!JSON.stringify(out).includes('secret'));
   } finally { delete globalThis.fetch; }
 }));
+
+test('the provider reason is surfaced without the key, echoed prompt/code, or image data', () => configured(async () => {
+  const body = { ...baseBody(), code: 'function draw(ctx,t,w,h){ /* a distinctive line of the current drawing code */ }' };
+  const nested = JSON.stringify({ error: { message: `No capacity. key=fake-openrouter-secret Authorization: Bearer abc123 image ${SMALL_SHEET} got: ${body.code}` } });
+  for (const reply of [
+    () => new Response(JSON.stringify({ error: { message: 'Provider returned error', code: 503, metadata: { provider_name: 'NVIDIA', raw: nested } } }), { status: 503 }),
+    () => Response.json({ error: { message: 'Provider returned error', code: 503, metadata: { provider_name: 'NVIDIA', raw: nested } } }),
+  ]) {
+    let calls = 0;
+    globalThis.fetch = async () => { calls++; return reply(); };
+    try {
+      const res = await route.POST(req(body));
+      const text = await res.text(), out = JSON.parse(text);
+      assert.ok(!res.ok);
+      assert.equal(calls, 1); // no retry
+      assert.match(out.debugUpstream.reason, /^No capacity\./);
+      for (const leak of ['secret', 'abc123', 'base64', 'distinctive line']) assert.ok(!text.includes(leak), leak);
+    } finally { delete globalThis.fetch; }
+  }
+}));

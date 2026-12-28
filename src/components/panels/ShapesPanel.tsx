@@ -13,7 +13,7 @@
 import { v4 as uuidv4 } from "uuid";
 import { useAppDetailsContext } from "../../context/useAppContext";
 import { ShapeDetails, ShapeKind } from "../../types/types";
-import { frontmostZ } from "../../utils/zStack";
+import { allLayerZs, frontmostZ } from "../../utils/zStack";
 import { PanelShell, PanelHeader, PanelBody } from "../ui/Panel";
 import EmptyState from "../ui/EmptyState";
 import SectionLabel from "../ui/SectionLabel";
@@ -31,20 +31,16 @@ const PRESETS: { kind: ShapeKind; label: string; icon: React.ReactNode; sides?: 
 ];
 
 export default function ShapesPanel() {
+  const app = useAppDetailsContext();
   const {
     shapesDetails, setShapesDetails, selectedShapeId, setSelectedShapeId,
-    clipsDetails, imagesDetails, textsDetails, blursDetails, brushesDetails,
     containerDimenions, totalTime, setTotalTime, activeTemplate,
     setSelectedImageID, setSelectedTextId, setSelectedBlurId, setSelectedClipId, setSelectedBrushId,
-  } = useAppDetailsContext();
+  } = app;
 
   const cw = containerDimenions.width || 1280, ch = containerDimenions.height || 720;
 
-  const zAll = () => [
-    ...clipsDetails.map(c => c.zIndex ?? 0), ...imagesDetails.map(i => i.zIndex ?? 0),
-    ...textsDetails.map(t => t.zIndex ?? 0), ...blursDetails.map(b => b.zIndex ?? 0),
-    ...shapesDetails.map(s => s.zIndex ?? 0), ...brushesDetails.map(b => b.zIndex ?? 0),
-  ];
+  const zAll = () => allLayerZs(app);
 
   const select = (id: string) => {
     setSelectedShapeId(id);

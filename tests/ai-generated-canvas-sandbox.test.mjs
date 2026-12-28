@@ -43,7 +43,7 @@ function buildWorkerContext() {
       return {
         width: w, height: h,
         getContext: () => ({
-          save() {}, restore() {}, clearRect() {},
+          save() {}, restore() {}, setTransform() {}, clearRect() {},
         }),
         transferToImageBitmap: () => ({ __fakeBitmap: true }),
       };
