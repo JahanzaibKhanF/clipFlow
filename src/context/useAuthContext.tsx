@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useCallback, useContext, useEffect, useState, ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useRef, useState, ReactNode } from "react";
 import { toast } from "react-toastify";
 
 export interface AuthUser {
@@ -32,7 +32,7 @@ interface AuthContextValue {
 
 const AuthContext = createContext<AuthContextValue | null>(null);
 
-const SESSION_TOAST = "clipflow-session";
+const SESSION_TOAST = "clipflow-session", OTHER_ACCOUNT_TOAST = "clipflow-other-account";
 const OFFLINE = "Could not reach the server. Check your connection and try again.";
 
 async function parseJsonSafe(res: Response) {
@@ -82,6 +82,46 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       clearTimeout(timer);
       controller?.abort();
     };
+  }, []);
+
+  // Somebody may have signed in or out in another tab: look again when this one comes to the front. Only the
+  // account changes, the open project is not reloaded. `latest` drops answers that are older than a change made here.
+  const latest = useRef<{ user: AuthUser | null; lastId: string | null }>({ user, lastId: null });
+  if (latest.current.user !== user) latest.current = { user, lastId: user?.id ?? latest.current.lastId };
+  useEffect(() => {
+    let checking = false;
+    const look = async () => {
+      if (checking || document.visibilityState === "hidden") return;
+      checking = true;
+      const before = latest.current;
+      try {
+        const res = await fetch("/api/auth/me", { signal: AbortSignal.timeout(20000) });
+        if (!res.ok) return;
+        const found = ((await res.json()).user ?? null) as AuthUser | null;
+        if (latest.current !== before) return;
+        if (found && before.lastId && found.id !== before.lastId) {
+          // The open project belongs to the first account: never save it into the other one.
+          setUser(null);
+          toast.dismiss(SESSION_TOAST);
+          toast.warn("Another account is signed in now. This tab no longer saves. Reload it to use that account.", { toastId: OTHER_ACCOUNT_TOAST, autoClose: false });
+        } else if (found && !before.user) {
+          setUser(found);
+          setAuthModalOpen(false);
+          toast.dismiss(SESSION_TOAST);
+          toast.dismiss(OTHER_ACCOUNT_TOAST);
+        } else if (!found && before.user) {
+          setUser(null);
+          toast.info("You were signed out in another tab. Your work here is still open; sign in to keep saving.", { toastId: SESSION_TOAST, autoClose: false });
+        }
+      } catch {
+        // Not reachable right now: nothing changes.
+      } finally {
+        checking = false;
+      }
+    };
+    window.addEventListener("focus", look);
+    document.addEventListener("visibilitychange", look);
+    return () => { window.removeEventListener("focus", look); document.removeEventListener("visibilitychange", look); };
   }, []);
 
   const signup = useCallback(async (email: string, password: string, displayName?: string) => {
