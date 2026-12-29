@@ -2887,7 +2887,7 @@ the schema; NOT yet wired into the actual editor's Templates tab (TemplatesPanel
 only shows the hardcoded TEMPLATES array from utils/templates.ts).
 - src/lib/adminAuth.ts — separate lightweight admin session (httpOnly cookie, sha256 of
   password+salt, timing-safe compare), independent of user auth. Password comes from
-  ADMIN_PANEL_PASSWORD env var, falls back to "open5333" if unset.
+  ADMIN_PANEL_PASSWORD env var, sign-in is refused if unset.
 - app/api/admin/login/route.ts — checks password, sets admin cookie (12hr expiry)
 - app/api/admin/templates/route.ts — GET (list all incl. inactive) + POST (create)
 - app/api/admin/templates/[id]/route.ts — PUT (update, partial via COALESCE) + DELETE
