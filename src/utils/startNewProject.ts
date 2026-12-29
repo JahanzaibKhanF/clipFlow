@@ -1,20 +1,12 @@
+import type { ProjectSaver } from "./projectSaver";
+
 /**
- * startNewProject — leave the current editor and go back to the create /
- * project-picker screen (StartupScreen). A full navigation to "/editor" with
- * no ?project= param is the intended way to reset the editor's hydrate-once
- * state tree (see RecentProjectsPanel's file comment). "/" itself is the
- * public marketing landing page, not the app shell.
- *
- * `hasUnsavedWork` gates a confirm so an accidental click doesn't drop an
- * in-progress project. Signed-in projects autosave (and save again on
- * `beforeunload`), so callers pass false once a save is known good.
+ * Leaves the open project for another page: the create screen ("/editor") or another project. A full
+ * navigation is the intended way to reset the editor's state, which is filled once per load. Unsaved work
+ * is saved first; if that is not possible the user decides.
  */
-export function startNewProject(hasUnsavedWork: boolean) {
-  if (hasUnsavedWork) {
-    const ok = window.confirm(
-      "Start a new project? If this one has changes that haven't saved yet, they'll be lost."
-    );
-    if (!ok) return;
-  }
-  window.location.href = "/editor";
+export async function leaveProject(saver: ProjectSaver | null, url = "/editor") {
+  if (saver && !(await saver.save()) && !window.confirm("This project has changes that are not saved. Leave it and lose them?")) return;
+  saver?.close();
+  window.location.href = url;
 }

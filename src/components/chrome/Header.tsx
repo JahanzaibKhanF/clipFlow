@@ -11,12 +11,11 @@ import ProfileMenu from "./ProfileMenu";
 import { SlidersHorizontal, Cloud, CloudOff, Loader2, Sun, Moon } from "@/utils/icons";
 import { useProjectAutosave } from "../../hooks/useProjectAutosave";
 import { useTheme } from "../../hooks/useTheme";
-import { startNewProject } from "../../utils/startNewProject";
+import { leaveProject } from "../../utils/startNewProject";
 
 export default function Header() {
   const {
-    totalTime, videos, clipsDetails, setIsCompositionSettingsOpen, fps,
-    textsDetails, imagesDetails, blursDetails, shapesDetails, brushesDetails, generatedCanvasesDetails,
+    totalTime, videos, clipsDetails, setIsCompositionSettingsOpen, fps, projectSaver,
   } = useAppDetailsContext();
   const { user, promptLogin } = useAuth();
   const { status: saveStatus, errorMessage: saveErrorMessage, limitReached } = useProjectAutosave();
@@ -28,10 +27,7 @@ export default function Header() {
 
       {/* Logo — click to leave for the project picker / new project */}
       <button
-        onClick={() => startNewProject((clipsDetails.length > 0 || videos.length > 0 || textsDetails.length > 0
-          || imagesDetails.length > 0 || blursDetails.length > 0 || shapesDetails.length > 0 || brushesDetails.length > 0
-          || generatedCanvasesDetails.length > 0)
-          && saveStatus !== "saved")}
+        onClick={() => leaveProject(projectSaver.current)}
         title="New project / switch projects"
         className="group flex items-center gap-2 mr-0.5 sm:mr-1 flex-shrink-0 cursor-pointer"
       >
@@ -83,6 +79,7 @@ export default function Header() {
               saveStatus === "error" ? (saveErrorMessage ?? "Couldn't save — check your connection")
               : saveStatus === "saving" ? "Saving…"
               : saveStatus === "saved" ? "All changes saved"
+              : saveStatus === "unsaved" ? "Your last changes are saved in a few seconds"
               : "No changes to save yet"
             }
             className={`items-center gap-1.5 text-[11px] font-medium px-2 py-1 rounded-full ${
@@ -98,6 +95,7 @@ export default function Header() {
             {saveStatus === "error" && <CloudOff size={11} />}
             {saveStatus === "saving" ? "Saving…"
               : saveStatus === "saved" ? "Saved"
+              : saveStatus === "unsaved" ? "Not saved yet"
               : saveStatus === "error" ? (limitReached ? "Project limit reached" : "Save failed")
               : ""}
           </span>

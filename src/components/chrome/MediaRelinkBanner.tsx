@@ -25,7 +25,7 @@ export default function MediaRelinkBanner() {
     missingMediaNames, setMissingMediaNames,
     clipsDetails, setClipsDetails,
     imagesDetails, setImagesDetails,
-    setVideos,
+    setVideos, skipHistoryStep,
   } = useAppDetailsContext();
   const media = useProjectMedia();
 
@@ -41,6 +41,7 @@ export default function MediaRelinkBanner() {
     const savedImages = imagesDetails.map(({ src: _s, image: _i, ...rest }) => rest);
     const result = restoreProjectMedia(savedClips, savedImages, media.files);
 
+    skipHistoryStep();
     // A bg-removed clip's src comes from useBgRemovedRestore, not from
     // re-matching its original file — don't let this re-match blank it.
     setClipsDetails(result.clips.map((rc) => {

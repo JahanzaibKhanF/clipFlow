@@ -23,6 +23,7 @@ const Editor = dynamic(() => import("@/components/editor/EditorShell"), {
 interface ResumeData {
   id: string;
   aspectRatio: AspectRatio;
+  updatedAt: string | null;
   projectJson: Record<string, any>;
 }
 
@@ -32,8 +33,7 @@ function EditorWithSetup({
   const app = useAppDetailsContext();
   const {
     setSelectedAspectRatio, setTextsDetails, setBlursDetails,
-    setClipsDetails, setImagesDetails, setAudioDetails, setLayerOrder,
-    setTotalTime, setVideos, setResumedProjectId, setMissingMediaNames, setClipEffects,
+    setVideos, setResumedProjectId, setMissingMediaNames, loadDocument, projectSavedAt, setPrimaryVideoDimensions,
     setShapesDetails, setBrushesDetails, setGeneratedCanvasesDetails,
     generatedCanvasesDetails, containerDimenions,
   } = app;
@@ -78,19 +78,18 @@ function EditorWithSetup({
     const savedImages = Array.isArray(json.images) ? json.images : [];
     const result = restoreProjectMedia(savedClips, savedImages, new Map());
 
-    setClipsDetails(result.clips);
-    setImagesDetails(result.images);
+    const list = (value: unknown) => (Array.isArray(value) ? value : []);
+    loadDocument({
+      clips: result.clips, images: result.images, texts: list(json.texts), blurs: list(json.blurs), shapes: list(json.shapes), brushes: list(json.brushes),
+      generatedCanvases: restoreGeneratedCanvases(json), audio: list(json.audio), effects: list(json.clipEffects), layerOrder: list(json.layerOrder),
+      totalTime: typeof json.totalTime === "number" ? json.totalTime : 0,
+    });
     setVideos(result.videos);
-    setTextsDetails(Array.isArray(json.texts) ? json.texts : []);
-    setBlursDetails(Array.isArray(json.blurs) ? json.blurs : []);
-    setShapesDetails(Array.isArray(json.shapes) ? json.shapes : []);
-    setBrushesDetails(Array.isArray(json.brushes) ? json.brushes : []);
-    setGeneratedCanvasesDetails(restoreGeneratedCanvases(json));
-    setAudioDetails(Array.isArray(json.audio) ? json.audio : []);
-    setClipEffects(Array.isArray(json.clipEffects) ? json.clipEffects : []);
-    setLayerOrder(Array.isArray(json.layerOrder) ? json.layerOrder : []);
-    setTotalTime(typeof json.totalTime === "number" ? json.totalTime : 0);
+    // Projects saved before this was stored: the first clip decided the size.
+    const size = json.primaryVideoDimensions ?? result.clips[0];
+    if (size?.width > 0 && size?.height > 0) setPrimaryVideoDimensions({ width: size.width, height: size.height });
     setMissingMediaNames(result.missingNames);
+    projectSavedAt.current = resumeData.updatedAt;
     setResumedProjectId(resumeData.id);
     setRestored(true);
   }, [resumeData]);
@@ -113,7 +112,7 @@ function EditorWithSetup({
 }
 
 function ClipFlowAppInner() {
-  const { loading } = useAuth();
+  const { loading, user } = useAuth();
   const router = useRouter();
   const searchParams = useSearchParams();
   const [initialAspect, setInitialAspect] = useState<AspectRatio | null>(null);
@@ -155,6 +154,7 @@ function ClipFlowAppInner() {
       setResumeData({
         id: project.id,
         aspectRatio: project.aspect_ratio,
+        updatedAt: project.updated_at ?? null,
         projectJson: project.project_json ?? {},
       });
       setInitialAspect(project.aspect_ratio as AspectRatio);
@@ -182,13 +182,23 @@ function ClipFlowAppInner() {
   const autoResumeAttempted = useRef(false);
   useEffect(() => {
     if (autoResumeAttempted.current) return;
+    // The id also appears in the URL when an open project is saved for the first time. Loading it then would
+    // put the saved version over whatever was edited since.
+    if (initialAspect !== null) { autoResumeAttempted.current = true; return; }
     if (loading) return; // wait until we know whether someone's signed in
     const projectId = searchParams.get("project");
     if (!projectId) return;
     autoResumeAttempted.current = true;
     handleResumeProject(projectId);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [loading, searchParams]);
+  }, [loading, searchParams, initialAspect]);
+
+  // The link needed an account: open it as soon as somebody signed in.
+  useEffect(() => {
+    const projectId = searchParams.get("project");
+    if (user && resumeError && projectId && initialAspect === null) handleResumeProject(projectId);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user]);
 
   // A fresh project can show its picker while the session check runs.
   // Saved-project URLs still wait for authentication before fetching data.

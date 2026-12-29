@@ -2,6 +2,7 @@
 
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useAuth } from "../../context/useAuthContext";
+import { useAppDetailsContext } from "../../context/useAppContext";
 import { LogOut, FolderOpen, CalendarDays, History } from "@/utils/icons";
 
 /**
@@ -14,6 +15,13 @@ import { LogOut, FolderOpen, CalendarDays, History } from "@/utils/icons";
  */
 export default function ProfileMenu() {
   const { user, logout } = useAuth();
+  const { projectSaver } = useAppDetailsContext();
+  // Save first, and close the project afterwards: the next person at this computer must not find it open.
+  const signOut = async () => {
+    const saver = projectSaver.current;
+    if (saver && !(await saver.save()) && !window.confirm("Your last changes could not be saved. Sign out anyway and lose them?")) return;
+    if (await logout()) { saver?.close(); window.location.href = "/editor"; }
+  };
   const [open, setOpen] = useState(false);
   const [projects, setProjects] = useState<{ count: number; limit: number } | null>(null);
   const [loadingProjects, setLoadingProjects] = useState(false);
@@ -133,7 +141,7 @@ export default function ProfileMenu() {
             Recent projects
           </button>
           <button
-            onClick={() => { setOpen(false); logout(); }}
+            onClick={() => { setOpen(false); void signOut(); }}
             role="menuitem"
             className="w-full flex items-center gap-2.5 px-3.5 py-2.5 text-[12.5px] font-semibold text-ink-secondary hover:bg-studio-hover hover:text-danger transition-colors cursor-pointer"
           >

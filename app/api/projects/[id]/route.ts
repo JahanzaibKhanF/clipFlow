@@ -37,7 +37,8 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
 }
 
 // PUT /api/projects/[id] — save/autosave the project's current state.
-// Body: { name?, aspectRatio?, thumbnailUrl?, projectJson }
+// Body: { name?, aspectRatio?, thumbnailUrl?, projectJson, baseUpdatedAt? }. baseUpdatedAt is the version the
+// editor started from; when somebody saved a newer one meanwhile, nothing is overwritten (409).
 export async function PUT(req: NextRequest, { params }: { params: { id: string } }) {
   try {
     const user = await getCurrentUser(req);
@@ -48,8 +49,12 @@ export async function PUT(req: NextRequest, { params }: { params: { id: string }
 
     // Confirm ownership before writing (and grab the previous JSON so we can
     // spot bg-removal assets that this save drops).
-    const existing = await sql`SELECT id, project_json FROM projects WHERE id = ${params.id} AND user_id = ${user.id}`;
+    const existing = await sql`SELECT id, project_json, updated_at FROM projects WHERE id = ${params.id} AND user_id = ${user.id}`;
     if (existing.length === 0) return NextResponse.json({ error: "Project not found." }, { status: 404 });
+
+    if (body.baseUpdatedAt && new Date(body.baseUpdatedAt).getTime() !== new Date(existing[0].updated_at).getTime()) {
+      return NextResponse.json({ error: "This project was changed in another tab or on another device." }, { status: 409 });
+    }
 
     const name = body.name !== undefined ? String(body.name).slice(0, 200) : undefined;
     const aspectRatio = body.aspectRatio !== undefined ? String(body.aspectRatio) : undefined;

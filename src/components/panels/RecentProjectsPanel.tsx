@@ -18,7 +18,7 @@ import { useAppDetailsContext } from "../../context/useAppContext";
 import { useAuth } from "../../context/useAuthContext";
 import { deleteBgRemovedForProject } from "../../utils/bgRemovedStore";
 import { Clock, Trash2, RefreshCw, FolderOpen, LogIn, Plus } from "@/utils/icons";
-import { startNewProject } from "../../utils/startNewProject";
+import { leaveProject } from "../../utils/startNewProject";
 import { PanelShell, PanelHeader, PanelBody } from "../ui/Panel";
 import EmptyState from "../ui/EmptyState";
 
@@ -31,10 +31,8 @@ interface RecentProject {
 }
 
 export default function RecentProjectsPanel() {
-  const { resumedProjectId, clipsDetails, textsDetails, imagesDetails, shapesDetails, brushesDetails, generatedCanvasesDetails } = useAppDetailsContext();
+  const { resumedProjectId, projectSaver } = useAppDetailsContext();
   const { user, promptLogin } = useAuth();
-  const hasWork = clipsDetails.length > 0 || textsDetails.length > 0 || imagesDetails.length > 0
-    || shapesDetails.length > 0 || brushesDetails.length > 0 || generatedCanvasesDetails.length > 0;
   const [projects, setProjects] = useState<RecentProject[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -58,7 +56,7 @@ export default function RecentProjectsPanel() {
   const switchToProject = (id: string) => {
     if (id === resumedProjectId) return; // already open
     // Full navigation on purpose — see the file-level comment above.
-    window.location.href = `/editor?project=${id}`;
+    void leaveProject(projectSaver.current, `/editor?project=${id}`);
   };
 
   const deleteProject = async (e: MouseEvent, id: string) => {
@@ -75,7 +73,7 @@ export default function RecentProjectsPanel() {
       setProjects((prev) => prev.filter((p) => p.id !== id));
       // Deleted the project we're currently sitting in — nothing left to
       // show here, so go back to a clean start instead of a dead editor.
-      if (id === resumedProjectId) { window.location.href = "/editor"; return; }
+      if (id === resumedProjectId) { projectSaver.current?.close(); window.location.href = "/editor"; return; }
       // Freed a slot — let autosave retry now if it was blocked at the cap.
       window.dispatchEvent(new Event("clipflow:project-slot-freed"));
     } catch (err) {
@@ -94,7 +92,7 @@ export default function RecentProjectsPanel() {
       />
       <div className="px-3.5 py-2.5 border-b border-studio-border flex-shrink-0">
         <button
-          onClick={() => startNewProject(hasWork)}
+          onClick={() => leaveProject(projectSaver.current)}
           className="w-full flex items-center justify-center gap-1.5 h-8 rounded-lg text-meta font-bold text-[#07070C]
             bg-gradient-to-br from-signal to-signal-hover shadow-[0_2px_14px_rgba(139,92,255,.4)]
             hover:opacity-90 active:scale-[.98] transition-[opacity,transform] cursor-pointer"

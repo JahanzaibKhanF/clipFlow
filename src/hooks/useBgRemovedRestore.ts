@@ -22,7 +22,7 @@ import {
 } from "../utils/bgRemovedStore";
 
 export function useBgRemovedRestore() {
-  const { clipsDetails, setClipsDetails, resumedProjectId } = useAppDetailsContext();
+  const { clipsDetails, setClipsDetails, skipHistoryStep, resumedProjectId } = useAppDetailsContext();
   const resolvingRef = useRef<Set<string>>(new Set());
 
   // Stable signature of which assets need resolving — only changes when a
@@ -65,6 +65,7 @@ export function useBgRemovedRestore() {
         }
 
         if (src && !cancelled) {
+          skipHistoryStep();
           setClipsDetails((prev) =>
             prev.map((c) => (c.bgRemoved?.assetId === assetId ? { ...c, src } : c)),
           );

@@ -27,7 +27,14 @@ async function open(options = {}) {
 }
 const api = (page, path, body, method = body ? 'POST' : 'GET') => page.evaluate(async ([u, method, b]) => { const r = await fetch(u, { method, ...(b ? { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b) } : {}) }); return { status: r.status, data: await r.json().catch(() => null) }; }, [path, method, body]);
 const account = async (page, name) => { const r = await api(page, '/api/auth/signup', { email: `${name}-${run}@test.invalid`, password: 'password-1' }); assert.equal(r.status, 200); return r.data.user; };
-const section = (name, test) => (!only || only.includes(name) ? test().then(() => console.log('ok', name)) : undefined);
+const texts = (page) => page.locator('.video-text').count(), addText = async (page) => { await page.getByTitle('Text', { exact: true }).first().click(); await page.locator('button:has(svg.lucide-plus)').first().click(); };
+const ready = (page) => page.getByTitle('Media', { exact: true }).first().waitFor({ timeout: 45000 });
+async function start(page, ratio = '16:9') { const create = page.getByRole('button', { name: 'Create', exact: true }); await page.getByText(/Your projects|Start creating/).first().waitFor(); if (await create.count()) await create.click(); await page.getByText('New composition', { exact: true }).click(); await page.getByRole('button', { name: new RegExp('^' + ratio) }).click(); await page.getByRole('button', { name: 'Create Project' }).click(); }
+/** An account in an empty new project. */
+async function editor(name, { ratio, ...options } = {}) { const page = await open(options); page.user = await account(page, name); await page.reload(); await start(page, ratio); await ready(page); return page; }
+const saved = async (page) => { await page.waitForURL(/project=/, { timeout: 30000 }); await page.getByText('Saved', { exact: true }).waitFor(); return new URL(page.url()).searchParams.get('project'); };
+const project = async (page, id) => (await api(page, '/api/projects/' + id)).data.project.project_json;
+const section = (name, test) => (!only || only.includes(name) ? test().then(() => console.log('ok', name), (e) => { process.exitCode = 1; console.log('FAILED', name, e.message, e.stack.match(/editor-bugs.browser.mjs:\d+/)?.[0]); }) : undefined);
 try {
   await Promise.all([section('api', async () => {
     const page = await open(), victim = await account(page, 'victim'), file = `clipflow/bg-removed/${victim.id}/abc`, json = { clips: [{ bgRemoved: { publicId: file } }] };
@@ -46,6 +53,38 @@ try {
     assert.equal((await signIn({ sub: 'g-1' + run, email: owner.email, email_verified: true })).user.id, owner.id);
     // The Google account keeps its user when its address changes to one that another account uses.
     const other = await account(page, 'google2'); assert.equal((await signIn({ sub: 'g-1' + run, email: other.email, email_verified: true })).user.id, owner.id);
+  }), section('saving', async () => {
+    const page = await editor('saving'); let held;
+    // The first save puts the id into the URL. That must not load the saved copy over newer edits.
+    await page.route(/api\/projects\/[0-9a-f-]{36}$/, async (r) => { if (r.request().method() === 'GET' && !held) { held = true; await new Promise((d) => setTimeout(d, 800)); } await r.continue(); });
+    await addText(page); await page.waitForURL(/project=/); await addText(page); await addText(page); await page.waitForTimeout(2500); assert.equal(await texts(page), 3, 'newer edits survive the first save'); const id = await saved(page); assert.equal((await project(page, id)).texts.length, 3);
+    // Reloading right after an edit.
+    await addText(page); await page.getByText('Not saved yet').waitFor(); await page.reload(); await ready(page); await until(async () => (await texts(page)) === 4 || texts(page), 'the last edit survives a reload'); assert.deepEqual(page.dialogs, []);
+    // Undo right after opening must not empty the project.
+    await page.keyboard.press('Control+z'); await page.waitForTimeout(900); assert.equal(await texts(page), 4, 'undo stops at the opened project');
+    for (let i = 0; i < 4; i++) await page.getByTitle('Text', { exact: true }).first().click().then(() => page.getByLabel('Delete text').first().click()); await saved(page); assert.equal((await project(page, id)).texts.length, 0, 'an emptied project stays empty'); await page.keyboard.press('Control+z'); await until(async () => (await texts(page)) > 0, 'undo works for own edits');
+    assert.deepEqual(page.errors, []);
+  }), section('twotabs', async () => {
+    const page = await editor('tabs'); await addText(page); const id = await saved(page), other = await page.context().newPage(); await other.goto(`${base}/editor?project=${id}`); await ready(other); await until(async () => (await texts(other)) === 1, 'open in the second tab'); await other.waitForTimeout(5000);
+    await addText(page); await saved(page); // looking at it in another tab changed nothing
+    await addText(other); await other.getByText(/changed in another tab/).waitFor(); assert.equal((await project(page, id)).texts.length, 2, 'the newer version is not overwritten'); await other.screenshot({ path: `${out}/conflict.png` });
+    await addText(other); await other.getByRole('button', { name: 'Keep this version' }).click(); await until(async () => (await project(page, id)).texts.length === 3, 'the chosen version is saved');
+    // Deleted in one tab while open in the other.
+    await api(other, '/api/projects/' + id, undefined, 'DELETE'); await addText(other); await until(async () => !other.url().includes(id) && other.url().includes('project='), 'a new project is made for the open copy'); assert.equal((await project(other, await saved(other))).texts.length, 4);
+  }), section('session', async () => {
+    const page = await editor('session'); await addText(page); const id = await saved(page);
+    // Sign out right after an edit: saved first, then the project is closed.
+    await addText(page); await page.locator('button[aria-haspopup=menu]').click(); await page.getByRole('menuitem', { name: 'Sign out' }).click(); await page.getByText('New composition', { exact: true }).waitFor(); assert.ok(!page.url().includes('project='));
+    // The link asks for an account and opens after signing in.
+    await page.goto(`${base}/editor?project=${id}`); await page.getByText('Your projects').or(page.getByText('Start creating')).first().waitFor(); await page.getByRole('button', { name: 'Sign in' }).first().click(); const form = page.locator('form'), send = form.locator('button[type=submit]');
+    await form.locator('input[type=email]').fill(page.user.email); await form.locator('input[type=password]').fill('wrong-password'); await send.click(); await page.getByText('Incorrect email or password.').waitFor();
+    await page.route('**/api/auth/login', (r) => r.abort(), { times: 1 }); await send.click(); await page.getByText('Could not reach the server.').waitFor(); assert.equal(await send.isEnabled(), true, 'the button is usable again');
+    await form.locator('input[type=password]').fill('password-1'); await send.click(); await ready(page); await until(async () => (await texts(page)) === 2, 'the last edit was saved before signing out');
+    // The session ends on the server while the project is open.
+    const cookies = await page.context().cookies(); await page.context().clearCookies(); await addText(page); await page.getByText(/You were signed out/).waitFor(); assert.equal(await texts(page), 3); await page.context().addCookies(cookies);
+    await page.getByRole('button', { name: 'Sign in' }).first().click(); await page.locator('form input[type=email]').fill(page.user.email); await page.locator('form input[type=password]').fill('password-1'); await page.locator('form button[type=submit]').click(); await until(async () => (await project(page, id)).texts.length === 3, 'saved after signing in again');
+    // The check of the session fails once: told, tried again, and saving starts by itself.
+    let down = true; await page.route('**/api/auth/me', (r) => (down ? r.fulfill({ status: 503, json: {} }) : r.continue())); await page.goto(base + '/editor'); await page.getByText(/Could not check your sign-in/).waitFor(); await page.screenshot({ path: `${out}/session.png` }); down = false; await page.getByText('Sign out').waitFor({ timeout: 15000 });
   }),
   // next section
   ]);

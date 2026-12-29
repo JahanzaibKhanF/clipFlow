@@ -1,185 +1,77 @@
 "use client";
 
 /**
- * useProjectAutosave — debounced save of the current editor state to Neon
- * via /api/projects, closing the "no autosave wiring" gap from earlier
- * sessions.
+ * useProjectAutosave: connects the open project to projectSaver.ts, which holds the saving rules.
  *
- * Scope decision: media itself is never uploaded (ClipFlow reads local
- * video files straight from disk via the File System Access API — the
- * per-file handles are persisted separately in mediaHandleStore.ts). So
- * this only persists metadata: clip positions/timing/transitions,
- * text/image/blur layers, layer order, and aspect ratio — plus the *names*
- * of the media files each clip/image referenced, so a resumed project
- * knows which files to relink. Blob URLs
- * (`src` on clips/images) and raw `File` objects are stripped before
- * saving since neither survives a page reload.
- *
- * Only runs when signed in — matches the existing opt-in auth model
- * (guests can edit fully, project saving is one of the account-only
- * features that nudges sign-in).
+ * Media itself is never uploaded: only metadata is saved (positions, timing, layers) plus the names of the
+ * media files, so a reopened project knows what to relink (see mediaHandleStore.ts). Blob URLs and File
+ * objects are left out because neither survives a reload. Guests can edit everything; saving needs an account.
  */
-import { useCallback, useEffect, useRef, useState } from "react";
-import { useRouter, useSearchParams } from "next/navigation";
+import { createElement, useEffect, useSyncExternalStore } from "react";
+import { useRouter } from "next/navigation";
 import { toast } from "react-toastify";
 import { useAppDetailsContext } from "../context/useAppContext";
 import { useAuth } from "../context/useAuthContext";
 import { migrateUntitledHandles } from "../utils/mediaHandleStore";
+import { createProjectSaver, type SaveState } from "../utils/projectSaver";
 
-export type AutosaveStatus = "signed-out" | "idle" | "saving" | "saved" | "error";
-
-const AUTOSAVE_DEBOUNCE_MS = 4000;
-// When a save keeps failing (most commonly the free-tier project cap), back
-// the retry cadence right off so we're not firing a doomed POST every few
-// seconds while the person is still editing.
-const AUTOSAVE_ERROR_DEBOUNCE_MS = 20000;
-const PROJECT_LIMIT_TOAST_ID = "clipflow-project-limit";
+export type AutosaveStatus = "signed-out" | SaveState["status"];
+const LIMIT_TOAST = "clipflow-project-limit", CONFLICT_TOAST = "clipflow-project-conflict";
 
 export function useProjectAutosave() {
-  const { user } = useAuth();
+  const { user, sessionExpired } = useAuth();
   const router = useRouter();
-  const searchParams = useSearchParams();
   const {
     clipsDetails, textsDetails, imagesDetails, blursDetails, shapesDetails, brushesDetails, generatedCanvasesDetails, audioDetails, clipEffects,
-    layerOrder, selectedAspectRatio, totalTime, fps, videos, resumedProjectId,
+    layerOrder, selectedAspectRatio, totalTime, fps, videos, primaryVideoDimensions, resumedProjectId, setResumedProjectId, projectSaver, projectSavedAt,
   } = useAppDetailsContext();
 
-  const [projectId, setProjectId] = useState<string | null>(resumedProjectId);
-  const [status, setStatus] = useState<AutosaveStatus>(user ? "idle" : "signed-out");
-  const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  // True when the last create failed because the account is at its project
-  // cap — surfaced in the header pill and as a sticky toast.
-  const [limitReached, setLimitReached] = useState(false);
+  const saver = (projectSaver.current ??= createProjectSaver({ signedIn: false, snapshot: () => ({ aspectRatio: "", projectJson: {}, hasContent: false }), fetch: (path, init) => fetch(path, init), onCreated: () => {} }));
+  const state = useSyncExternalStore(saver.subscribe, saver.get, saver.get);
+  // The saver always works with what this render shows.
+  Object.assign(saver.ports, {
+    signedIn: !!user,
+    snapshot: () => ({
+      aspectRatio: selectedAspectRatio,
+      hasContent: [clipsDetails, textsDetails, imagesDetails, blursDetails, shapesDetails, brushesDetails, generatedCanvasesDetails].some((l) => l.length > 0),
+      projectJson: {
+        clips: clipsDetails.map(({ src: _src, ...rest }) => rest), texts: textsDetails, images: imagesDetails.map(({ src: _src, image: _image, ...rest }) => rest),
+        blurs: blursDetails, shapes: shapesDetails, brushes: brushesDetails, generatedCanvases: generatedCanvasesDetails, audio: audioDetails, clipEffects, layerOrder,
+        aspectRatio: selectedAspectRatio, totalTime, primaryVideoDimensions, fps, mediaNames: videos.map((v) => v.name),
+      },
+    }),
+    onCreated: async (id: string) => {
+      toast.dismiss(LIMIT_TOAST);
+      await migrateUntitledHandles(id, [...clipsDetails.map((c) => c.sourceFileName ?? ""), ...imagesDetails.map((i) => i.sourceFileName ?? ""), ...videos.map((v) => v.video.name)]);
+      setResumedProjectId(id); router.replace(`/editor?project=${id}`, { scroll: false });
+    },
+    onLimit: (message: string) => { toast.error(message, { toastId: LIMIT_TOAST, autoClose: false }); },
+    onSignedOut: () => { sessionExpired(); toast.warn("You were signed out. Sign in again to keep saving; your work is still here.", { toastId: "clipflow-signed-out", autoClose: false }); },
+    onGone: () => { toast.info("This project was deleted somewhere else. Your open copy is saved as a new project."); },
+    onConflict: () => {
+      const button = (label: string, onClick: () => void) => createElement("button", { onClick, className: "mt-2 mr-3 font-bold underline" }, label);
+      toast.warn(createElement("div", null, "This project was changed in another tab or on another device. Saving is paused so nothing is overwritten.", createElement("div", null,
+        button("Keep this version", () => { toast.dismiss(CONFLICT_TOAST); void saver.keepMine(); }), button("Load the other one", () => { saver.close(); window.location.reload(); }))), { toastId: CONFLICT_TOAST, autoClose: false, closeOnClick: false, closeButton: false });
+    },
+  });
 
-  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const savingRef = useRef(false);
-  const statusRef = useRef(status);
-  useEffect(() => { statusRef.current = status; }, [status]);
-  const projectIdRef = useRef<string | null>(resumedProjectId);
-  useEffect(() => { projectIdRef.current = projectId; }, [projectId]);
-  // A resumed project's id can arrive slightly after mount (it's set once
-  // the GET /api/projects/[id] fetch in EditorWithSetup resolves) — pick it
-  // up if we don't already have one.
+  // Runs in the render that shows the opened project, so its content counts as saved.
+  useEffect(() => { if (resumedProjectId) saver.opened(resumedProjectId, projectSavedAt.current); }, [saver, resumedProjectId, projectSavedAt]);
+  // Signed in (again): what a guest or an ended session made is saved right away.
+  useEffect(() => { if (user) void saver.save(); }, [saver, user]);
   useEffect(() => {
-    if (resumedProjectId && !projectIdRef.current) {
-      setProjectId(resumedProjectId);
-      projectIdRef.current = resumedProjectId;
-    }
-  }, [resumedProjectId]);
-
-  const buildSnapshot = useCallback(() => ({
-    clips: clipsDetails.map(({ src: _src, ...rest }) => rest),
-    texts: textsDetails,
-    images: imagesDetails.map(({ src: _src, image: _image, ...rest }) => rest),
-    blurs: blursDetails,
-    shapes: shapesDetails,
-    brushes: brushesDetails,
-    generatedCanvases: generatedCanvasesDetails,
-    audio: audioDetails,
-    clipEffects,
-    layerOrder,
-    aspectRatio: selectedAspectRatio,
-    totalTime,
-    fps,
-    // Names only — used to prompt "relink these files" when a project is reopened.
-    mediaNames: videos.map((v) => v.name),
-  }), [clipsDetails, textsDetails, imagesDetails, blursDetails, shapesDetails, brushesDetails, generatedCanvasesDetails, audioDetails, clipEffects, layerOrder, selectedAspectRatio, totalTime, fps, videos]);
-
-  const save = useCallback(async () => {
-    if (!user || savingRef.current) return;
-    savingRef.current = true;
-    setStatus("saving");
-    try {
-      const projectJson = buildSnapshot();
-      const currentId = projectIdRef.current;
-
-      if (!currentId) {
-        const res = await fetch("/api/projects", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            name: "Untitled project",
-            aspectRatio: selectedAspectRatio,
-            projectJson,
-          }),
-        });
-        if (!res.ok) {
-          const data = await res.json().catch(() => ({}));
-          const message = data.error ?? "Could not create project.";
-          if (res.status === 403) {
-            setLimitReached(true);
-            // toastId dedupes, so repeated failed autosaves don't stack.
-            toast.error(message, { toastId: PROJECT_LIMIT_TOAST_ID, autoClose: false });
-          }
-          throw new Error(message);
-        }
-        const data = await res.json();
-        setLimitReached(false);
-        toast.dismiss(PROJECT_LIMIT_TOAST_ID);
-        setProjectId(data.project.id);
-        migrateUntitledHandles(data.project.id);
-        if (searchParams.get("project") !== data.project.id) {
-          router.replace(`/editor?project=${data.project.id}`, { scroll: false });
-        }
-      } else {
-        const res = await fetch(`/api/projects/${currentId}`, {
-          method: "PUT",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ aspectRatio: selectedAspectRatio, projectJson }),
-        });
-        if (!res.ok) {
-          const data = await res.json().catch(() => ({}));
-          throw new Error(data.error ?? "Could not save project.");
-        }
-      }
-      setStatus("saved");
-      setErrorMessage(null);
-    } catch (err) {
-      console.error("[useProjectAutosave]", err);
-      setStatus("error");
-      setErrorMessage((err as Error).message);
-    } finally {
-      savingRef.current = false;
-    }
-  }, [user, buildSnapshot, selectedAspectRatio]);
-
-  // Debounced autosave whenever tracked editor state changes.
-  useEffect(() => {
-    if (!user) { setStatus("signed-out"); return; }
-
-    const hasContent = clipsDetails.length > 0 || textsDetails.length > 0 || imagesDetails.length > 0
-      || shapesDetails.length > 0 || brushesDetails.length > 0 || generatedCanvasesDetails.length > 0;
-    if (!hasContent) return;
-
-    if (timerRef.current) clearTimeout(timerRef.current);
-    const delay = statusRef.current === "error" ? AUTOSAVE_ERROR_DEBOUNCE_MS : AUTOSAVE_DEBOUNCE_MS;
-    timerRef.current = setTimeout(() => { save(); }, delay);
-    return () => { if (timerRef.current) clearTimeout(timerRef.current); };
-    // Deliberately re-runs on every tracked field change, not just length —
-    // position/timing/text edits should debounce-trigger a save too.
+    saver.changed();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [clipsDetails, textsDetails, imagesDetails, blursDetails, shapesDetails, brushesDetails, generatedCanvasesDetails, audioDetails, clipEffects, layerOrder, selectedAspectRatio, user, save]);
+  }, [saver, clipsDetails, textsDetails, imagesDetails, blursDetails, shapesDetails, brushesDetails, generatedCanvasesDetails, audioDetails, clipEffects, layerOrder, selectedAspectRatio, totalTime, user]);
 
-  // Save immediately when the tab is about to close, best-effort.
   useEffect(() => {
-    const handler = () => { if (user && projectIdRef.current) save(); };
-    window.addEventListener("beforeunload", handler);
-    return () => window.removeEventListener("beforeunload", handler);
-  }, [user, save]);
+    const onLeave = (e: BeforeUnloadEvent) => { if (saver.leaving(navigator.onLine)) { e.preventDefault(); e.returnValue = ""; } };
+    // Phones often end a tab without "beforeunload"; being hidden is the last sure sign.
+    const onHide = () => { if (document.visibilityState === "hidden") void saver.save(); };
+    const onSlotFreed = () => saver.slotFreed();
+    window.addEventListener("beforeunload", onLeave); document.addEventListener("visibilitychange", onHide); window.addEventListener("clipflow:project-slot-freed", onSlotFreed);
+    return () => { window.removeEventListener("beforeunload", onLeave); document.removeEventListener("visibilitychange", onHide); window.removeEventListener("clipflow:project-slot-freed", onSlotFreed); };
+  }, [saver]);
 
-  // A project was deleted elsewhere (RecentProjectsPanel) — if we were
-  // blocked at the project cap, a slot is now free, so retry the create now
-  // instead of waiting for the next edit.
-  useEffect(() => {
-    const onSlotFreed = () => {
-      if (statusRef.current === "error" && !projectIdRef.current) {
-        setLimitReached(false);
-        save();
-      }
-    };
-    window.addEventListener("clipflow:project-slot-freed", onSlotFreed);
-    return () => window.removeEventListener("clipflow:project-slot-freed", onSlotFreed);
-  }, [save]);
-
-  return { projectId, status, saveNow: save, errorMessage, limitReached };
+  return { projectId: state.projectId, status: (user ? state.status : "signed-out") as AutosaveStatus, saveNow: saver.save, errorMessage: state.error, limitReached: state.limitReached };
 }

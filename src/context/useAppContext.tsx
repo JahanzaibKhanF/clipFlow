@@ -2,6 +2,8 @@
 
 import type { EditorDocument } from "../utils/ai/editorPlan";
 import { mergeAiDocument } from "../utils/ai/applyAiDocument";
+import { keepMedia, type KnownMedia } from "../utils/keepMedia";
+import type { ProjectSaver } from "../utils/projectSaver";
 import React, { createContext, useState, useContext, useRef, useCallback, useEffect } from "react";
 import {
   AppContextType, ActiveTemplate, AudioDetails, BlurDetails, BrushDetails, ClipDetails, ClipEffectDetails,
@@ -71,6 +73,7 @@ export const AppContextProvider = ({ children }: { children: React.ReactNode }) 
   const [activeTemplate, setActiveTemplate] = useState<ActiveTemplate | null>(null);
   const [missingMediaNames, setMissingMediaNames] = useState<string[]>([]);
   const [resumedProjectId, setResumedProjectId] = useState<string | null>(null);
+  const projectSaver = useRef<ProjectSaver | null>(null), projectSavedAt = useRef<string | null>(null);
 
   // ── Undo / Redo ──────────────────────────────────────────────────────────
   // Lightweight, session-only undo: not a per-action command stack (that
@@ -96,7 +99,12 @@ export const AppContextProvider = ({ children }: { children: React.ReactNode }) 
   }), [clipsDetails, textsDetails, imagesDetails, blursDetails, shapesDetails, brushesDetails, audioDetails, clipEffects, layerOrder, totalTime, generatedCanvasesDetails]);
 
   const applyingDocumentRef = useRef(false);
-  const applySnapshot = useCallback((s: DocSnapshot) => {
+  // Steps from before a file was linked again hold no media; this remembers it for undo.
+  const mediaRef = useRef<KnownMedia>({ clips: new Map(), images: new Map() });
+  for (const c of clipsDetails) if (c.src) mediaRef.current.clips.set(c.id, c.src);
+  for (const i of imagesDetails) if (i.src) mediaRef.current.images.set(i.id, { src: i.src, image: i.image });
+  const applySnapshot = useCallback((doc: DocSnapshot) => {
+    const s = keepMedia(doc, mediaRef.current);
     applyingDocumentRef.current = true;
     setClipsDetails(s.clips); setTextsDetails(s.texts); setImagesDetails(s.images);
     setBlursDetails(s.blurs); setShapesDetails(s.shapes); setBrushesDetails(s.brushes);
@@ -107,6 +115,8 @@ export const AppContextProvider = ({ children }: { children: React.ReactNode }) 
   const historyRef = useRef<{ past: DocSnapshot[]; future: DocSnapshot[] }>({ past: [], future: [] });
   const lastCommittedRef = useRef<DocSnapshot | null>(null);
   const restoringRef = useRef(false);
+  /** A project that is being opened, until the state shows it. */
+  const openedRef = useRef<DocSnapshot | null>(null);
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const HISTORY_LIMIT = 100;
 
@@ -115,8 +125,9 @@ export const AppContextProvider = ({ children }: { children: React.ReactNode }) 
   // restoring history doesn't get recorded as a NEW change.
   useEffect(() => {
     if (lastCommittedRef.current === null) { lastCommittedRef.current = snapshot(); return; }
+    if (debounceRef.current) { clearTimeout(debounceRef.current); debounceRef.current = null; }
+    if (openedRef.current && textsDetails === openedRef.current.texts) { openedRef.current = null; historyRef.current = { past: [], future: [] }; restoringRef.current = false; lastCommittedRef.current = snapshot(); return; }
     if (restoringRef.current) { restoringRef.current = false; lastCommittedRef.current = snapshot(); return; }
-    if (debounceRef.current) clearTimeout(debounceRef.current);
     const prev = lastCommittedRef.current;
     debounceRef.current = setTimeout(() => {
       historyRef.current.past.push(prev);
@@ -149,6 +160,12 @@ export const AppContextProvider = ({ children }: { children: React.ReactNode }) 
     lastCommittedRef.current = full;
     applySnapshot(full);
   }, [snapshot, applySnapshot, generatedCanvasesDetails]);
+
+  const loadDocument = useCallback((doc: DocSnapshot) => {
+    openedRef.current = doc;
+    applySnapshot(doc);
+  }, [applySnapshot]);
+  const skipHistoryStep = useCallback(() => { restoringRef.current = true; }, []);
 
   const undo = useCallback(() => {
     const { past, future } = historyRef.current;
@@ -295,7 +312,7 @@ export const AppContextProvider = ({ children }: { children: React.ReactNode }) 
       activeTemplate, setActiveTemplate,
       missingMediaNames, setMissingMediaNames,
       resumedProjectId, setResumedProjectId,
-      undo, redo, applyAiDocument,
+      undo, redo, applyAiDocument, loadDocument, skipHistoryStep, projectSaver, projectSavedAt,
     }}>
       {children}
     </AppContext.Provider>

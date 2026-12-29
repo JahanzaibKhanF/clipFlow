@@ -85,12 +85,14 @@ export async function putStoredHandle(
  * A brand-new project has no id until its first autosave — any handles
  * saved while working on it live under the shared "untitled" slot. Called
  * from useProjectAutosave the moment a real id is assigned so reopening
- * that project later finds its files. The "untitled" slot is deliberately
- * left in place so the next new project still defaults to those files.
+ * that project later finds its files. Only the files this project uses move
+ * over: the slot also holds files of earlier projects, which would ask for
+ * permission here or stand in for another file of the same name.
  */
-export async function migrateUntitledHandles(newProjectId: string): Promise<void> {
+export async function migrateUntitledHandles(newProjectId: string, usedNames: string[]): Promise<void> {
   try {
-    const untitled = await getStoredHandles(null);
+    const all = await getStoredHandles(null);
+    const untitled = Object.fromEntries(Object.entries(all).filter(([name]) => usedNames.includes(name)));
     if (Object.keys(untitled).length === 0) return;
     const target = await getStoredHandles(newProjectId);
     await idbSet(keyFor(newProjectId), { ...untitled, ...target });
