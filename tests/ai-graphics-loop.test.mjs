@@ -21,8 +21,10 @@ async function mod(file) {
   }
   const url = data(code); cache.set(file, url); return url;
 }
-const { runGraphicsLoop, isFreeModel } = await import(await mod('src/utils/ai/graphicsLoop.ts'));
+const { runGraphicsLoop, isFreeModel, readChanges, readChecks, nextFixes } = await import(await mod('src/utils/ai/graphicsLoop.ts'));
 const review = await import(await mod('app/api/ai/graphics-agent/review/route.ts'));
+const { extractCode } = await import(await mod('app/api/ai/graphics-agent/shared.ts'));
+const { HELPERS_SRC } = await import(await mod('src/utils/ai/generatedCanvasSandbox.ts'));
 const refine = await import(await mod('app/api/ai/graphics-agent/refine/route.ts'));
 
 const ok = (value) => ({ ok: true, value, calls: 1 }), fail = (error, extra = {}) => ({ ok: false, error, calls: 1, ...extra });
@@ -31,10 +33,10 @@ const PROBLEM = { part: 'left side', wrong: 'It is detached.', fix: 'Join it to 
 function fakes(over = {}) {
   const log = { write: [], blind: [], review: [], compare: [] };
   return { log, steps: {
-    write: async (input) => { log.write.push(input); return ok('code' + log.write.length); },
+    write: async (input) => { log.write.push(input); return ok({ code: 'code' + log.write.length, changes: (input.problems ?? []).map(() => 'did it') }); },
     render: async (code) => ({ frames: code }),
     blind: async (...args) => { log.blind.push(args); return ok({ subject: 'a shape', motion: 'moves', unclear: '' }); },
-    review: async (...args) => { log.review.push(args); return ok([PROBLEM]); },
+    review: async (...args) => { log.review.push(args); return ok({ problems: [PROBLEM], checks: args[2].map(() => ({ fixed: true, seen: '' })) }); },
     compare: async (frames) => { log.compare.push(frames); return ok({ best: 0, why: 'clearer' }); },
     ...over,
   } };
@@ -108,7 +110,7 @@ test('best round: without a usable comparison the earliest working round is kept
 
 test('a temporary rate limit in one step does not skip the comparison', async () => {
   let n = 0;
-  const { log, steps } = fakes({ review: async () => (++n === 1 ? ok([PROBLEM]) : fail('Rate or quota limit reached.')) });
+  const { log, steps } = fakes({ review: async () => (++n === 1 ? ok({ problems: [PROBLEM] }) : fail('Rate or quota limit reached.')) });
   const result = await runGraphicsLoop(steps);
   assert.equal(result.rounds.length, 2);
   assert.equal(log.compare.length, 1);
@@ -187,4 +189,100 @@ test('writer fix step: text only, with the problems or the run error, on the wri
   assert.ok(JSON.stringify(e.sent[0]).includes('boom is not defined'));
   const empty = await call(refine, { ...base, problems: [PROBLEM] }, '');
   assert.equal(empty.sent.length, 1); assert.equal(empty.out.apiCalls, 1); // the loop owns retries
+});
+
+// --- Fix step: two problems per round, ignored ones first ---
+const P = (part, more = {}) => ({ part, wrong: part + ' is wrong', fix: 'fix ' + part, ...more });
+
+test('fix step: only 2 problems per round, and ignored ones go first', async () => {
+  const asked = [];
+  const { log, steps } = fakes({ review: async (_f, _b, a) => { asked.push(a); return ok({ problems: [P('new1'), P('new2'), P('new3')], checks: a.map((p, i) => ({ fixed: i === 0, seen: 'still bent' })) }); } });
+  const result = await runGraphicsLoop(steps);
+  assert.deepEqual(log.write[1].problems, [P('new1'), P('new2')]);
+  assert.deepEqual(asked[1], log.write[1].problems);
+  assert.deepEqual(log.write[2].problems, [{ ...P('new2'), wrong: 'still bent', again: true }, P('new1')]);
+  assert.deepEqual(result.rounds[1].changes, ['did it', 'did it']);
+  assert.deepEqual(result.rounds[1].checks.map((c) => c.fixed), [true, false]);
+  assert.deepEqual(nextFixes([P('a'), P('b')], [], [P('c')]).map((p) => [p.part, p.again]), [['a', true], ['b', true]]);
+});
+
+test('fix step: code that breaks keeps its open problems, so they are still checked later', async () => {
+  const { log, steps } = fakes({ render: async (code) => (code === 'code2' ? { error: 'boom' } : { frames: code }) });
+  const result = await runGraphicsLoop(steps);
+  assert.deepEqual(log.write[2], { code: 'code2', runError: 'boom', problems: [PROBLEM] });
+  assert.deepEqual(log.review[1][2], [PROBLEM]);
+  assert.equal(result.rounds[2].checks.length, 1);
+});
+
+test('the loop goes on while an old problem is open, even if no new one is listed', async () => {
+  let n = 0;
+  const { steps } = fakes({ review: async (_f, _b, a) => ok(n++ ? { problems: [], checks: a.map(() => ({ fixed: n > 2, seen: '' })) } : { problems: [PROBLEM] }) });
+  assert.equal((await runGraphicsLoop(steps)).rounds.length, 3);
+});
+
+test('without a blind check step the loop still works and saves the call', async () => {
+  const { steps } = fakes(); delete steps.blind;
+  assert.equal((await runGraphicsLoop(steps)).calls, 7);
+});
+
+test('no clear answer about a fix counts as not fixed; writer statements are matched by number', () => {
+  assert.deepEqual(readChecks([{ n: 2, fixed: true, seen: 'ok' }, { n: 1, fixed: 'yes' }], 3).map((c) => c.fixed), [false, true, false]);
+  assert.deepEqual(readChecks(undefined, 1), [{ fixed: false, seen: '' }]);
+  assert.deepEqual(readChanges('Plan.\n**CHANGED 2:** moved it\nCHANGED 1: made it longer', 3), ['made it longer', 'moved it', '']);
+});
+
+test('writer replies: code block, bare code and JSON are read; anything else is refused', () => {
+  const code = 'const k = 1;\nfunction draw(ctx,t,w,h){ ctx.fillRect(0,0,k,k); }';
+  for (const raw of ['Plan first.\n```js\n' + code + '\n```\nDone.', code, JSON.stringify({ code }), '```json\n' + JSON.stringify({ code }) + '\n```', '```js\nlet other;\n```\nthen\n```javascript\n' + code + '\n```']) assert.equal(extractCode(raw).code.trim(), code);
+  for (const raw of ['I cannot draw that.', '```js\n' + code, '{"code":5}', '']) assert.throws(() => extractCode(raw), (e) => e.code === 'invalid_response', raw);
+});
+
+test('writer fix route: states its changes; marks repeats; reasoning on, no forced JSON', async () => {
+  const r = await call(refine, { prompt: 'a purple kite', code: 'function draw(){}', model: `openrouter::${WRITER}`, maxCalls: 1, runError: 'boom', problems: [P('tail', { again: true }), P('string')] }, 'CHANGED 1: longer tail\n```js\nfunction draw(ctx,t,w,h){}\n```');
+  assert.equal(r.status, 200); assert.deepEqual(r.out.changes, ['longer tail', '']);
+  const user = r.sent[0].messages[1].content;
+  assert.match(user, /boom/); assert.match(user, /1\. STILL NOT FIXED\. tail/); assert.match(user, /\n2\. string/);
+  assert.deepEqual(r.sent[0].reasoning, { max_tokens: 4000 }); assert.equal(r.sent[0].response_format, undefined);
+});
+
+test('review route: checks what was asked, without the writer claims; several blind checks in one call', async () => {
+  const r = await call(review, { ...BLIND, mode: 'review', previous: [P('tail')], changes: ['CLAIM'] }, { problems: [PROBLEM], checks: [{ n: 1, fixed: true, seen: 'long tail' }] });
+  assert.deepEqual(r.out.checks, [{ fixed: true, seen: 'long tail' }]);
+  assert.ok(JSON.stringify(r.sent[0]).includes('fix tail') && !JSON.stringify(r.sent[0]).includes('CLAIM'));
+  const answers = [{ image: 2, subject: 'b', sure: 20 }, { image: 1, subject: 'a', sure: 140 }];
+  const b = await call(review, { ...BLIND, images: [SHEET, SHEET] }, { answers });
+  assert.deepEqual(b.out.blinds.map((x) => [x.subject, x.sure]), [['a', undefined], ['b', 20]]);
+  assert.ok(!JSON.stringify(b.sent[0]).includes('kite'));
+  assert.equal((await call(review, { ...BLIND, images: [SHEET, SHEET, SHEET] }, { answers })).status, 502);
+  assert.equal((await call(review, { ...BLIND, images: Array(9).fill(SHEET) }, {})).status, 400);
+});
+
+test('sandbox helpers: limb ends bulge outwards, open curves reach the last point', () => {
+  const log = [], ctx = new Proxy({}, { get: (_t, name) => (...a) => log.push([name, ...a]) });
+  const { roundedLimb, smoothPath } = new Function(HELPERS_SRC + ';return { roundedLimb, smoothPath };')();
+  roundedLimb(ctx, 0, 0, 10, 0, 4);
+  const arcs = log.filter((c) => c[0] === 'arc');
+  assert.equal(arcs.length, 2); assert.ok(arcs.every((a) => a[6] === true));
+  log.length = 0; smoothPath(ctx, [[0, 0], { x: 5, y: 5 }, [9, 1]], false);
+  assert.deepEqual(log[log.length - 1], ['lineTo', 9, 1]);
+});
+
+test('streamed replies are joined; a timeout says how far the model got; only writers ask for it', async () => {
+  const providers = await import(await mod('src/server/ai/providers.ts'));
+  const old = [process.env.OPENROUTER_API_KEY, process.env.OPENROUTER_MODELS]; process.env.OPENROUTER_API_KEY = 'fake-secret'; process.env.OPENROUTER_MODELS = WRITER;
+  const line = (o) => new TextEncoder().encode('data: ' + JSON.stringify(o) + '\n\n');
+  const run = async (parts, stop, stream = true) => {
+    const abort = new AbortController(); let sent;
+    const client = providers.createProvider('openrouter', abort.signal, async (_u, init) => { sent = JSON.parse(init.body); return new Response(new ReadableStream({ start(c) { parts.forEach((p) => c.enqueue(p)); if (stop) setTimeout(() => { abort.abort(); c.error(new DOMException('x', 'AbortError')); }, 5); else c.close(); } }), { headers: { 'content-type': 'text/event-stream' } }); });
+    const events = []; for await (const e of client.generate({ model: WRITER, messages: [{ role: 'user', content: 'x' }], maxTokens: 5, ...(stream ? { stream } : {}) })) events.push(e);
+    return { events, sent };
+  };
+  try {
+    const all = Buffer.concat([line({ choices: [{ delta: { reasoning: 'hmm' } }] }), line({ choices: [{ delta: { content: 'héllo ' } }] }), line({ choices: [{ delta: { content: 'you' }, finish_reason: 'stop' }], usage: { completion_tokens: 7 }, model: 'm' })]);
+    const { events, sent } = await run([all.subarray(0, 95), all.subarray(95), new TextEncoder().encode(': comment\n\ndata: [DONE]\n\n')]);
+    assert.equal(sent.stream, true); assert.equal(events[0].text, 'héllo you'); assert.equal(events[1].usage.outputTokens, 7); assert.equal(events[1].usage.reasoningChars, 3);
+    await assert.rejects(run([line({ choices: [{ delta: { reasoning: 'thinking' } }] })], true), (e) => e.code === 'stopped' && /8 characters of reasoning and 0 characters of answer/.test(e.message));
+    await assert.rejects(run([line({ error: { code: 429, message: 'busy' } })]), (e) => e.code === 'rate_limit');
+    await assert.rejects(run([line({ choices: [{ delta: { content: 'cut off' } }] })]), (e) => e.code === 'incomplete');
+  } finally { [process.env.OPENROUTER_API_KEY, process.env.OPENROUTER_MODELS] = old; for (const k of ['OPENROUTER_API_KEY', 'OPENROUTER_MODELS']) if (process.env[k] === 'undefined') delete process.env[k]; }
 });

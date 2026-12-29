@@ -34,7 +34,7 @@ const openrouterChoice = (content, reason = 'stop') => ({ choices: [{ message: {
 const req = (body) => new Request('http://localhost:3000/api/ai/graphics-agent', { method: 'POST', body: JSON.stringify(body) });
 const GOOD_CODE = 'function draw(ctx,t,w,h){ctx.fillStyle="#fff";ctx.fillRect(0,0,w,h);}';
 
-test('valid reply: returns the code, uses raised maxTokens and disables reasoning, no secret leaks', () => configured(async () => {
+test('valid reply: returns the code, gives the writer room (reasoning on, high limit, no forced JSON), no secret leaks', () => configured(async () => {
   let calls = 0, body;
   globalThis.fetch = async (url, init) => { calls++; body = JSON.parse(init.body); assert.ok(!init.body.includes('secret')); return Response.json(openrouterChoice(JSON.stringify({ code: GOOD_CODE }))); };
   try {
@@ -45,9 +45,10 @@ test('valid reply: returns the code, uses raised maxTokens and disables reasonin
     assert.equal(out.diagnostics.retried, false);
     assert.ok(!JSON.stringify(out).includes('secret'));
     assert.equal(calls, 1);
-    assert.equal(body.max_tokens, 12000);
-    assert.deepEqual(body.reasoning, { enabled: false });
-    assert.equal(body.response_format.type, 'json_object');
+    assert.equal(body.max_tokens, 32000);
+    assert.deepEqual(body.reasoning, { max_tokens: 4000 });
+    assert.equal(body.response_format, undefined);
+    assert.ok(!/compact|JSON/i.test(body.messages[0].content));
   } finally { delete globalThis.fetch; }
 }));
 
@@ -89,7 +90,7 @@ test('invalid JSON: rejected with no retry', () => configured(async () => {
 }));
 
 test('oversize code: rejected even though the JSON itself was valid', () => configured(async () => {
-  globalThis.fetch = async () => Response.json(openrouterChoice(JSON.stringify({ code: 'x'.repeat(20001) })));
+  globalThis.fetch = async () => Response.json(openrouterChoice(JSON.stringify({ code: 'x'.repeat(60001) })));
   try {
     const res = await route.POST(req({ prompt: 'a cartoon cat', model: 'openrouter::nvidia/nemotron-3.5-super-vl:free' }));
     const out = await res.json();

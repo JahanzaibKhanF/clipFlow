@@ -2,7 +2,7 @@
 // system prompts and limits stay in sync rather than drifting apart.
 import { ProviderError } from '../../../../src/server/ai/providers';
 
-export const MAX_CODE = 20000;
+export const MAX_CODE = 60000;
 export const MAX_IMAGE_B64 = 300000;
 export const DEFAULT_MODEL = 'openrouter::nvidia/nemotron-3.5-super-vl:free';
 
@@ -12,6 +12,44 @@ export const DEFAULT_MODEL = 'openrouter::nvidia/nemotron-3.5-super-vl:free';
 export const HELPERS_DESCRIPTION = 'You may call these helper functions, already defined in scope, in addition to the standard Canvas 2D API: phase(t, period) returns a 0..1 repeating fraction of t through period; fillEllipse(ctx, cx, cy, rx, ry, rotation) fills an ellipse; roundedLimb(ctx, x1, y1, x2, y2, width) fills a rounded capsule between two points, useful for limbs or thick lines; smoothPath(ctx, points, closed) builds a smooth curved path through an array of {x,y} points (call ctx.fill() or ctx.stroke() yourself afterward).';
 
 export const CODE_RULES = 'Only use ctx, the helpers above, and plain JavaScript math/logic — never the DOM, window, network, timers, workers, imports or eval. The animation must loop seamlessly: draw(ctx,0,w,h) and draw(ctx,3,w,h) must look identical.';
+
+// What a writer gets. The first version forced JSON, asked for compact code, turned reasoning
+// off and allowed 12000 tokens and 180 s; drawings came back as ~1 KB of code. This is only for
+// the dev-only graphics experiment: the Director's own deadline is separate and unchanged.
+export const WRITER_TIMEOUT_MS = 300000, WRITER_MAX_CHARS = 100000;
+export const writerSettings = (provider: string) => provider === 'openrouter'
+  // Reasoning is on but bounded: unbounded, three of three models thought for 5 minutes and wrote nothing.
+  ? { maxTokens: 32000, reasoning: { max_tokens: 4000 }, requireParameters: false, stream: true }
+  : { maxTokens: 12000, contextSize: 16384 };
+
+// GENERAL craft advice only: nothing here may name or describe a particular subject.
+export const CRAFT = `Work like an illustrator and animator.
+1. Plan the form first: decide the viewpoint, the silhouette, the main masses and their proportions relative to each other, where parts join, and the key poses of the motion. Work out real coordinates for them.
+2. Silhouette: the subject must be recognisable from its outline alone. Get the features that identify it right before adding detail.
+3. Build organic forms from smooth curves (bezier or smooth paths) that flow into each other, not from boxes, loose ovals or stick lines. Parts must overlap where they join, with no gaps.
+4. Things that bend have joints: draw them as connected segments, compute each joint position from the one before it, and give near and far parts different phases and slightly different tones.
+5. Motion: give the pose itself a cycle that fits the kind of movement, with weight and follow-through, instead of sliding a fixed picture. Repeat the cycle a whole number of times per loop.
+6. Contact: whatever rests on or pushes against a surface must touch it. Derive its position from the surface and add a soft contact shadow.
+7. Light: choose one light direction, then add a lighter and a darker tone or gradient to the main forms, and small highlights where they help.
+8. Size: the subject is the star and should take up roughly half of the frame height, drawn in its own coordinate system so it can be placed and scaled as a whole. Keep the background simpler and lower in contrast.
+9. Remember that y grows downwards: check which parts are above and which are below.`;
+
+export const CODE_FORMAT = 'Write as much code as a good drawing needs; do not shorten it. You may define your own helper functions and constants next to draw. Put the complete source in ONE ```js code block.';
+
+/** The code from a reply: the last fenced block that has draw(), a {"code"} object, or bare code. */
+export function extractCode(raw: string): { code: string; before: string } {
+  const blocks = [...raw.matchAll(/```[a-zA-Z]*[ \t]*\n([\s\S]*?)```/g)].filter((m) => /\bdraw\b/.test(m[1]));
+  const block = blocks[blocks.length - 1], inside = (block ? block[1] : raw).trim(), before = block ? raw.slice(0, block.index) : '';
+  if (inside.startsWith('{')) {
+    const { code } = parseJsonObject(inside);
+    if (typeof code !== 'string') throw new ProviderError('invalid_response', 'The assistant response did not include code.', 502);
+    return { code, before };
+  }
+  if (block) return { code: inside, before };
+  const start = /^(?:async )?(?:function|const|let|var)\b/m.exec(raw), end = Math.max(raw.lastIndexOf('}'), raw.lastIndexOf(';'));
+  if (!start || raw.includes('```') || !/function draw\b|\bdraw\s*=/.test(raw) || end < start.index) throw new ProviderError('invalid_response', 'The assistant response did not include a draw function in a code block.', 502);
+  return { code: raw.slice(start.index, end + 1), before: raw.slice(0, start.index) };
+}
 
 /** The model's whole answer as one JSON object. A ```json fence around all of it is unwrapped. */
 export function parseJsonObject(raw: string): Record<string, unknown> {

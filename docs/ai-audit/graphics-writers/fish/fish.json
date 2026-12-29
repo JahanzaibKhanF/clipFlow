@@ -1,0 +1,8 @@
+{
+ "model": "nvidia/nemotron-3.5-super-vl:free",
+ "status": 200,
+ "seconds": 127.7,
+ "codeChars": 6328,
+ "outputTokens": 6515,
+ "reasoningChars": 12043
+}

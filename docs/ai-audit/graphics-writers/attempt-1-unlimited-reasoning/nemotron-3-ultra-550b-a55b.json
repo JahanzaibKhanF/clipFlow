@@ -1,0 +1,9 @@
+{
+ "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+ "provider": "OpenRouter",
+ "status": 502,
+ "seconds": 0.7,
+ "codeChars": 0,
+ "error": "openrouter request failed (HTTP 404). Check model and structured-output compatibility.",
+ "reason": "Function not found at NVIDIA"
+}

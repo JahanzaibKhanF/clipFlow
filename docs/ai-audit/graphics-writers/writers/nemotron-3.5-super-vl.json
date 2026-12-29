@@ -1,0 +1,9 @@
+{
+ "model": "nvidia/nemotron-3.5-super-vl:free",
+ "provider": "OpenRouter",
+ "status": 200,
+ "seconds": 125.2,
+ "codeChars": 7459,
+ "outputTokens": 6875,
+ "served": "nvidia/nemotron-3.5-super-vl:free"
+}

@@ -1,0 +1,9 @@
+{
+ "model": "z-ai/glm-5.3:free",
+ "provider": "OpenRouter",
+ "status": 429,
+ "seconds": 1.1,
+ "codeChars": 0,
+ "error": "openrouter request failed (HTTP 429). Rate or quota limit reached.",
+ "reason": "z-ai/glm-5.3:free is temporarily rate-limited upstream. Please retry shortly, or add your own provider key to use your own limits: https://openrouter.ai/workspaces/default/byok"
+}

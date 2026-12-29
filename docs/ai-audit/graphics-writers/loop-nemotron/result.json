@@ -1,0 +1,12 @@
+{
+  "providerCalls": 2,
+  "best": 1,
+  "chosenBy": "only round that ran",
+  "stopped": "Round 1 was not reviewed, so there was nothing to fix.",
+  "notes": [
+    [
+      "review: openrouter request failed (HTTP 429). Rate or quota limit reached. Reason from Particle AI: particle-ai/particle-1:free is temporarily rate-limited upstream. Please retry shortly, or add your own provider key to use your own limits: https://openrouter.ai/workspaces/default/byok",
+      "review: openrouter request failed (HTTP 429). Rate or quota limit reached. Reason from Particle AI: particle-ai/particle-1:free is temporarily rate-limited upstream. Please retry shortly, or add your own provider key to use your own limits: https://openrouter.ai/workspaces/default/byok"
+    ]
+  ]
+}

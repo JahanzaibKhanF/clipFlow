@@ -144,7 +144,7 @@ test('oversize code (the CURRENT code being refined): rejected before any provid
   let calls = 0;
   globalThis.fetch = async () => { calls++; throw Error('must not be called'); };
   try {
-    const res = await route.POST(req({ ...baseBody(), code: 'x'.repeat(20001) }));
+    const res = await route.POST(req({ ...baseBody(), code: 'x'.repeat(60001) }));
     const out = await res.json();
     assert.ok(!res.ok);
     assert.equal(out.code, 'size');
@@ -153,7 +153,7 @@ test('oversize code (the CURRENT code being refined): rejected before any provid
 }));
 
 test('oversize code returned by the model: rejected even though the JSON itself was valid', () => configured(async () => {
-  globalThis.fetch = async () => Response.json(openrouterChoice(JSON.stringify({ critique: 'ok', satisfied: false, code: 'x'.repeat(20001) })));
+  globalThis.fetch = async () => Response.json(openrouterChoice(JSON.stringify({ critique: 'ok', satisfied: false, code: 'x'.repeat(60001) })));
   try {
     const res = await route.POST(req(baseBody()));
     const out = await res.json();

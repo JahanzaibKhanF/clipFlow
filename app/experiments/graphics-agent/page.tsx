@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { v4 as uuidv4 } from 'uuid';
 import { AUTHOR_WIDTH, AUTHOR_HEIGHT, IFRAME_SRC_DOC, type SandboxResult } from './sandbox';
 import { apiErrorText, loopPhase, shouldKeepPlaying } from './loop';
-import { isFreeModel, runGraphicsLoop, type Blind, type LoopRound, type Problem, type Reply } from '@/utils/ai/graphicsLoop';
+import { isFreeModel, runGraphicsLoop, type Blind, type Check, type LoopRound, type Problem, type Reply } from '@/utils/ai/graphicsLoop';
 import { writePendingHandoff } from '@/utils/ai/generatedCanvasHandoff';
 
 const SAMPLE_TIMES = [0.25, 0.75, 1.25, 1.75, 2.25, 2.75];
@@ -13,10 +13,10 @@ const THUMB_W = 120, THUMB_H = 68;
 const SHEET_COLS = 2, SHEET_CELL_W = AUTHOR_WIDTH, SHEET_CELL_H = AUTHOR_HEIGHT, MAX_SHEET_CHARS = 300000;
 
 type Frames = { thumbs: string[]; sheet: string };
-type Round = { n: number; blind?: Blind; problems?: Problem[]; runError?: string; best?: boolean; code: string; critique?: string; satisfied?: boolean; thumbs: string[]; diagnostics: object };
+type Round = { n: number; blind?: Blind; asked?: Problem[]; changes?: string[]; checks?: Check[]; problems?: Problem[]; runError?: string; best?: boolean; code: string; critique?: string; satisfied?: boolean; thumbs: string[]; diagnostics: object };
 
 export default function GraphicsAgentExperiment() {
-  const [models, setModels] = useState<string[]>([]), [model, setModel] = useState(''), [reviewer, setReviewer] = useState(''), [prompt, setPrompt] = useState('');
+  const [models, setModels] = useState<string[]>([]), [model, setModel] = useState(''), [reviewer, setReviewer] = useState(''), [blindCheck, setBlindCheck] = useState(true), [prompt, setPrompt] = useState('');
   const [busy, setBusy] = useState(false), [error, setError] = useState(''), [diagnostics, setDiagnostics] = useState<object>({});
   const [status, setStatus] = useState('Idle'), [playing, setPlaying] = useState(false);
   const [rounds, setRounds] = useState<Round[]>([]);
@@ -151,18 +151,18 @@ export default function GraphicsAgentExperiment() {
       return { ok: false, error, calls, stop: /per[- ]day|daily/i.test(error), busy: data.code === 'rate_limit' };
     } catch (e) { return { ok: false, error: (e as Error).message, calls: 1 }; }
   }
-  const toRound = (r: LoopRound<Frames>, best?: number | null): Round => ({ n: r.n, code: r.code, thumbs: r.frames?.thumbs ?? [], blind: r.blind, problems: r.problems, runError: r.error, best: r.n === best, diagnostics: {} });
+  const toRound = (r: LoopRound<Frames>, best?: number | null): Round => ({ n: r.n, code: r.code, thumbs: r.frames?.thumbs ?? [], blind: r.blind, asked: r.asked, changes: r.changes, checks: r.checks, problems: r.problems, runError: r.error, best: r.n === best, diagnostics: {} });
   // Separate reviewer: write -> render -> blind check -> review -> fix, then a hidden-order comparison.
   async function runWithReviewer() {
-    const sent = (f: Frames) => f.sheet;
+    const sent = (f: Frames) => f.sheet, pickCode = (d: any) => ({ code: d.code as string, changes: d.changes as string[] | undefined });
     const result = await runGraphicsLoop<Frames>({
       write: ({ code, problems, runError }) => {
         setStatus(code ? 'Fixing…' : 'Writing…');
-        return code ? step('/refine', { model, code, problems, runError }, (d) => d.code as string) : step('', { model }, (d) => d.code as string);
+        return code ? step('/refine', { model, code, problems, runError }, pickCode) : step('', { model }, pickCode);
       },
       render: async (code) => { setError(''); const frames = await renderRound(code); return frames ? { frames } : { error: renderError.current }; },
-      blind: (f) => { setStatus('Blind check…'); return step('/review', { mode: 'blind', reviewer, images: [sent(f)] }, (d) => d.blind as Blind); },
-      review: (f, blind) => { setStatus('Reviewing…'); return step('/review', { mode: 'review', reviewer, images: [sent(f)], blind }, (d) => d.problems as Problem[]); },
+      ...(blindCheck ? { blind: (f: Frames) => { setStatus('Blind check…'); return step('/review', { mode: 'blind', reviewer, images: [sent(f)] }, (d) => d.blind as Blind); } } : {}),
+      review: (f, blind, previous) => { setStatus('Reviewing…'); return step('/review', { mode: 'review', reviewer, images: [sent(f)], blind, previous }, (d) => ({ problems: d.problems as Problem[], checks: d.checks as Check[] })); },
       compare: (list) => { setStatus('Comparing rounds…'); return step('/review', { mode: 'compare', reviewer, images: list.map(sent) }, (d) => ({ best: d.best as number, why: d.why as string })); },
       onRound: (list, calls) => { setRounds(list.map((r) => toRound(r))); setDiagnostics({ providerCalls: calls }); },
     });
@@ -237,6 +237,7 @@ export default function GraphicsAgentExperiment() {
         <option value="">Reviewer: same as writer</option>
         {models.filter(isFreeModel).map((name) => <option key={name}>{name}</option>)}
       </select>
+      {reviewer && <label className="flex items-center gap-1"><input type="checkbox" checked={blindCheck} onChange={(e) => setBlindCheck(e.target.checked)} disabled={busy} /> Blind check</label>}
       <button className={button} onClick={refresh} disabled={busy}>Refresh models</button>
       <button className={button} onClick={generate} disabled={busy || !model || !prompt.trim()}>Generate</button>
       <button className={button} onClick={retry} disabled={busy || !lastPrompt.current}>Retry</button>
@@ -264,7 +265,8 @@ export default function GraphicsAgentExperiment() {
             <button className={button} onClick={() => addToTimeline(r)} disabled={busy}>Add to timeline</button>
           </div>
           {r.runError && <p className="text-sm text-red-400">{r.runError}</p>}
-          {r.blind && <p className="text-sm text-slate-300">Blind check: {r.blind.subject}. {r.blind.motion}</p>}
+          {r.asked?.map((p, i) => <p key={i} className="text-sm text-slate-300">{r.checks?.[i] ? (r.checks[i].fixed ? 'Fixed' : 'Not fixed') : 'Not checked'}: {p.part}. Writer says: {r.changes?.[i] || 'nothing'}{r.checks?.[i]?.seen ? ` Reviewer sees: ${r.checks[i].seen}` : ''}</p>)}
+          {r.blind && <p className="text-sm text-slate-300">Blind check{r.blind.sure === undefined ? '' : ` (${r.blind.sure}% sure)`}: {r.blind.subject}. {r.blind.motion}</p>}
           {!!r.problems?.length && <ul className="list-disc pl-5 text-sm text-slate-300">{r.problems.map((p, i) => <li key={i}>{p.part}: {p.wrong} Fix: {p.fix}</li>)}</ul>}
           <div className="flex gap-2 flex-wrap">{r.thumbs.map((src, i) => <img key={i} src={src} width={THUMB_W} height={THUMB_H} className="rounded bg-black" alt={`Round ${r.n} frame ${i + 1}`} />)}</div>
         </div>)}

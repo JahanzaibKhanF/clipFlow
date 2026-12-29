@@ -1,0 +1,8 @@
+{
+ "model": "recursive/flint-v1.1:free",
+ "provider": "OpenRouter",
+ "status": 408,
+ "seconds": 300,
+ "codeChars": 0,
+ "error": "Timed out after 37311 characters of reasoning and 0 characters of answer (first text after 0 s)."
+}

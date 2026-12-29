@@ -1,6 +1,6 @@
 import { createProvider, selection, publicError, ProviderError } from '../../../../../src/server/ai/providers';
-import { isFreeModel, readProblems } from '../../../../../src/utils/ai/graphicsLoop';
-import { MAX_CODE, MAX_IMAGE_B64, HELPERS_DESCRIPTION, CODE_RULES, localOnly, parseJsonObject } from '../shared';
+import { isFreeModel, readChanges, readProblems } from '../../../../../src/utils/ai/graphicsLoop';
+import { MAX_CODE, MAX_IMAGE_B64, HELPERS_DESCRIPTION, CODE_RULES, CODE_FORMAT, CRAFT, WRITER_MAX_CHARS, WRITER_TIMEOUT_MS, extractCode, localOnly, writerSettings } from '../shared';
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
@@ -22,12 +22,17 @@ Return ONLY compact JSON: {"critique":"<one or two sentences>","satisfied":<true
 ${HELPERS_DESCRIPTION} ${CODE_RULES} No prose outside the JSON object.`;
 // Used instead when a separate reviewer has looked at the frames (../review) or the code did not
 // run: the writer gets text only, and only writes code.
-const FIX_SYSTEM = `You wrote a Canvas 2D animation as one JavaScript function named draw(ctx, t, w, h), looping every 3 seconds. You will see the original request, your current code, and either the problems a reviewer saw in the rendered frames or the error that stopped the code. Fix every one of them in the code. Change what the problems name, including redrawing a part from scratch when it is wrong, and keep what was not criticised.
+const FIX_SYSTEM = `You wrote a Canvas 2D animation as one JavaScript function draw(ctx, t, w, h), looping every 3 seconds, on a 640 by 360 canvas. You will see the original request, your current code, and either numbered problems a reviewer saw in the rendered frames, or the error that stopped the code, or both.
 
-Return ONLY compact JSON: {"code":"<source>"} with the complete improved function, same signature function draw(ctx, t, w, h).
+Fix every one of them. You cannot see the picture, so work out from the coordinates in the code why each problem is visible, and redraw a part from scratch if adjusting it is not enough. A problem marked STILL NOT FIXED was sent to you before and your change had no visible effect: use a clearly different approach. Keep what was not criticised.
 
-${HELPERS_DESCRIPTION} ${CODE_RULES} No prose outside the JSON object.`;
-const FIX_SCHEMA = { type: 'object', additionalProperties: false, required: ['code'], properties: { code: { type: 'string' } } };
+First write one line per numbered problem, saying concretely what you changed in the code:
+CHANGED 1: <what you changed>
+Then the complete improved source.
+
+${CRAFT}
+
+${HELPERS_DESCRIPTION} ${CODE_RULES} ${CODE_FORMAT}`;
 // Diagnosed (docs/ai-audit/phase3-stage1-results.md follow-up): with the default
 // provider.require_parameters:true, OpenRouter had no eligible upstream for this model once
 // vision input, json_object and the reasoning toggle were all required together — and
@@ -63,7 +68,7 @@ export async function POST(request: Request) {
     const parsedBody = JSON.parse(body);
     const { prompt, code, model, provider, maxCalls } = parsedBody;
     const runError = typeof parsedBody.runError === 'string' ? parsedBody.runError.slice(0, 500) : '';
-    const problems = runError ? [] : readProblems(parsedBody.problems) ?? [], textOnly = !!runError || problems.length > 0;
+    const problems = readProblems(parsedBody.problems) ?? [], textOnly = !!runError || problems.length > 0;
     if (textOnly && !isFreeModel(model)) throw new ProviderError('model', 'The loop only uses free OpenRouter models (the name ends in :free).', 400);
     image = parsedBody.image; imageWidth = parsedBody.imageWidth; imageHeight = parsedBody.imageHeight;
     if (typeof prompt !== 'string' || !prompt.trim() || prompt.length > 1000 || typeof model !== 'string' || model.length > 200) throw new ProviderError('input', 'Enter a prompt and select an available model.', 400);
@@ -73,7 +78,7 @@ export async function POST(request: Request) {
     if (!textOnly && (image as string).length > MAX_IMAGE_B64) throw new ProviderError('size', `Contact-sheet image exceeded the ${MAX_IMAGE_B64}-character limit.`, 413);
     const imageUrl = image as string; // narrowed const, safe to capture in the closure below
 
-    const signal = AbortSignal.any([request.signal, AbortSignal.timeout(180000)]);
+    const signal = AbortSignal.any([request.signal, AbortSignal.timeout(textOnly ? WRITER_TIMEOUT_MS : 180000)]);
     const chosen = selection(model, provider);
     client = createProvider(chosen.provider, signal);
     await client.validate(chosen.model);
@@ -81,8 +86,8 @@ export async function POST(request: Request) {
     const attempt = async () => {
       apiCalls++;
       const response = client!.generate(textOnly ? {
-        model: chosen.model, schema: FIX_SCHEMA, maxTokens: 12000, contextSize: 16384, reasoning: { enabled: false },
-        messages: [{ role: 'system', content: FIX_SYSTEM }, { role: 'user', content: `Original request: ${prompt}\n\nCurrent code:\n${code}\n\n${runError ? `The code did not run. Error: ${runError}` : `Problems seen in the rendered frames, most important first:\n${problems.map((p, i) => `${i + 1}. ${p.part}: ${p.wrong} Fix: ${p.fix}`).join('\n')}`}` }],
+        model: chosen.model, ...writerSettings(chosen.provider),
+        messages: [{ role: 'system', content: FIX_SYSTEM }, { role: 'user', content: `Original request: ${prompt}\n\nCurrent code:\n${code}\n\n${[runError && `The code did not run. Error: ${runError}`, problems.length && `Problems seen in the rendered frames, most important first:\n${problems.map((p, i) => `${i + 1}. ${p.again ? 'STILL NOT FIXED. ' : ''}${p.part}: ${p.wrong} Fix: ${p.fix}`).join('\n')}`].filter(Boolean).join('\n\n')}` }],
       } : {
         model: chosen.model,
         messages: [
@@ -102,7 +107,7 @@ export async function POST(request: Request) {
       let raw = '';
       for await (const chunk of response) {
         if (chunk.type === 'delta') raw += chunk.text;
-        if (raw.length > 64000) throw new ProviderError('size', 'Response exceeded 64 KB.');
+        if (raw.length > (textOnly ? WRITER_MAX_CHARS : 64000)) throw new ProviderError('size', 'Response exceeded its size limit.');
         if (chunk.type === 'finish') return { raw, truncated: chunk.truncated, usage: chunk.usage };
       }
       throw new ProviderError('incomplete', 'Model stream ended without a complete response.');
@@ -116,8 +121,8 @@ export async function POST(request: Request) {
     }
 
     if (result.truncated) throw new ProviderError('incomplete', 'The assistant reached its output limit before finishing.', 502);
-    let parsed: unknown;
-    if (textOnly) parsed = { critique: '', satisfied: false, ...parseJsonObject(result.raw) };
+    let parsed: unknown, changes: string[] | undefined;
+    if (textOnly) { const { code: fixed, before } = extractCode(result.raw); changes = readChanges(before, problems.length); parsed = { critique: '', satisfied: false, code: fixed }; }
     else try { parsed = JSON.parse(result.raw); } catch { throw new ProviderError('invalid_response', 'The assistant did not return valid JSON.', 502); }
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new ProviderError('invalid_response', 'The assistant response was not a JSON object.', 502);
     const { critique, satisfied, code: nextCode } = parsed as Record<string, unknown>;
@@ -127,7 +132,7 @@ export async function POST(request: Request) {
 
     const debugImage = debugImageInfo(image, imageWidth, imageHeight);
     return Response.json({
-      critique, satisfied, code: nextCode, apiCalls, diagnostics: {
+      critique, satisfied, code: nextCode, ...(changes ? { changes } : {}), apiCalls, diagnostics: {
         provider: chosen.provider, model: chosen.model, retried,
         promptChars: SYSTEM.length + prompt.length,
         ...result.usage, totalMs: performance.now() - started,

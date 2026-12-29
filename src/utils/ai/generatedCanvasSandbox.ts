@@ -38,23 +38,25 @@ function roundedLimb(ctx, x1, y1, x2, y2, width) {
   ctx.beginPath();
   ctx.moveTo(x1 + nx, y1 + ny);
   ctx.lineTo(x2 + nx, y2 + ny);
-  ctx.arc(x2, y2, width / 2, Math.atan2(ny, nx), Math.atan2(-ny, -nx));
+  ctx.arc(x2, y2, width / 2, Math.atan2(ny, nx), Math.atan2(-ny, -nx), true);
   ctx.lineTo(x1 - nx, y1 - ny);
-  ctx.arc(x1, y1, width / 2, Math.atan2(-ny, -nx), Math.atan2(ny, nx));
+  ctx.arc(x1, y1, width / 2, Math.atan2(-ny, -nx), Math.atan2(ny, nx), true);
   ctx.closePath();
   ctx.fill();
 }
 function smoothPath(ctx, points, closed) {
   if (!points || points.length < 2) return;
+  points = points.map(function (p) { return Array.isArray(p) ? { x: p[0], y: p[1] } : p; });
+  var n = points.length, end = points[n - 1];
   ctx.beginPath();
-  ctx.moveTo(points[0].x, points[0].y);
-  var n = points.length;
+  if (closed) ctx.moveTo((end.x + points[0].x) / 2, (end.y + points[0].y) / 2);
+  else ctx.moveTo(points[0].x, points[0].y);
   for (var i = 0; i < (closed ? n : n - 1); i++) {
     var p0 = points[i], p1 = points[(i + 1) % n];
     var midX = (p0.x + p1.x) / 2, midY = (p0.y + p1.y) / 2;
     ctx.quadraticCurveTo(p0.x, p0.y, midX, midY);
   }
-  if (closed) ctx.closePath();
+  if (closed) ctx.closePath(); else ctx.lineTo(end.x, end.y);
 }
 `;
 

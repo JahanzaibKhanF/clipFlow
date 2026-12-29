@@ -14,8 +14,8 @@ export type MessageContent = string | Array<{type:'text';text:string} | {type:'i
 // that explicitly passes false — the graphics-agent refine route, diagnosed to have no
 // eligible upstream provider for vision+json_object+reasoning-toggle together under the
 // strict default — opts into looser routing. Never affects the free-only model allowlist.
-export type GenerationInput = { model: string; messages: {role:string;content:MessageContent}[]; schema?: object; maxTokens: number; contextSize?: number; reasoning?: {enabled?:boolean;max_tokens?:number}; requireParameters?: boolean };
-export type Usage = { inputTokens?: number; outputTokens?: number; loadMs?: number; promptMs?: number; generationMs?: number; wallMs: number; doneReason: string; tokensPerSecond?: number; structuredOutput?: string; requestChars?: number; servedModel?: string };
+export type GenerationInput = { model: string; messages: {role:string;content:MessageContent}[]; schema?: object; maxTokens: number; contextSize?: number; reasoning?: {enabled?:boolean;max_tokens?:number;effort?:'low'|'medium'|'high'}; requireParameters?: boolean; /** OpenRouter only, off by default: read the reply as it is written, so a timeout can say how far it got. */ stream?: boolean };
+export type Usage = { inputTokens?: number; outputTokens?: number; loadMs?: number; promptMs?: number; generationMs?: number; wallMs: number; doneReason: string; tokensPerSecond?: number; structuredOutput?: string; requestChars?: number; servedModel?: string; reasoningChars?: number };
 export type GenerationEvent = { type:'delta'; text:string } | { type:'finish'; usage:Usage; truncated:boolean };
 const CLOUD = {
   openai: { key:'OPENAI_API_KEY', models:'OPENAI_MODELS', streaming:false, structuredOutput:'json-object + schema instructions' },
@@ -53,6 +53,32 @@ function upstreamSummary(error:unknown,key:string,input:GenerationInput):DebugUp
   try{const r=typeof e.metadata?.raw==='string'?JSON.parse(e.metadata.raw):undefined;nested=typeof r?.error==='string'?r.error:r?.error?.message??r?.message??r?.detail;}catch{ /* raw is plain text */ }
   const message=clean(e.message),raw=clean(e.metadata?.raw);
   return {message,code:typeof e.code==='number'||typeof e.code==='string'?e.code:undefined,providerName:clean(e.metadata?.provider_name),raw,reason:(clean(nested)??raw??message)?.slice(0,200)};
+}
+/** Collects an OpenAI-style event stream into the shape of a normal reply. Reasoning is only counted. */
+async function readEventStream(body:ReadableStream<Uint8Array>,signal:AbortSignal){
+  const reader=body.getReader(),decoder=new TextDecoder(),started=performance.now();
+  let rest='',content='',thought=0,firstMs:number|undefined,finish_reason:string|undefined,refusal:unknown,usage:unknown,model:unknown,error:unknown;
+  try{
+    while(true){
+      const chunk=await reader.read();rest+=decoder.decode(chunk.value,{stream:!chunk.done});
+      const lines=rest.split('\n');rest=chunk.done?'':lines.pop()!;
+      if(rest.length>1_000_000)throw new ProviderError('size','Provider response exceeded its size limit.');
+      for(const line of lines){
+        if(!line.startsWith('data:')||line.includes('[DONE]'))continue;
+        let event;try{event=JSON.parse(line.slice(5));}catch{throw new ProviderError('invalid_response','Provider returned malformed response data.');}
+        const choice=event.choices?.[0],delta=choice?.delta;
+        error??=event.error;usage=event.usage??usage;model=event.model??model;finish_reason=choice?.finish_reason??finish_reason;refusal??=delta?.refusal;
+        content+=typeof delta?.content==='string'?delta.content:'';thought+=typeof delta?.reasoning==='string'?delta.reasoning.length:0;
+        if(content||thought)firstMs??=performance.now()-started;
+        if(content.length>100000)throw new ProviderError('size','Generated response exceeded its size limit.');
+      }
+      if(chunk.done)break;
+    }
+  }catch(e){
+    if(!signal.aborted)throw e;
+    throw new ProviderError('stopped',firstMs===undefined?'Timed out before the model wrote anything.':`Timed out after ${thought} characters of reasoning and ${content.length} characters of answer (first text after ${Math.round(firstMs/1000)} s).`,408);
+  }finally{await reader.cancel().catch(()=>{});reader.releaseLock();}
+  return {choices:[{message:{content,refusal},finish_reason}],usage,model,error,reasoningChars:thought};
 }
 export class ProviderError extends Error {
   constructor(public code:string, message:string, public status=502, public debugUpstream?:DebugUpstream) { super(message); this.name='ProviderError'; }
@@ -173,7 +199,7 @@ export function createProvider(id:ProviderId, signal:AbortSignal, transport:type
         // reasoning is opt-in and omitted by default, so every existing caller's request
         // body (Director included) is byte-for-byte unchanged; only a caller that
         // explicitly passes it (e.g. the graphics-agent route) gets this field sent.
-        body={model:input.model,messages:input.schema?[{role:'system',content:`${system}\nReturn JSON matching this schema: ${JSON.stringify(input.schema)}`},...messages]:input.messages,max_tokens:input.maxTokens,stream:false,provider:{require_parameters:input.requireParameters??true},...(input.schema?{response_format:{type:'json_object'}}:{}),...(input.reasoning?{reasoning:input.reasoning}:{})};
+        body={model:input.model,messages:input.schema?[{role:'system',content:`${system}\nReturn JSON matching this schema: ${JSON.stringify(input.schema)}`},...messages]:input.messages,max_tokens:input.maxTokens,stream:input.stream??false,provider:{require_parameters:input.requireParameters??true},...(input.schema?{response_format:{type:'json_object'}}:{}),...(input.reasoning?{reasoning:input.reasoning}:{})};
       }
       let response:Response;
       try{response=await boundedFetch(url,{method:'POST',headers,body:JSON.stringify(body),redirect:'error'});}catch(e){throw publicError(e);}
@@ -200,9 +226,13 @@ export function createProvider(id:ProviderId, signal:AbortSignal, transport:type
       }
       // Bound response memory; never return upstream errors, headers or credentials.
       if(!response.body)throw new ProviderError('incomplete','Provider returned no response body.');
+      let data;
+      if(id==='openrouter'&&input.stream&&response.headers.get('content-type')?.includes('text/event-stream'))data=await readEventStream(response.body,combined);
+      else{
       const reader=response.body.getReader(),decoder=new TextDecoder();let raw='';
       try{while(true){const chunk=await reader.read();raw+=decoder.decode(chunk.value,{stream:!chunk.done});if(raw.length>1_000_000)throw new ProviderError('size','Provider response exceeded its size limit.');if(chunk.done)break;}}finally{await reader.cancel().catch(()=>{});reader.releaseLock();}
-      let data;try{data=JSON.parse(raw);}catch{throw new ProviderError('invalid_response','Provider returned malformed response data.');}
+      try{data=JSON.parse(raw);}catch{throw new ProviderError('invalid_response','Provider returned malformed response data.');}
+      }
       let text='',reason='',usage:Omit<Usage,'wallMs'|'doneReason'>={};
       if(id==='openai'){
         const choice=data.choices?.[0];reason=choice?.finish_reason;
@@ -227,7 +257,7 @@ export function createProvider(id:ProviderId, signal:AbortSignal, transport:type
         if(choice?.message?.refusal||reason==='content_filter')throw new ProviderError('refused','The provider declined this request.');
         text=choice?.message?.content;
         // OpenRouter can route to a different model than requested; surface it so a mismatch is detectable.
-        usage={inputTokens:data.usage?.prompt_tokens,outputTokens:data.usage?.completion_tokens,servedModel:typeof data.model==='string'?data.model:undefined};
+        usage={inputTokens:data.usage?.prompt_tokens,outputTokens:data.usage?.completion_tokens,servedModel:typeof data.model==='string'?data.model:undefined,...(data.reasoningChars===undefined?{}:{reasoningChars:data.reasoningChars})};
       }
       const truncated=['length','max_tokens','MAX_TOKENS'].includes(reason);
       if(!truncated&&!['stop','end_turn','STOP'].includes(reason))throw new ProviderError('incomplete','Provider stopped without a complete text response.');

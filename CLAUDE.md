@@ -89,6 +89,9 @@ Providers
   was accurate, the drawings stayed poor. See `docs/ai-audit/graphics-loop/README.md`.
 - A reviewer model must be listed in `OPENROUTER_MODELS` to appear on the page.
 - Best free model so far: `nvidia/nemotron-3.5-super-vl:free`. Its drawings vary a lot between runs.
+- Writers need room: reasoning on but bounded, code in a plain block, up to 5 min (`writerSettings` in
+  `graphics-agent/shared.ts`). Off gives blobs; unbounded gives timeouts. Other free writers are untested
+  (429s). See `docs/ai-audit/graphics-writers/README.md`.
 - The free tier stops with HTTP 429 `free-models-per-day`. Plan live calls and count them.
 - Valid code or JSON is not a good picture. Look at the rendered frames before judging.
 

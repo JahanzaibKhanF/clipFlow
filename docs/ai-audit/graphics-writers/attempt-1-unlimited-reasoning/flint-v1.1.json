@@ -1,0 +1,8 @@
+{
+ "model": "recursive/flint-v1.1:free",
+ "provider": "OpenRouter",
+ "status": 408,
+ "seconds": 300.1,
+ "codeChars": 0,
+ "error": "AI request cancelled or timed out."
+}

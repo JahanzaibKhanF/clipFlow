@@ -1,0 +1,8 @@
+{
+ "model": "nvidia/nemotron-3.5-super-vl:free",
+ "provider": "OpenRouter",
+ "status": 408,
+ "seconds": 300.1,
+ "codeChars": 0,
+ "error": "AI request cancelled or timed out."
+}
