@@ -13,8 +13,8 @@ export type MessageContent = string | Array<{type:'text';text:string} | {type:'i
 // that explicitly passes false — the graphics-agent refine route, diagnosed to have no
 // eligible upstream provider for vision+json_object+reasoning-toggle together under the
 // strict default — opts into looser routing. Never affects the free-only model allowlist.
-export type GenerationInput = { model: string; messages: {role:string;content:MessageContent}[]; schema?: object; maxTokens: number; contextSize?: number; reasoning?: {enabled?:boolean;max_tokens?:number;effort?:'low'|'medium'|'high'}; requireParameters?: boolean; /** OpenRouter and Gemini only, off by default: read the reply as it is written, so a timeout can say how far it got. */ stream?: boolean };
-export type Usage = { inputTokens?: number; outputTokens?: number; loadMs?: number; promptMs?: number; generationMs?: number; wallMs: number; doneReason: string; tokensPerSecond?: number; structuredOutput?: string; requestChars?: number; servedModel?: string; reasoningChars?: number };
+export type GenerationInput = { model: string; messages: {role:string;content:MessageContent}[]; schema?: object; maxTokens: number; contextSize?: number; reasoning?: {enabled?:boolean;max_tokens?:number;effort?:'low'|'medium'|'high'}; requireParameters?: boolean; /** OpenRouter and Gemini only, off by default: read the reply as it is written, so a timeout can say how far it got. */ stream?: boolean; /** With `stream`: called as the reply arrives. `thought`: characters of reasoning in this piece, never the reasoning itself. */ onProgress?: (piece: { thought: number; text: string }) => void };
+export type Usage = { inputTokens?: number; outputTokens?: number; loadMs?: number; promptMs?: number; generationMs?: number; wallMs: number; doneReason: string; tokensPerSecond?: number; structuredOutput?: string; requestChars?: number; servedModel?: string; reasoningChars?: number; thoughtTokens?: number };
 export type GenerationEvent = { type:'delta'; text:string } | { type:'finish'; usage:Usage; truncated:boolean };
 const CLOUD = {
   openai: { key:'OPENAI_API_KEY', models:'OPENAI_MODELS', streaming:false, structuredOutput:'json-object + schema instructions' },
@@ -66,7 +66,7 @@ function geminiParts(content:MessageContent){
   });
 }
 /** Collects an OpenAI-style or Gemini event stream into the shape of a normal reply. Reasoning is only counted. */
-async function readEventStream(body:ReadableStream<Uint8Array>,signal:AbortSignal){
+async function readEventStream(body:ReadableStream<Uint8Array>,signal:AbortSignal,onProgress?:GenerationInput['onProgress']){
   const reader=body.getReader(),decoder=new TextDecoder(),started=performance.now();
   let rest='',content='',thought=0,firstMs:number|undefined,finish_reason:string|undefined,refusal:unknown,usage:unknown,gemini=false,model:unknown,error:unknown;
   try{
@@ -77,6 +77,7 @@ async function readEventStream(body:ReadableStream<Uint8Array>,signal:AbortSigna
       for(const line of lines){
         if(!line.startsWith('data:')||line.includes('[DONE]'))continue;
         let event;try{event=JSON.parse(line.slice(5));}catch{throw new ProviderError('invalid_response','Provider returned malformed response data.');}
+        const hadText=content.length,hadThought=thought;
         const candidate=event.candidates?.[0];
         if(candidate||event.usageMetadata){
           gemini=true;usage=event.usageMetadata??usage;finish_reason=candidate?.finishReason??finish_reason;
@@ -87,6 +88,7 @@ async function readEventStream(body:ReadableStream<Uint8Array>,signal:AbortSigna
         content+=typeof delta?.content==='string'?delta.content:'';thought+=typeof delta?.reasoning==='string'?delta.reasoning.length:0;
         if(content||thought)firstMs??=performance.now()-started;
         if(content.length>100000)throw new ProviderError('size','Generated response exceeded its size limit.');
+        if(content.length>hadText||thought>hadThought)onProgress?.({thought:thought-hadThought,text:content.slice(hadText)});
       }
       if(chunk.done)break;
     }
@@ -244,7 +246,7 @@ export function createProvider(id:ProviderId, signal:AbortSignal, transport:type
       // Bound response memory; never return upstream errors, headers or credentials.
       if(!response.body)throw new ProviderError('incomplete','Provider returned no response body.');
       let data;
-      if((id==='openrouter'||id==='gemini')&&input.stream&&response.headers.get('content-type')?.includes('text/event-stream'))data=await readEventStream(response.body,combined);
+      if((id==='openrouter'||id==='gemini')&&input.stream&&response.headers.get('content-type')?.includes('text/event-stream'))data=await readEventStream(response.body,combined,input.onProgress);
       else{
       const reader=response.body.getReader(),decoder=new TextDecoder();let raw='';
       try{while(true){const chunk=await reader.read();raw+=decoder.decode(chunk.value,{stream:!chunk.done});if(raw.length>1_000_000)throw new ProviderError('size','Provider response exceeded its size limit.');if(chunk.done)break;}}finally{await reader.cancel().catch(()=>{});reader.releaseLock();}
@@ -266,7 +268,7 @@ export function createProvider(id:ProviderId, signal:AbortSignal, transport:type
         }
         const candidate=data.candidates?.[0];reason=candidate?.finishReason;
         text=candidate?.content?.parts?.filter((p:{thought?:boolean})=>!p.thought).map((p:{text?:string})=>p.text??'').join('');
-        usage={inputTokens:data.usageMetadata?.promptTokenCount,outputTokens:data.usageMetadata?.candidatesTokenCount,...(data.reasoningChars===undefined?{}:{reasoningChars:data.reasoningChars})};
+        usage={inputTokens:data.usageMetadata?.promptTokenCount,outputTokens:data.usageMetadata?.candidatesTokenCount,...(typeof data.usageMetadata?.thoughtsTokenCount==='number'?{thoughtTokens:data.usageMetadata.thoughtsTokenCount}:{}),...(data.reasoningChars===undefined?{}:{reasoningChars:data.reasoningChars})};
       }else{
         // OpenRouter proxies many backends: a request-level failure can still arrive as
         // HTTP 200 with an "error" body instead of a non-2xx status. Caught before any

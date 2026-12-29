@@ -21,26 +21,29 @@ async function mod(file) {
   }
   const url = data(code); cache.set(file, url); return url;
 }
-const { createAnimateJob, troubleOf, ERRORS } = await import(await mod('src/utils/ai/animateJob.ts'));
+const { createAnimateJob, troubleOf, ERRORS, MAX_KEPT } = await import(await mod('src/utils/ai/animateJob.ts'));
 const { FREE_WRITERS, isFreeModel } = await import(await mod('src/utils/ai/graphicsLoop.ts'));
+const { closeCode, codeSoFar, roughCode } = await import(await mod('src/utils/ai/roughCode.ts')), { secondsLeft, sayLeft, usual, USUAL } = await import(await mod('src/utils/ai/animateTimes.ts'));
+const route = await import(await mod('app/api/ai/graphics-agent/route.ts'));
 const refine = await import(await mod('app/api/ai/graphics-agent/refine/route.ts'));
 const review = await import(await mod('app/api/ai/graphics-agent/review/route.ts'));
 const [W1, W2] = FREE_WRITERS, R1 = 'gemini::gemini-3.5-flash-lite', R2 = 'openrouter::particle-ai/particle-1:free', ALL = [...FREE_WRITERS, R1, R2];
 
 /** Fake server and sandbox. `over(path, body, n)` may return a reply; pictures are named after the code. */
-function setup({ over = () => undefined, models = ALL, render, saved = [] } = {}) {
-  const calls = [], saves = []; let written = 0;
+function setup({ over = () => undefined, models = ALL, render, saved = [], limits } = {}) {
+  const calls = [], store = new Map(saved.map((d) => [d.id, d])); let written = 0, times = [];
   const reply = (path, body) => {
     if (path !== '/review') return { code: 'c' + ++written, changes: [] };
     return { blind: { blind: { subject: 'sees ' + body.sets[0][0], motion: '', unclear: '' } }, rank: { order: body.sets.map((_, i) => i).reverse(), why: '' }, review: { good: [], problems: [] }, change: { change: { done: true, kept: true, why: 'ok' } } }[body.mode];
   };
-  const job = createAnimateJob({
-    models: async () => models, random: () => 0.5, wait: async () => {}, load: () => saved, save: (d) => saves.push(d.map((x) => x.code)),
+  const job = createAnimateJob({ limits,
+    models: async () => models, random: () => 0.5, wait: async () => {}, load: async () => [...store.values()], save: async (d) => { store.set(d.id, d); }, remove: async (id) => { store.delete(id); }, loadTimes: () => times, saveTimes: (t) => { times = t; },
     render: render ?? (async (code) => ({ frames: { look: [code], thumb: 't' + code } })),
-    post: async (path, body, signal) => { calls.push({ path, body, model: body.model ?? body.reviewer }); const said = await over(path, body, calls.length, signal); return said ?? { status: 200, data: { ...reply(path, body), apiCalls: 1 } }; },
+    post: async (path, body, signal, onEvent) => { calls.push({ path, body, model: body.model ?? body.reviewer }); const said = await over(path, body, calls.length, signal, onEvent); return said ?? { status: 200, data: { ...reply(path, body), apiCalls: 1 } }; },
   });
-  return { job, calls, saves, steps: () => calls.map((c) => c.body.mode ?? (c.path ? 'refine' : 'write')) };
+  return { job, calls, store, times: () => times, steps: () => calls.map((c) => c.body.mode ?? (c.path ? 'refine' : 'write')) };
 }
+const tick = () => new Promise((r) => setTimeout(r, 5));
 const BUSY = { status: 502, data: { error: 'gemini request failed (HTTP 503).', code: 'upstream', apiCalls: 1 } };
 const DAILY = { status: 429, data: { error: 'Daily free limit of 20 calls reached.', code: 'rate_limit', apiCalls: 0 } };
 
@@ -48,19 +51,22 @@ test('Fast is one drawing and one check; Best is three drawings, a ranking and a
   const fast = setup(); await fast.job.make('x', 'fast', 6);
   assert.deepEqual(fast.steps(), ['write', 'blind']);
   const s = fast.job.get(); assert.equal(s.busy, false); assert.equal(s.error, ''); assert.equal(s.drawings.length, 1);
-  assert.equal(s.picked, s.best); assert.equal(s.drawings[0].seconds, 6); assert.equal(s.drawings[0].said, 'sees c1');
+  assert.equal(s.best, undefined, 'one drawing needs no suggestion'); assert.equal(s.picked, s.drawings[0].id); assert.equal(s.drawings[0].seconds, 6); assert.equal(s.drawings[0].said, 'sees c1');
   const best = setup(); await best.job.make('x', 'best', 3);
-  assert.deepEqual(best.steps(), ['write', 'blind', 'write', 'blind', 'write', 'blind', 'rank', 'review']);
-  const b = best.job.get(); assert.equal(b.drawings.length, 3); assert.equal(b.picked, b.best); assert.equal(b.drawings.find((d) => d.id === b.best).code, 'c3');
+  assert.deepEqual(best.steps(), ['write', 'write', 'write', 'blind', 'blind', 'blind', 'rank', 'review'], 'the three are made at the same time');
+  assert.deepEqual([fast, best].map((x) => x.calls[0].body.effort), ['low', 'medium'], 'Fast thinks less');
+  const b = best.job.get(); assert.equal(b.drawings.length, 3); assert.equal(b.drawings.find((d) => d.id === b.picked).name, 'Drawing 1', 'the suggestion of the AI is not selected for the user'); assert.ok(b.drawings.every((d) => d.run === b.run)); assert.equal(b.drawings.find((d) => d.id === b.best).code, 'c3');
   assert.ok(best.calls.every((c) => isFreeModel(c.model) && c.body.maxCalls === 1));
 });
 
 test('a busy or used-up model is replaced by the next free one, and the user is told', async () => {
-  for (const [bad, times, words] of [[BUSY, 2, /is busy. Using/], [DAILY, 1, /today's free limit. Using/]]) {
+  for (const [bad, times, words] of [[BUSY, 1, /^The main AI is busy, using a backup\.$/], [DAILY, 1, /^The main AI has used up today's free limit, using a backup\.$/]]) {
     const { job, calls } = setup({ over: (p, b) => (b.model === W1 ? bad : undefined) }), seen = new Set();
     job.subscribe(() => seen.add(job.get().notice)); await job.make('x', 'fast', 3);
     assert.equal(calls.filter((c) => c.model === W1).length, times); assert.ok(calls.some((c) => c.model === W2));
     assert.ok([...seen].some((n) => words.test(n)), [...seen].join('|')); assert.equal(job.get().drawings.length, 1); assert.equal(job.get().error, '');
+    assert.ok(job.get().details.some((d) => d.model === 'gemini-4-hydrogen') && job.get().details.some((d) => d.model === 'gemini-3.8-flash' && d.result === 'ok'), 'the names are in the details');
+    if (bad === BUSY) { const n = calls.length; await job.make('x', 'fast', 3); assert.equal(calls[n].model, W2, 'a model that was just busy is not asked first again'); }
   }
 });
 
@@ -81,15 +87,58 @@ test('finished drawings are never lost: writer stops, reviewer fails, a new run,
   const stops = setup({ over: (p) => (p === '' && ++writes > 1 ? DAILY : undefined) }); await stops.job.make('x', 'best', 3);
   assert.equal(stops.job.get().drawings.length, 1); assert.equal(stops.job.get().error, '');
   const blind = setup({ over: (p) => (p === '/review' ? BUSY : undefined) }); await blind.job.make('x', 'best', 3);
-  assert.equal(blind.job.get().drawings.length, 3); assert.match(blind.job.get().notice, /your drawings are kept/); assert.ok(blind.job.get().picked);
-  await blind.job.make('y', 'fast', 3); assert.equal(blind.job.get().drawings.length, 4); assert.equal(blind.job.get().drawings[0].prompt, 'y');
-  assert.equal(blind.saves.at(-1).length, 4);
-  const again = setup({ saved: blind.job.get().drawings }); assert.equal(again.job.get().drawings.length, 4); assert.equal(again.job.get().picked, blind.job.get().drawings[0].id);
+  assert.equal(blind.job.get().drawings.length, 3); assert.match(blind.job.get().notice, /your drawings are kept/); assert.ok(blind.job.get().picked); assert.equal(blind.job.get().best, undefined, 'not ranked, so nothing is suggested');
+  await blind.job.make('y', 'fast', 3); assert.equal(blind.job.get().drawings.length, 4); assert.equal(blind.job.get().drawings[0].prompt, 'y'); assert.equal(blind.store.size, 4);
+  const again = setup({ saved: [...blind.store.values()] }); again.job.get(); await tick(); assert.equal(again.job.get().drawings.length, 4);
+});
+
+test('20 drawings are kept; a deleted one stays away, also while its run goes on, and can be brought back', async () => {
+  const saved = Array.from({ length: 25 }, (_, i) => ({ id: 'old' + i, name: 'x', prompt: 'p' + i, code: 'c', thumb: 't', seconds: 3, createdAt: 100 - i })), many = setup({ saved });
+  many.job.get(); await tick(); assert.equal(many.job.get().drawings.length, MAX_KEPT); assert.equal(MAX_KEPT, 20);
+  many.job.remove('old3'); assert.ok(!many.store.has('old3')); assert.ok(!many.job.get().drawings.some((d) => d.id === 'old3'));
+  many.job.restore(); assert.ok(many.store.has('old3')); assert.equal(many.job.get().drawings[3].id, 'old3', 'back in its place');
+  const { job, store } = setup(); let id;
+  job.subscribe(() => { const d = job.get().drawings[0]; if (!id && d) { id = d.id; queueMicrotask(() => job.remove(id)); } });
+  await job.make('x', 'best', 3); assert.equal(job.get().drawings.length, 2); assert.ok(!store.has(id) && !job.get().drawings.some((d) => d.id === id)); assert.notEqual(job.get().best, id);
+  const full = createAnimateJob({ models: async () => ALL, render: async () => ({ frames: { look: ['a'], thumb: 't' } }), post: async (p) => ({ status: 200, data: p ? { blind: { subject: 's' } } : { code: 'c' } }), save: async () => { throw new Error('quota'); } });
+  await full.make('x', 'fast', 3); await tick(); assert.equal(full.get().drawings.length, 1); assert.match(full.get().notice, /cannot store/);
+});
+
+test('progress: stages and lines come from the stream; its own speed gives the estimate; nothing is invented', async () => {
+  const seen = []; let at = 0; const s = setup({ over: (p, b, n, signal, onEvent) => { if (p !== '') return; onEvent({ type: 'sent' }); onEvent({ type: 'thinking', chars: 40 }); onEvent({ type: 'text', text: 'Plan\n```js\n' }); onEvent({ type: 'text', text: 'a;\n'.repeat(50) }); } });
+  s.job.subscribe(() => { const w = s.job.get().writing[0]; if (w) seen.push(w.stage); }); await s.job.make('x', 'fast', 3);
+  assert.deepEqual([...new Set(seen)], ['waiting', 'thinking', 'writing']); assert.deepEqual(s.job.get().writing, []); assert.equal(s.times()[0].effort, 'low'); assert.equal(s.job.get().details[0].lines, 53);
+  const p = { name: 'x', stage: 'writing', lines: 100, reply: '', startedAt: 0, writingSince: 60000 }, times = [{ effort: 'low', seconds: 90, lines: 400 }];
+  assert.equal(secondsLeft(p, 'low', times, 70000), 30); assert.equal(sayLeft(30, 'writing'), 'About 30 seconds left');
+  assert.equal(secondsLeft({ ...p, stage: 'thinking', lines: 0, writingSince: undefined }, 'low', times, 10000), 80); assert.equal(secondsLeft({ ...p, lines: 0, writingSince: undefined }, 'low', times, 200000), null);
+  assert.equal(sayLeft(null, 'thinking'), 'Taking longer than usual'); assert.deepEqual(usual('medium', times), USUAL.medium);
+});
+
+test('partial code: closed after the last complete statement, missing parts do nothing, errors keep what was painted', async () => {
+  const run = (code) => { const log = [], ctx = new Proxy({}, { get: (_, k) => (...a) => { if (k !== 'restore') log.push(k + a.join()); } }); new Function(code + ';return draw')()(ctx, 0, 640, 360); return log; };
+  const full = "Plan.\n```js\n// cycle: 1\nconst R = 5, s = '}{', re = /[/}]/g; // }\nfunction draw(ctx,t,w,h){ ctx.fillRect(0,0,w,h); for (let i=0;i<2;i++){ ctx.arc(`${i}}`); body(ctx, {a:[1,2]}); } ctx.fill(); }\nfunction body(ctx,o){ ctx.ellipse(o.a[1]); }\n```";
+  assert.equal(roughCode('Thinking about it'), null); assert.equal(roughCode(full.slice(0, full.indexOf('function draw'))), null);
+  assert.deepEqual(run(roughCode(full.slice(0, full.indexOf(' for (')))), ['fillRect0,0,640,360']);
+  assert.deepEqual(run(roughCode(full.slice(0, full.indexOf('function body')))), ['fillRect0,0,640,360', 'arc0}', 'arc1}', 'fill'], 'body() is not written yet');
+  assert.deepEqual(run(roughCode(full)), ['fillRect0,0,640,360', 'arc0}', 'ellipse2', 'arc1}', 'ellipse2', 'fill']);
+  assert.deepEqual(run(roughCode('```js\nfunction draw(ctx){ ctx.fill(); missing.x.y; ctx.stroke(); }')), ['fill']);
+  assert.equal(closeCode('const a = "'), null); assert.equal(codeSoFar('```js\nlet a;\n```\nnotes'), 'let a;');
+  for (const file of ['graphics-gemini/cat/draw-1', 'graphics-gemini/fish/draw-3', 'ai-animate/live/fast-1', 'ai-animate/live/best-4']) { const text = '```js\n' + await readFile(`docs/ai-audit/${file}-code.js`, 'utf8'); for (let i = 1; i <= 60; i++) { const c = roughCode(text.slice(0, text.length * i / 60)); if (c) new Function(c); } }
+});
+
+test('a silent model gets company instead of being dropped: whoever finishes first wins, the other is stopped', async () => {
+  const later = (ms, r, signal) => new Promise((done, fail) => { const t = setTimeout(() => done(r), ms); signal.addEventListener('abort', () => { clearTimeout(t); stopped++; fail(new Error('stopped')); }); }), ok = (code) => ({ status: 200, data: { code, apiCalls: 1 } }), limits = { start: 40, silent: 80 }; let stopped = 0;
+  const run = async (over) => { stopped = 0; const s = setup({ limits, over: (p, b, n, signal, onEvent) => (p === '/review' ? undefined : over(b.model, signal, onEvent)) }), notices = new Set(); s.job.subscribe(() => notices.add(s.job.get().notice)); await s.job.make('x', 'fast', 3); return { ...s.job.get(), notices: [...notices], asked: s.calls.filter((c) => c.path === '').map((c) => c.model) }; };
+  let r = await run((m, signal) => (m === W1 ? later(5000, ok('slow'), signal) : ok('backup'))); assert.equal(r.drawings[0].code, 'backup'); assert.equal(stopped, 1); assert.ok(r.notices.includes('The main AI is busy, using a backup.')); assert.match(r.notice, /a backup drew this/);
+  r = await run((m, signal) => later(m === W1 ? 120 : 5000, ok('main ' + m), signal)); assert.equal(r.drawings[0].code, 'main ' + W1, 'the slow first one still delivers'); assert.ok(r.asked.length >= 2 && stopped === r.asked.length - 1); assert.deepEqual(r.writing, []);
+  r = await run((m, signal) => (m === W1 ? later(150, ok('late'), signal) : BUSY)); assert.equal(r.drawings[0].code, 'late', 'also when every backup is busy'); assert.equal(r.error, '');
+  r = await run((m, signal) => (m === W1 ? later(100, BUSY, signal) : m === W2 ? BUSY : DAILY)); assert.equal(r.error, ERRORS.busy, 'busy is said when waiting can help'); assert.equal(r.drawings.length, 0);
+  r = await run(async (m, signal, onEvent) => { for (let i = 0; i < 6; i++) { onEvent({ type: 'text', text: 'a\n' }); await later(25, 0, signal); } return ok('steady'); }); assert.deepEqual(r.asked, [W1], 'one that keeps writing is left alone');
 });
 
 test('cancel stops at once, asks nothing more and keeps what is finished', async () => {
   let writes = 0, aborted = false, job;
-  const s = setup({ over: (p, b, n, signal) => (p === '' && ++writes === 2 ? new Promise((_, fail) => { signal.addEventListener('abort', () => { aborted = true; fail(new Error('aborted')); }); setTimeout(() => job.cancel(), 5); }) : undefined) });
+  const s = setup({ over: (p, b, n, signal) => (p === '' && ++writes >= 2 && writes < 4 ? new Promise((_, fail) => { signal.addEventListener('abort', () => { aborted = true; fail(new Error('aborted')); }); setTimeout(() => job.cancel(), 25); }) : undefined) });
   job = s.job; await job.make('x', 'best', 3); const asked = s.calls.length;
   await new Promise((r) => setTimeout(r, 20));
   assert.ok(aborted); assert.equal(s.calls.length, asked); assert.equal(job.get().busy, false); assert.equal(job.get().drawings.length, 1);
@@ -99,8 +148,8 @@ test('cancel stops at once, asks nothing more and keeps what is finished', async
 
 test('the user can pick another drawing while the job goes on', async () => {
   const { job } = setup(); let chosen;
-  job.subscribe(() => { const s = job.get(); if (!chosen && s.drawings.length === 2) { chosen = s.drawings[1].id; queueMicrotask(() => job.pick(chosen)); } });
-  await job.make('x', 'best', 3); assert.equal(job.get().picked, chosen); assert.notEqual(job.get().best, chosen);
+  job.subscribe(() => { const s = job.get(); if (!chosen && s.drawings.length === 2) { chosen = s.drawings.find((d) => d.name !== 'Drawing 1').id; queueMicrotask(() => job.pick(chosen)); } });
+  await job.make('x', 'best', 3); assert.equal(job.get().picked, chosen);
 });
 
 test('change: edits the existing code, waits for the user, and says whether it worked', async () => {
@@ -142,7 +191,7 @@ test('routes: a change request reaches the model with the code; the check gets b
 test('transparent background: asked for everywhere; a painted backdrop goes back once, then is kept and reported', async () => {
   const draw = (filled) => async (code) => ({ frames: { look: [code], thumb: code, filled: filled(code) } });
   const good = setup({ render: draw((c) => c === 'c1') }); await good.job.make('x', 'fast', 3, 'none');
-  assert.deepEqual(good.steps(), ['write', 'refine', 'blind']); assert.match(good.calls[1].body.runError, /must stay transparent/); assert.ok(good.calls.every((c) => c.path === '/refine' || c.body.background === 'none'));
+  assert.deepEqual(good.steps(), ['write', 'refine', 'blind']); assert.equal(good.calls[1].body.effort, 'low'); assert.match(good.calls[1].body.runError, /must stay transparent/); assert.ok(good.calls.every((c) => c.path === '/refine' || c.body.background === 'none'));
   assert.equal(good.job.get().drawings[0].code, 'c2'); assert.equal(good.job.get().notice, '');
   const stubborn = setup({ render: draw(() => true) }); await stubborn.job.make('x', 'fast', 3, 'none');
   assert.equal(stubborn.job.get().drawings.length, 1); assert.match(stubborn.job.get().notice, /drew a background/);
@@ -157,4 +206,22 @@ test('export: temporal layers only for drawn projects and only where the encoder
     assert.equal(footage.scalabilityMode, undefined); assert.ok(!footage.drawn); assert.equal(drawn.scalabilityMode, 'L1T2'); assert.equal(drawn.bitrate, footage.bitrate); assert.equal(drawn.codec, footage.codec);
     assert.equal(without.scalabilityMode, undefined); assert.equal(without.hardwareAcceleration, 'prefer-software');
   } finally { globalThis.VideoEncoder = old; }
+});
+
+test('live replies: progress lines, where the time went, the thinking level, and leaving stops the call', async () => {
+  const realFetch = globalThis.fetch, env = { GEMINI_API_KEY: 'fake-secret', GEMINI_MODELS: 'gemini-4-hydrogen', NODE_ENV: 'development', GEMINI_QUOTA_FILE: join(mkdtempSync(join(tmpdir(), 'q-')), 'q.json') }, old = {}; for (const k in env) { old[k] = process.env[k]; process.env[k] = env[k]; }
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms)), part = (o) => new TextEncoder().encode('data: ' + JSON.stringify(o) + '\n\n'), sent = []; let hang = false, aborted = 0;
+  globalThis.fetch = async (_, init) => { sent.push(JSON.parse(init.body)); if (hang) return new Promise((_, fail) => init.signal.addEventListener('abort', () => { aborted++; fail(init.signal.reason); }));
+    return new Response(new ReadableStream({ async start(c) { await wait(30); c.enqueue(part({ candidates: [{ content: { parts: [{ text: 'SECRET THOUGHT', thought: true }] } }] })); await wait(30);
+      for (const text of ['```js\nfunction draw(ctx,t,w,h){', 'ctx.fill();}\n```']) { c.enqueue(part({ candidates: [{ content: { parts: [{ text }] } }] })); await wait(20); }
+      c.enqueue(part({ candidates: [{ finishReason: 'STOP' }], usageMetadata: { thoughtsTokenCount: 77, candidatesTokenCount: 9 } })); c.close(); } }), { headers: { 'Content-Type': 'text/event-stream' } }); };
+  const ask = (more, headers = { Accept: 'application/x-ndjson' }, signal) => route.POST(new Request('http://localhost/api', { method: 'POST', headers, signal, body: JSON.stringify({ prompt: 'a ball', model: W1, ...more }) }));
+  try {
+    const text = await (await ask({ effort: 'low' })).text(), lines = text.trim().split('\n').map((l) => JSON.parse(l)), done = lines.at(-1), d = done.data.diagnostics;
+    assert.deepEqual(lines.map((l) => l.type), ['sent', 'thinking', 'text', 'text', 'done']); assert.ok(!text.includes('SECRET')); assert.equal(lines[1].chars, 14); assert.equal(done.status, 200); assert.equal(done.data.code, 'function draw(ctx,t,w,h){ctx.fill();}');
+    assert.ok(d.startMs >= 25 && d.thinkMs >= 25 && d.writeMs >= 15 && d.queueMs < 1000, JSON.stringify(d)); assert.equal(d.thoughtTokens, 77); assert.equal(sent[0].generationConfig.thinkingConfig.thinkingLevel, 'low');
+    const plain = await ask({ effort: 'xhigh' }, {}); assert.match(plain.headers.get('content-type'), /application\/json/); assert.equal(sent[1].generationConfig.thinkingConfig.thinkingLevel, 'medium'); assert.equal((await plain.json()).code, done.data.code);
+    assert.equal((await route.POST(new Request('http://example.com/api', { method: 'POST', headers: { Accept: 'application/x-ndjson' }, body: '{}' }))).status, 403);
+    hang = true; const reader = (await ask({})).body.getReader(); await reader.read(); await wait(20); await reader.cancel(); await wait(20); assert.equal(aborted, 1, 'leaving stops the call to the provider');
+  } finally { globalThis.fetch = realFetch; for (const k in old) { if (old[k] === undefined) delete process.env[k]; else process.env[k] = old[k]; } }
 });

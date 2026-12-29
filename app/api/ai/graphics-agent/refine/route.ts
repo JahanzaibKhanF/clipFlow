@@ -1,7 +1,7 @@
 import { createProvider, selection, publicError, ProviderError } from '../../../../../src/server/ai/providers';
 import { noteDailyLimit, takeFreeSlot } from '../../../../../src/server/ai/geminiQuota';
 import { FIXES_PER_ROUND, readChanges, readGood, readProblems } from '../../../../../src/utils/ai/graphicsLoop';
-import { MAX_CHANGE, MAX_CODE, MAX_IMAGE_B64, HELPERS_DESCRIPTION, CODE_RULES, CODE_FORMAT, MAX_LOOK_IMAGES, WRITER_MAX_CHARS, extractCode, freeOnly, localOnly, writerSettings, writerTimeout } from '../shared';
+import { MAX_CHANGE, MAX_CODE, MAX_IMAGE_B64, HELPERS_DESCRIPTION, CODE_RULES, CODE_FORMAT, MAX_LOOK_IMAGES, WRITER_MAX_CHARS, extractCode, freeOnly, readEffort, withProgress, writerClock, writerSettings, writerTimeout } from '../shared';
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
@@ -64,10 +64,9 @@ function debugImageInfo(image: unknown, imageWidth: unknown, imageHeight: unknow
   };
 }
 
-export async function POST(request: Request) {
-  const blocked = localOnly(request); if (blocked) return blocked;
+export const POST = withProgress(async (request, live) => {
   const started = performance.now(); let apiCalls = 0;
-  let client: ReturnType<typeof createProvider> | undefined, picked: ReturnType<typeof selection> | undefined;
+  let client: ReturnType<typeof createProvider> | undefined, picked: ReturnType<typeof selection> | undefined, clock: ReturnType<typeof writerClock> | undefined;
   // Declared outside the try block so the catch block can still report dev-only image
   // diagnostics for a request that got far enough to parse these, even if it later failed.
   let image: unknown, imageWidth: unknown, imageHeight: unknown;
@@ -89,7 +88,8 @@ export async function POST(request: Request) {
     const imageUrl = image as string; // narrowed const, safe to capture in the closure below
 
     const chosen = selection(model, provider);
-    const signal = AbortSignal.any([request.signal, AbortSignal.timeout(textOnly ? writerTimeout(chosen.provider) : 180000)]);
+    clock = writerClock(live);
+    const signal = AbortSignal.any([live.signal, AbortSignal.timeout(textOnly ? writerTimeout(chosen.provider) : 180000)]);
     freeOnly(chosen.provider, chosen.model, textOnly); picked = chosen;
     // Of the free writers, only Gemini also accepts pictures.
     const frames: string[] = textOnly && chosen.provider === 'gemini' && Array.isArray(parsedBody.images) ? parsedBody.images.slice(0, MAX_LOOK_IMAGES) : [];
@@ -99,10 +99,10 @@ export async function POST(request: Request) {
 
     const task = `Original request: ${prompt}\n\nCurrent code:\n${code}\n\n${[change && `Change the user wants now: ${change}`, runError && `The code did not run. Error: ${runError}`, good.length && `GOOD, must stay as it is:\n${good.map((g) => `- ${g}`).join('\n')}`, problems.length && `Problems to solve:\n${problems.map((p, i) => `${i + 1}. ${p.part}: ${p.wrong} Fix: ${p.fix}`).join('\n')}`].filter(Boolean).join('\n\n')}`;
     const attempt = async () => {
-      await takeFreeSlot(chosen.provider, chosen.model, request.signal);
-      apiCalls++;
+      await takeFreeSlot(chosen.provider, chosen.model, live.signal);
+      apiCalls++; clock!.sent();
       const response = client!.generate(textOnly ? {
-        model: chosen.model, ...writerSettings(chosen.provider),
+        model: chosen.model, ...writerSettings(chosen.provider, readEffort(parsedBody.effort)), onProgress: clock!.onProgress,
         messages: [{ role: 'system', content: change && !runError ? CHANGE_SYSTEM : FIX_SYSTEM }, { role: 'user', content: frames.length ? [{ type: 'text', text: task }, ...frames.map((url) => ({ type: 'image_url' as const, image_url: { url } }))] : task }],
       } : {
         model: chosen.model,
@@ -151,7 +151,7 @@ export async function POST(request: Request) {
       critique, satisfied, code: nextCode, ...(changes ? { changes } : {}), apiCalls, diagnostics: {
         provider: chosen.provider, model: chosen.model, retried,
         promptChars: SYSTEM.length + prompt.length,
-        ...result.usage, totalMs: performance.now() - started,
+        ...result.usage, ...clock.times(), totalMs: performance.now() - started,
         promptTokens: result.usage.inputTokens, generatedTokens: result.usage.outputTokens,
         ...(debugImage ? { debugImage } : {}),
       },
@@ -162,7 +162,7 @@ export async function POST(request: Request) {
     const dev = process.env.NODE_ENV === 'development';
     const debugImage = debugImageInfo(image, imageWidth, imageHeight);
     return Response.json({
-      error: safe.message, code: safe.code, apiCalls, totalMs: performance.now() - started,
+      error: safe.message, code: safe.code, apiCalls, ...clock?.times(), totalMs: performance.now() - started,
       // Dev-only, never present in production or for any other route — a SAFE subset of the
       // upstream error body (see DebugUpstream in providers.ts), plus the image diagnostics
       // above. Never keys, headers, the request body, or any image bytes.
@@ -170,4 +170,4 @@ export async function POST(request: Request) {
       ...(debugImage ? { debugImage } : {}),
     }, { status: safe.status });
   } finally { client?.abort(); }
-}
+});

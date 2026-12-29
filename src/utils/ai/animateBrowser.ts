@@ -1,9 +1,10 @@
 /** The browser side of an AI Animate job: requests, pictures from the sandbox, and drawings that survive a reload. */
 import { AUTHOR_HEIGHT, AUTHOR_WIDTH, GeneratedCanvasSandbox } from "./generatedCanvasSandbox";
-import { createAnimateJob, type AnimateDrawing, type AnimateFrames } from "./animateJob";
+import { createAnimateJob, type AnimateFrames } from "./animateJob";
+import { loadDrawings, removeDrawing, saveDrawing } from "./animateStore";
 import { LOOP_SECONDS, cycleTimes } from "./graphicsLoop";
 
-const MAX_IMAGE_CHARS = 300000, SAVED = "clipflow:ai-animate-drawings";
+const MAX_IMAGE_CHARS = 300000, TIMES = "clipflow:ai-animate-times";
 
 async function render(code: string): Promise<{ frames: AnimateFrames } | { error: string }> {
   const sandbox = new GeneratedCanvasSandbox(AUTHOR_WIDTH, AUTHOR_HEIGHT);
@@ -37,18 +38,23 @@ async function render(code: string): Promise<{ frames: AnimateFrames } | { error
 
 export const animateJob = createAnimateJob({
   render,
-  async post(path, body, signal) {
-    const response = await fetch("/api/ai/graphics-agent" + path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), signal });
-    return { status: response.status, data: await response.json().catch(() => ({})) };
+  async post(path, body, signal, onEvent) {
+    const response = await fetch("/api/ai/graphics-agent" + path, { method: "POST", headers: { "Content-Type": "application/json", ...(onEvent ? { Accept: "application/x-ndjson" } : {}) }, body: JSON.stringify(body), signal });
+    if (!onEvent || !response.body || !response.headers.get("content-type")?.includes("ndjson")) return { status: response.status, data: await response.json().catch(() => ({})) };
+    const reader = response.body.getReader(), decoder = new TextDecoder(); let rest = "";
+    while (true) {
+      const { value, done } = await reader.read(), lines = (rest += decoder.decode(value, { stream: !done })).split("\n");
+      rest = done ? "" : lines.pop()!;
+      for (const line of lines) if (line) { const event = JSON.parse(line); if (event.type === "done") return { status: event.status, data: event.data }; onEvent(event); }
+      if (done) throw new Error("The reply ended early.");
+    }
   },
   async models() {
     const response = await fetch("/api/ai/director");
     // 503 is "no local model and no key", which the job reports as a missing key.
     return response.ok ? ((await response.json()) as { models: { name: string }[] }).models.map((m) => m.name) : [];
   },
-  load: () => {
-    const saved = JSON.parse(sessionStorage.getItem(SAVED) ?? "[]") as AnimateDrawing[];
-    return Array.isArray(saved) ? saved.filter((d) => d && typeof d.id === "string" && typeof d.code === "string" && typeof d.thumb === "string") : [];
-  },
-  save: (drawings) => sessionStorage.setItem(SAVED, JSON.stringify(drawings)),
+  load: loadDrawings, save: saveDrawing, remove: removeDrawing,
+  loadTimes: () => { const saved = JSON.parse(localStorage.getItem(TIMES) ?? "[]"); return Array.isArray(saved) ? saved.filter((t) => t && t.seconds > 0 && t.lines > 0) : []; },
+  saveTimes: (times) => localStorage.setItem(TIMES, JSON.stringify(times)),
 });

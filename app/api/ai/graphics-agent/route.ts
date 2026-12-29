@@ -1,6 +1,6 @@
 import { createProvider, selection, publicError, ProviderError } from '../../../../src/server/ai/providers';
 import { noteDailyLimit, takeFreeSlot } from '../../../../src/server/ai/geminiQuota';
-import { MAX_CODE, DEFAULT_MODEL, NO_BACKGROUND, HELPERS_DESCRIPTION, CODE_RULES, CODE_FORMAT, CRAFT, WRITER_MAX_CHARS, extractCode, freeOnly, localOnly, writerSettings, writerTimeout } from './shared';
+import { MAX_CODE, DEFAULT_MODEL, NO_BACKGROUND, HELPERS_DESCRIPTION, CODE_RULES, CODE_FORMAT, CRAFT, WRITER_MAX_CHARS, extractCode, freeOnly, localOnly, readEffort, withProgress, writerClock, writerSettings, writerTimeout } from './shared';
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
@@ -24,30 +24,30 @@ const TAKES = [
   'This is your third version. Make it clearly different again: more careful, natural proportions and construction, richer light and shadow, and a more expressive pose and movement.',
 ];
 
-export async function POST(request: Request) {
-  const blocked = localOnly(request); if (blocked) return blocked;
+export const POST = withProgress(async (request, live) => {
   const started = performance.now(); let apiCalls = 0;
-  let client: ReturnType<typeof createProvider> | undefined, picked: ReturnType<typeof selection> | undefined;
+  let client: ReturnType<typeof createProvider> | undefined, picked: ReturnType<typeof selection> | undefined, clock: ReturnType<typeof writerClock> | undefined;
   try {
     const body = await request.text();
     if (body.length > 4000) throw new ProviderError('input', 'Request too large.', 413);
-    const { prompt, model, provider, maxCalls, take, background } = JSON.parse(body);
+    const { prompt, model, provider, maxCalls, take, background, effort } = JSON.parse(body);
     if (typeof prompt !== 'string' || !prompt.trim() || prompt.length > 1000 || typeof model !== 'string' || model.length > 200) throw new ProviderError('input', 'Enter a prompt and select an available model.', 400);
     // One shared budget covers both the first attempt and the automatic retry below —
     // this is one request, not two independent calls.
     const chosen = selection(model, provider);
-    const signal = AbortSignal.any([request.signal, AbortSignal.timeout(writerTimeout(chosen.provider))]);
+    clock = writerClock(live);
+    const signal = AbortSignal.any([live.signal, AbortSignal.timeout(writerTimeout(chosen.provider))]);
     freeOnly(chosen.provider, chosen.model); picked = chosen;
     client = createProvider(chosen.provider, signal);
     await client.validate(chosen.model);
 
     const attempt = async () => {
-      await takeFreeSlot(chosen.provider, chosen.model, request.signal);
-      apiCalls++;
+      await takeFreeSlot(chosen.provider, chosen.model, live.signal);
+      apiCalls++; clock!.sent();
       const response = client!.generate({
         model: chosen.model,
         messages: [{ role: 'system', content: SYSTEM }, { role: 'user', content: [prompt, TAKES[Number(take) - 1], background === 'none' && NO_BACKGROUND].filter(Boolean).join('\n\n') }],
-        ...writerSettings(chosen.provider),
+        ...writerSettings(chosen.provider, readEffort(effort)), onProgress: clock!.onProgress,
       });
       let raw = '';
       for await (const chunk of response) {
@@ -76,7 +76,7 @@ export async function POST(request: Request) {
       code, apiCalls, diagnostics: {
         provider: chosen.provider, model: chosen.model, retried,
         promptChars: SYSTEM.length + prompt.length,
-        ...result.usage, totalMs: performance.now() - started,
+        ...result.usage, ...clock.times(), totalMs: performance.now() - started,
         promptTokens: result.usage.inputTokens, generatedTokens: result.usage.outputTokens,
       },
     }, { headers: { 'Cache-Control': 'no-store' } });
@@ -84,11 +84,11 @@ export async function POST(request: Request) {
     const safe = error instanceof SyntaxError ? new ProviderError('input', 'Invalid request JSON.', 400) : publicError(error);
     if (picked) noteDailyLimit(picked.provider, picked.model, safe);
     return Response.json({
-      error: safe.message, code: safe.code, apiCalls, totalMs: performance.now() - started,
+      error: safe.message, code: safe.code, apiCalls, ...clock?.times(), totalMs: performance.now() - started,
       ...(process.env.NODE_ENV === 'development' && safe.debugUpstream ? { debugUpstream: safe.debugUpstream } : {}),
     }, { status: safe.status });
   } finally { client?.abort(); }
-}
+});
 
 export async function GET(request: Request) {
   const blocked = localOnly(request); if (blocked) return blocked;

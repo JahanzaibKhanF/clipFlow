@@ -1,11 +1,13 @@
 "use client";
 
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { createPortal } from "react-dom";
 import { v4 as uuidv4 } from "uuid";
 import { Sparkles } from "@/utils/icons";
 import { useAppDetailsContext } from "../../context/useAppContext";
 import { animateJob } from "../../utils/ai/animateBrowser";
-import type { AnimateBackground, AnimateDrawing, AnimateMode, AnimateStep } from "../../utils/ai/animateJob";
+import type { AnimateBackground, AnimateDetail, AnimateDrawing, AnimateMode, AnimateStep } from "../../utils/ai/animateJob";
+import { roughCode } from "../../utils/ai/roughCode";
 import { LOOP_SECONDS } from "../../utils/ai/graphicsLoop";
 import { AUTHOR_HEIGHT, AUTHOR_WIDTH, GeneratedCanvasSandbox } from "../../utils/ai/generatedCanvasSandbox";
 import { fitToComposition } from "../../utils/ai/generatedCanvasHandoff";
@@ -46,12 +48,91 @@ function Preview({ code, label }: { code: string; label: string }) {
   </>;
 }
 
+/**
+ * What can already be drawn of code that is still being written. Same sandbox, same limits as a
+ * finished drawing; a version that does not run is skipped and the last good one keeps playing.
+ */
+function RoughPreview({ reply, label }: { reply: string; label: string }) {
+  const canvasRef = useRef<HTMLCanvasElement>(null), latest = useRef(reply), [visible, setVisible] = useState(false);
+  latest.current = reply;
+  useEffect(() => {
+    const sandbox = new GeneratedCanvasSandbox(AUTHOR_WIDTH, AUTHOR_HEIGHT), start = performance.now();
+    let alive = true, tried: string | null = null, good: string | null = null, running = false, next = 0;
+    void (async () => {
+      while (alive) {
+        if (performance.now() >= next) {
+          next = performance.now() + 1500; const code = roughCode(latest.current);
+          if (code && code !== tried) {
+            tried = code; const ok = (await sandbox.load(code, true)).ok; let paints = false;
+            if (ok) { const r = await sandbox.render(1, 64, 36); if (r.ok && r.bmp) { paints = hasPaint(r.bmp); r.bmp.close(); } }
+            if (paints) { good = code; running = true; } else running = !!good && (await sandbox.load(good, true)).ok;
+          }
+        }
+        if (running) {
+          const r = await sandbox.render(((performance.now() - start) / 1000) % LOOP_SECONDS), ctx = canvasRef.current?.getContext("2d");
+          if (r.ok && r.bmp) { if (alive && ctx) { ctx.clearRect(0, 0, AUTHOR_WIDTH, AUTHOR_HEIGHT); ctx.drawImage(r.bmp, 0, 0, AUTHOR_WIDTH, AUTHOR_HEIGHT); setVisible(true); } r.bmp.close(); } else running = false;
+        }
+        await new Promise((done) => setTimeout(done, running ? 33 : 200));
+      }
+    })();
+    return () => { alive = false; sandbox.dispose(); };
+  }, []);
+  return <div className={visible ? "space-y-1" : "hidden"}>
+    <canvas ref={canvasRef} width={AUTHOR_WIDTH} height={AUTHOR_HEIGHT} aria-label={label} role="img" className="preview-stage w-full rounded-lg border border-dashed border-studio-border" />
+    <Hint>Rough preview. Parts are still missing.</Hint>
+  </div>;
+}
+function hasPaint(bmp: ImageBitmap) {
+  const canvas = Object.assign(document.createElement("canvas"), { width: bmp.width, height: bmp.height }), ctx = canvas.getContext("2d", { willReadFrequently: true })!;
+  ctx.drawImage(bmp, 0, 0); const { data } = ctx.getImageData(0, 0, bmp.width, bmp.height);
+  for (let i = 3; i < data.length; i += 4) if (data[i] > 25) return true;
+  return false;
+}
+
+/** All drawings of one run, large and playing next to each other. */
+function CompareDialog({ drawings, best, onUse, onClose }: { drawings: AnimateDrawing[]; best?: string; onUse?: (d: AnimateDrawing) => void; onClose: () => void }) {
+  const closeRef = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    closeRef.current?.focus();
+    const key = (e: KeyboardEvent) => { if (e.key === "Escape") { e.stopPropagation(); onClose(); } };
+    window.addEventListener("keydown", key, true); return () => window.removeEventListener("keydown", key, true);
+  }, [onClose]);
+  return createPortal(<div role="dialog" aria-modal="true" aria-label="Compare the drawings" className="fixed inset-0 z-[200] overflow-auto bg-black/80 p-4 sm:p-8" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+    <div className="mx-auto max-w-[1500px] space-y-4">
+      <div className="flex items-center justify-between gap-3"><h2 className="text-sm font-bold text-white">Which one do you like best?</h2><button ref={closeRef} type="button" onClick={onClose} className="rounded-lg border border-white/30 px-3 py-1.5 text-xs font-semibold text-white">Close</button></div>
+      <div className="grid gap-4" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 380px), 1fr))" }}>
+        {drawings.map((d) => <div key={d.id} className="space-y-2 rounded-xl border border-studio-border bg-studio-raised p-3">
+          <Preview code={d.code} label={`Large preview of ${d.name}`} />
+          <p className="flex justify-between text-xs font-bold text-ink-primary">{d.name}{d.id === best && <span className="font-semibold text-signal">AI suggestion</span>}</p>
+          <Button variant="primary" className="w-full" disabled={!onUse} onClick={() => onUse?.(d)}>Add this one to the timeline</Button>
+        </div>)}
+      </div>
+    </div>
+  </div>, document.body);
+}
+
+const secs = (ms?: number) => (ms === undefined ? "" : `${Math.round(ms / 1000)} s`);
+/** For the curious: which model did what, and where the time went. */
+function Details({ list }: { list: AnimateDetail[] }) {
+  return <details className="text-xs text-ink-muted">
+    <summary className="cursor-pointer select-none">Details</summary>
+    <ul className="mt-1.5 space-y-1.5">
+      {list.map((d, i) => <li key={i} className="break-words rounded-md bg-studio-void/50 px-2 py-1.5">
+        <span className="font-bold text-ink-secondary">{d.what}</span> {d.model}: {d.result}, {secs(d.totalMs)}
+        {d.startMs !== undefined && <span className="block">{[["queue", d.queueMs], ["until it began", d.startMs], ["thinking", d.thinkMs], ["writing", d.writeMs]].filter(([, ms]) => ms !== undefined).map(([what, ms]) => `${what} ${secs(ms as number)}`).join(", ")}{d.lines ? `, ${d.lines} lines` : ""}</span>}
+      </li>)}
+    </ul>
+  </details>;
+}
+
+const STAGES = { waiting: "Waiting for the AI to begin", thinking: "Thinking about the drawing", writing: "Writing the code" };
+
 /** AI Animate: the graphics loop inside the editor. Development only, like the routes it calls. */
 export default function AiAnimatePanel() {
   const app = useAppDetailsContext();
   const job = useSyncExternalStore(animateJob.subscribe, animateJob.get, animateJob.get);
   const [prompt, setPrompt] = useState(""), [mode, setMode] = useState<AnimateMode>("fast"), [background, setBackground] = useState<AnimateBackground>("scene"), [seconds, setSeconds] = useState(6), [text, setText] = useState("");
-  const [now, setNow] = useState(() => Date.now()), [added, setAdded] = useState("");
+  const [now, setNow] = useState(() => Date.now()), [added, setAdded] = useState(""), [comparing, setComparing] = useState(false);
   useEffect(() => {
     if (!job.busy) return;
     setNow(Date.now()); const timer = setInterval(() => setNow(Date.now()), 1000);
@@ -60,6 +141,9 @@ export default function AiAnimatePanel() {
 
   const layer = app.generatedCanvasesDetails.find((g) => g.id === app.selectedGeneratedCanvasId);
   const picked = job.drawings.find((d) => d.id === job.picked) ?? job.drawings[0];
+  // The latest run side by side, everything older below it.
+  const latest = job.drawings.filter((d) => d.run && d.run === job.run).sort((a, b) => a.name.localeCompare(b.name)), several = latest.length > 1;
+  const older = several ? job.drawings.filter((d) => !latest.includes(d)) : job.drawings;
   const { change } = job, target = change && app.generatedCanvasesDetails.find((g) => g.id === change.layerId);
   const elapsed = clock(Math.max(0, Math.floor((now - job.startedAt) / 1000)));
 
@@ -77,6 +161,7 @@ export default function AiAnimatePanel() {
     app.setTotalTime((prev) => Math.max(prev, endTime));
     select(id); setAdded(`Added at ${startTime.toFixed(1)} s.`);
   };
+  const closeCompare = useCallback(() => setComparing(false), []);
   const accept = () => {
     if (!change?.drawing || !target) return;
     const { code, prompt: said } = change.drawing;
@@ -112,7 +197,7 @@ export default function AiAnimatePanel() {
             </select>
           </div>
           <Segmented<AnimateMode> value={mode} onChange={(m) => { if (!job.busy) setMode(m); }} options={[{ value: "fast", label: "Fast" }, { value: "best", label: "Best" }]} />
-          <Hint>{mode === "fast" ? "One drawing, one check. A few minutes." : "Three drawings, the best one is improved. Can take 20 minutes or more."} The movement repeats every {LOOP_SECONDS} seconds.</Hint>
+          <Hint>{mode === "fast" ? `One drawing, ${animateJob.usual("fast")}.` : `Three drawings at the same time, ${animateJob.usual("best")}. You choose; the AI goes on improving its favourite until you press Cancel.`} The movement repeats every {LOOP_SECONDS} seconds.</Hint>
           {!job.busy && <Button type="submit" variant="primary" className="w-full" icon={<Sparkles size={14} />} disabled={!prompt.trim()}>Create animation</Button>}
         </form>}
 
@@ -121,12 +206,18 @@ export default function AiAnimatePanel() {
             {STEPS.map((s) => <li key={s.id} aria-current={job.step === s.id ? "step" : undefined} className={`flex-1 rounded-md px-1 py-1 text-center text-mini font-bold ${job.step === s.id ? "bg-signal/15 text-signal" : "bg-studio-void/50 text-ink-muted"}`}>{s.label}</li>)}
           </ol>
           <div className="flex items-center justify-between gap-2 text-xs text-ink-secondary"><p role="status" aria-live="polite">{job.label}</p><span className="font-mono" aria-label="Time so far">{elapsed}</span></div>
+          {job.writing.map((w) => <div key={w.name} className="space-y-1.5" role="group" aria-label={`Progress of ${w.name}`}>
+            <p className="text-xs text-ink-secondary">{job.writing.length > 1 && <span className="font-bold">{w.name}: </span>}{STAGES[w.stage]}{w.lines > 0 && <span className="font-mono"> · {w.lines} lines</span>}</p>
+            <Hint>{animateJob.left(w, now)} (estimate)</Hint>
+            {w.stage === "writing" && <RoughPreview reply={w.reply} label={`Rough preview of ${w.name}`} />}
+          </div>)}
           <Hint>You can keep editing. The work goes on when you open another panel.</Hint>
           <Button className="w-full" onClick={animateJob.cancel}>Cancel</Button>
         </div>}
 
         {job.notice && <p role="status" className="text-xs text-ink-secondary">{job.notice}</p>}
         {job.error && <p role="alert" className="rounded-lg border border-danger/30 bg-danger/10 p-3 text-xs text-danger">{job.error}</p>}
+        {job.deleted && <p role="status" className="text-xs text-ink-secondary">Drawing deleted. <button type="button" className="font-bold text-signal underline" onClick={animateJob.restore}>Undo</button></p>}
         {added && !change && <p role="status" className="text-xs text-ink-secondary">{added}</p>}
 
         {change && <div className="space-y-2.5">
@@ -145,18 +236,33 @@ export default function AiAnimatePanel() {
         </div>}
 
         {!change && picked && <div className="space-y-2.5">
-          <SectionLabel inset={false}>{job.busy && job.kind === "make" ? "Drawings so far" : "Drawings"}</SectionLabel>
-          <Preview code={picked.code} label={`Preview of ${picked.name}`} />
-          {picked.said && <p className="text-xs text-ink-secondary">The reviewer sees: {picked.said}</p>}
-          <Button variant="primary" className="w-full" disabled={!!app.activeTemplate} onClick={() => add(picked)}>Add to timeline</Button>
-          {app.activeTemplate && <Hint>Finish placing your template&apos;s media first.</Hint>}
-          <div role="radiogroup" aria-label="Choose a drawing" className="grid grid-cols-2 gap-2">
-            {job.drawings.map((d) => <button key={d.id} type="button" role="radio" aria-checked={d.id === picked.id} title={d.prompt} onClick={() => animateJob.pick(d.id)} className={`overflow-hidden rounded-lg border text-left ${d.id === picked.id ? "border-signal" : "border-studio-border hover:border-studio-borderLight"}`}>
-              <img src={d.thumb} alt="" className="block w-full" />
-              <span className="flex justify-between px-1.5 py-1 text-mini font-bold text-ink-secondary">{d.name}{d.id === job.best && <span className="text-signal">Best</span>}</span>
+          <SectionLabel inset={false}>{several ? "Choose a drawing" : job.busy && job.kind === "make" ? "Drawings so far" : "Your drawings"}</SectionLabel>
+          {several && <div role="radiogroup" aria-label="Choose a drawing" className="grid grid-cols-2 gap-2">
+            {latest.map((d) => <button key={d.id} type="button" role="radio" aria-checked={d.id === picked.id} onClick={() => animateJob.pick(d.id)} className={`overflow-hidden rounded-lg border text-left ${d.id === picked.id ? "border-signal" : "border-studio-border hover:border-studio-borderLight"}`}>
+              {comparing ? <img src={d.thumb} alt="" className="block w-full" /> : <Preview code={d.code} label={`Preview of ${d.name}`} />}
+              <span className="block px-1.5 py-1 text-mini font-bold text-ink-secondary">{d.name}{d.id === job.best && <span className="block font-semibold text-signal">AI suggestion</span>}</span>
             </button>)}
-          </div>
+          </div>}
+          {several && <Button className="w-full" onClick={() => setComparing(true)}>Compare them large</Button>}
+          {!latest.includes(picked) || !several ? <Preview code={picked.code} label={`Preview of ${picked.name}`} /> : null}
+          <p className="line-clamp-2 text-xs text-ink-secondary" title={picked.prompt}>{picked.prompt}</p>
+          {picked.said && <Hint>The AI sees: {picked.said}</Hint>}
+          <Button variant="primary" className="w-full" disabled={!!app.activeTemplate} onClick={() => add(picked)}>Add to timeline</Button>
+          <Button className="w-full" onClick={() => animateJob.remove(picked.id)}>Delete this drawing</Button>
+          {app.activeTemplate && <Hint>Finish placing your template&apos;s media first.</Hint>}
+          {older.length > 0 && <>
+            {several && <SectionLabel inset={false}>Earlier drawings</SectionLabel>}
+            <div role="radiogroup" aria-label="Earlier drawings" className="grid grid-cols-2 gap-2">
+              {older.map((d) => <button key={d.id} type="button" role="radio" aria-checked={d.id === picked.id} title={d.prompt} onClick={() => animateJob.pick(d.id)} className={`overflow-hidden rounded-lg border text-left ${d.id === picked.id ? "border-signal" : "border-studio-border hover:border-studio-borderLight"}`}>
+                <img src={d.thumb} alt="" className="block w-full" />
+                <span className="block truncate px-1.5 py-1 text-mini text-ink-secondary">{d.prompt}</span>
+              </button>)}
+            </div>
+          </>}
+          <Hint>The last 20 drawings are kept in this browser.</Hint>
         </div>}
+        {job.details.length > 0 && <Details list={job.details} />}
+        {comparing && several && <CompareDialog drawings={latest} best={job.best} onClose={closeCompare} onUse={app.activeTemplate ? undefined : (d) => { animateJob.pick(d.id); add(d); setComparing(false); }} />}
       </PanelBody>
     </PanelShell>
   );

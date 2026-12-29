@@ -74,8 +74,9 @@ call logs: [docs/ai-audit/graphics-gemini](docs/ai-audit/graphics-gemini/README.
    cat drawn with it has a smooth tail; more examples are needed.
 3. Exported videos keep small dark specks behind moving drawings. The cause is the software H.264 encoder, not the
    drawing. This branch reduces them by about 70%.
-4. One drawing takes 2 to 6 minutes, a full run 15 to 45 minutes, and Google is sometimes busy.
-5. After importing a video the paused preview stays black until the playhead moves. Also on `main`, not fixed.
+4. Google is often busy. AI Animate then uses a backup, whose drawings can be simpler (79 s in the only run so far).
+5. Fast now thinks less. Its quality with the main model is not measured yet: compare the cat with `low` and `medium` on
+   `gemini-4-hydrogen` (`docs/ai-audit/ai-animate/tools/stream.mjs`).
 6. Each request was run once. The scores say nothing yet about how steady the results are.
 
 ## Next steps, in this order

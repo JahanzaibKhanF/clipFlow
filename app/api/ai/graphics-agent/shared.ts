@@ -23,11 +23,14 @@ export const CODE_RULES = 'Only use ctx, the helpers above, and plain JavaScript
 // the dev-only graphics experiment: the Director's own deadline is separate and unchanged.
 // Gemini may take longer. The extra minute covers waiting for a free per-minute slot.
 export const WRITER_MAX_CHARS = 100000, writerTimeout = (provider: string) => (provider === 'gemini' ? 600000 : 300000) + 61000;
-export const writerSettings = (provider: string) => provider === 'openrouter'
+/** How long the writer may think. `low` is for people who are waiting; `medium` is the default. */
+export type Effort = 'low' | 'medium';
+export const readEffort = (v: unknown): Effort => (v === 'low' ? 'low' : 'medium');
+export const writerSettings = (provider: string, effort: Effort = 'medium') => provider === 'openrouter'
   // Reasoning is on but bounded: unbounded, three of three models thought for 5 minutes and wrote nothing.
   ? { maxTokens: 32000, reasoning: { max_tokens: 4000 }, requireParameters: false, stream: true }
   // Thinking counts towards Gemini's output limit; its models allow 65536.
-  : provider === 'gemini' ? { maxTokens: 60000, reasoning: { effort: 'medium' as const }, stream: true }
+  : provider === 'gemini' ? { maxTokens: 60000, reasoning: { effort }, stream: true }
   : { maxTokens: 12000, contextSize: 16384 };
 
 // GENERAL craft advice only: nothing here may name or describe a particular subject.
@@ -45,7 +48,7 @@ export const CRAFT = `Work like an illustrator and animator.
 /** For a graphic that will lie over the user's own video. */
 export const NO_BACKGROUND = 'IMPORTANT, this overrides anything above about backgrounds and settings: draw ONLY the subject and what belongs directly to it. The rest of the canvas must stay fully transparent, because the graphic is placed over a video: no sky, ground, scenery, backdrop, frame, vignette or fill over the whole canvas, and no shadow on a floor that is not there. Do not clear or paint the canvas first. The subject must stand out on both dark and light pictures, for example with a thin darker contour and a light rim.';
 
-export const CODE_FORMAT = 'Write as much code as a good drawing needs; do not shorten it. You may define your own helper functions and constants next to draw. Put the complete source in ONE ```js code block. Its first line must be the comment "// cycle: S", where S is how many seconds one full repeat of the subject\'s own main movement takes (3 if it repeats once per loop).';
+export const CODE_FORMAT = 'Write as much code as a good drawing needs; do not shorten it. You may define your own helper functions and constants next to draw. Order, because the drawing is previewed while you write: shared constants first; then draw, which paints the background and calls one helper per part; then those helpers as top-level function declarations (never inside draw), in the order in which they paint. Put the complete source in ONE ```js code block. Its first line must be the comment "// cycle: S", where S is how many seconds one full repeat of the subject\'s own main movement takes (3 if it repeats once per loop).';
 
 /** Gemini is approved for its free tier only, so a model that is not on the free list is refused before any call. */
 export function freeOnly(provider: string, model: string, strict = false) {
@@ -73,6 +76,46 @@ export function parseJsonObject(raw: string): Record<string, unknown> {
   try { value = JSON.parse(raw.trim().replace(/^```(?:json)?\s*\n([\s\S]*)\n```$/, '$1')); } catch { throw new ProviderError('invalid_response', 'The assistant did not return valid JSON.', 502); }
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new ProviderError('invalid_response', 'The assistant response was not a JSON object.', 502);
   return value as Record<string, unknown>;
+}
+
+/** What a waiting page may hear while a drawing is written. Never the reasoning, only its length. */
+export type Progress = { type: 'sent' } | { type: 'thinking'; chars: number } | { type: 'text'; text: string };
+export type Live = { send?: (p: Progress) => void; signal: AbortSignal };
+/**
+ * With "Accept: application/x-ndjson" the reply is one JSON object per line: progress while the
+ * model works, then {type:"done", status, data} with exactly what the plain reply would have been.
+ */
+export const withProgress = (handler: (request: Request, live: Live) => Promise<Response>) => async (request: Request): Promise<Response> => {
+  const blocked = localOnly(request); if (blocked) return blocked;
+  if (request.headers.get('accept') !== 'application/x-ndjson') return handler(request, { signal: request.signal });
+  const left = new AbortController(), encoder = new TextEncoder();
+  return new Response(new ReadableStream({
+    async start(out) {
+      const line = (value: object) => { if (!left.signal.aborted) out.enqueue(encoder.encode(JSON.stringify(value) + '\n')); };
+      const reply = await handler(request, { send: line, signal: AbortSignal.any([request.signal, left.signal]) });
+      line({ type: 'done', status: reply.status, data: await reply.json() });
+      if (!left.signal.aborted) out.close();
+    },
+    cancel() { left.abort(); },
+  }), { headers: { 'Content-Type': 'application/x-ndjson', 'Cache-Control': 'no-store' } });
+};
+
+/** Times one writer call and passes its progress on. */
+export function writerClock(live: Live) {
+  const asked = performance.now(); let sent = 0, first = 0, wrote = 0, thought = 0;
+  return {
+    sent() { sent = performance.now(); live.send?.({ type: 'sent' }); },
+    onProgress(piece: { thought: number; text: string }) {
+      const now = performance.now(); first ||= now;
+      if (piece.thought) { thought += piece.thought; live.send?.({ type: 'thinking', chars: thought }); }
+      if (piece.text) { wrote ||= now; live.send?.({ type: 'text', text: piece.text }); }
+    },
+    /** Where the time went: waiting for a free slot, for the first sign of an answer, thinking, writing. */
+    times() {
+      const end = performance.now(), ms = (n: number) => Math.round(n);
+      return { queueMs: ms((sent || end) - asked), ...(sent ? { startMs: ms((first || end) - sent) } : {}), ...(first ? { thinkMs: ms((wrote || end) - first) } : {}), ...(wrote ? { writeMs: ms(end - wrote) } : {}) };
+    },
+  };
 }
 
 export function localOnly(request: Request) {

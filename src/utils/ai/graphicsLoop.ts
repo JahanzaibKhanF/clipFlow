@@ -12,11 +12,12 @@ export type Drawing<F> = { name: string; code: string; by: string; frames?: F; e
 export type FixResult = "accepted" | "rejected" | "broken" | "not reviewed" | "not written";
 export type FixRound<F> = { n: number; from: string; result: FixResult; good: string[]; problems: Problem[]; changes?: string[]; why: string[]; reviewedBy?: string; drawing?: Drawing<F>; notes: string[] };
 /** `calls`: provider calls made, failed ones included. `stop`: this model's day is over. `busy`: temporarily limited. `slow`: timed out. */
-export type Reply<T> = { ok: true; value: T; calls: number } | { ok: false; error: string; calls: number; stop?: boolean; busy?: boolean; slow?: boolean };
-export type WriteInput<F> = { take?: number; code?: string; good?: string[]; problems?: Problem[]; runError?: string; frames?: F };
+export type Reply<T> = { ok: true; value: T; calls: number; /** When another model than the one just asked delivered it. */ by?: string } | { ok: false; error: string; calls: number; stop?: boolean; busy?: boolean; slow?: boolean };
+/** `name`: which drawing this is for ("first 2", "fix 1"). */
+export type WriteInput<F> = { name?: string; take?: number; code?: string; good?: string[]; problems?: Problem[]; runError?: string; frames?: F };
 export type LoopSteps<F> = {
   write(input: WriteInput<F>, model: string): Promise<Reply<{ code: string; changes?: string[] }>>;
-  render(code: string): Promise<{ frames: F } | { error: string }>;
+  render(code: string, name: string): Promise<{ frames: F } | { error: string }>;
   /** Must not be given the request. */
   blind(frames: F, model: string): Promise<Reply<Blind>>;
   /** Drawings in shuffled order; answers with positions in that order, best first. */
@@ -34,7 +35,9 @@ export type LoopOptions<F> = {
   /** In order of preference; the next one is used when one cannot answer. */
   writers: string[]; reviewers: string[]; takes?: number; maxRounds?: number; maxWriterCalls?: number; maxReviewerCalls?: number;
   /** Pauses before asking a busy model again; none means the next model at once. */
-  busyWaits?: number[]; signal?: AbortSignal;
+  busyWaits?: number[]; /** The same for the last model in the list, when there is nothing left to turn to. */ lastBusyWaits?: number[];
+  /** Make the first drawings at the same time. Free per-minute limits are kept by the server. */
+  parallel?: boolean; signal?: AbortSignal;
   random?: () => number; wait?: (ms: number) => Promise<unknown>; onUpdate?: (soFar: LoopResult<F>) => void;
 };
 /** In this order; the next one is used when one cannot answer. Free models only. */
@@ -80,46 +83,52 @@ export async function runGraphicsLoop<F>(steps: LoopSteps<F>, opts: LoopOptions<
   const models = { writer: opts.writers, reviewer: opts.reviewers }, max = { writer: opts.maxWriterCalls ?? 10, reviewer: opts.maxReviewerCalls ?? 40 };
   const out: LoopResult<F> = { firsts: [], ranking: [], rankedBecause: "", rounds: [], calls: { writer: 0, reviewer: 0 } };
   const update = () => opts.onUpdate?.({ ...out, firsts: [...out.firsts], rounds: [...out.rounds] });
-  const finished = new Set<string>(), busyWaits = opts.busyWaits ?? [BUSY_WAIT_MS, BUSY_WAIT_MS * 2];
+  const finished = new Set<string>(), busyWaits = opts.busyWaits ?? [BUSY_WAIT_MS, BUSY_WAIT_MS * 2], open = { writer: 0, reviewer: 0 };
 
   /** Tries a model again when that can help (longer pauses when it is busy), then the next model. */
   async function ask<T>(kind: "writer" | "reviewer", what: string, notes: string[], step: (model: string) => Promise<Reply<T>>): Promise<{ value: T; by: string } | null> {
     for (const model of models[kind]) {
+      const waits = model === models[kind][models[kind].length - 1] ? opts.lastBusyWaits ?? busyWaits : busyWaits;
       for (let attempt = 0; attempt < 3 && !finished.has(model); attempt++) {
         if (opts.signal?.aborted) return null;
-        if (out.calls[kind] >= max[kind]) { notes.push(`${what}: ${kind} call limit reached`); return null; }
-        const r = await step(model); out.calls[kind] += r.calls;
-        if (r.ok) return { value: r.value, by: model };
+        if (out.calls[kind] + open[kind] >= max[kind]) { notes.push(`${what}: ${kind} call limit reached`); return null; }
+        open[kind]++; const r = await step(model).finally(() => { open[kind]--; }); out.calls[kind] += r.calls;
+        if (r.ok) return { value: r.value, by: r.by ?? model };
         notes.push(`${what} by ${model}: ${r.error}`);
         if (r.stop) finished.add(model);
         if (r.slow || (!r.busy && attempt === 1)) break;
-        if (r.busy && !r.stop) { if (attempt >= busyWaits.length) break; await wait(busyWaits[attempt]); }
+        if (r.busy && !r.stop) { if (attempt >= waits.length) break; await wait(waits[attempt]); }
       }
     }
     return null;
   }
   /** Writes and renders; code that does not run gets one repair with its error. */
   async function make(name: string, notes: string[], input: WriteInput<F>): Promise<{ drawing: Drawing<F>; changes?: string[] } | null> {
-    const wrote = await ask("writer", `write ${name}`, notes, (m) => steps.write(input, m));
+    const wrote = await ask("writer", `write ${name}`, notes, (m) => steps.write({ ...input, name }, m));
     if (!wrote) return null;
     const drawing: Drawing<F> = { name, code: wrote.value.code, by: wrote.by, notes };
-    let shown = await steps.render(drawing.code);
+    let shown = await steps.render(drawing.code, name);
     if ("error" in shown) {
       notes.push(`${name} did not run: ${shown.error}`);
-      const error = shown.error, repaired = await ask("writer", `repair ${name}`, notes, (m) => steps.write({ code: drawing.code, runError: error }, m));
-      if (repaired) { drawing.code = repaired.value.code; drawing.by = repaired.by; shown = await steps.render(drawing.code); }
+      const error = shown.error, repaired = await ask("writer", `repair ${name}`, notes, (m) => steps.write({ name, code: drawing.code, runError: error }, m));
+      if (repaired) { drawing.code = repaired.value.code; drawing.by = repaired.by; shown = await steps.render(drawing.code, name); }
     }
     if ("error" in shown) drawing.error = shown.error; else drawing.frames = shown.frames;
     return { drawing, changes: wrote.value.changes };
   }
   const look = async (d: Drawing<F>) => { d.blind = (await ask("reviewer", `blind check ${d.name}`, d.notes, (m) => steps.blind(d.frames!, m)))?.value; };
 
-  for (let take = 1; take <= takes; take++) {
+  const draw = async (take: number) => {
     const notes: string[] = [], made = await make(`first ${take}`, notes, { take });
-    if (!made) { out.stopped = notes.join(" "); break; }
+    if (!made) { out.stopped = notes.join(" "); return false; }
     out.firsts.push(made.drawing); update();
     if (made.drawing.frames) { await look(made.drawing); update(); }
-  }
+    return true;
+  };
+  if (opts.parallel) {
+    await Promise.all(Array.from({ length: takes }, (_, i) => draw(i + 1)));
+    out.firsts.sort((a, b) => a.name.localeCompare(b.name));
+  } else for (let take = 1; take <= takes; take++) if (!await draw(take)) break;
   const drawn = out.firsts.filter((d) => d.frames);
   if (!drawn.length) { out.stopped ??= "No first drawing ran."; return out; }
   out.stopped = undefined;

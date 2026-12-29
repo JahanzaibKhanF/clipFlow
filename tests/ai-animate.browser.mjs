@@ -1,9 +1,9 @@
 // AI Animate in the real editor: real Chrome, real sandbox. Model replies and the account are fake.
 //   PLAYWRIGHT_MODULE=.../playwright/index.mjs BASE_URL=http://localhost:3000 node tests/ai-animate.browser.mjs
-// ONLY=flow,change,errors,mobile,transparent,video,specks picks sections.
+// ONLY=flow,change,errors,mobile,transparent,live,video,specks picks sections.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdir } from 'node:fs/promises';
+import { mkdir, readFile } from 'node:fs/promises';
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright');
 const base = process.env.BASE_URL || 'http://localhost:3000', out = process.env.ARTIFACT_DIR || '/tmp/ai-animate'; await mkdir(out, { recursive: true });
 const only = process.env.ONLY?.split(','), browser = await chromium.launch({ executablePath: process.env.CHROME_PATH || '/bin/google-chrome', args: ['--no-sandbox'] });
@@ -24,7 +24,7 @@ async function start(page) {
 /** `ai.reply(path, body)` may take over; `ai.delay` slows every reply. `store.json` is the saved project. */
 async function open({ device = { viewport: { width: 1440, height: 1000 } }, store = {}, resume = false, picker = true } = {}) {
   const context = await browser.newContext({ ...device, acceptDownloads: true }), page = await context.newPage(); page.setDefaultTimeout(30000);
-  const ai = { delay: 150, calls: [], reply: () => undefined }, errors = []; let written = 0;
+  const ai = { wait: () => undefined, delay: 150, calls: [], reply: () => undefined }, errors = []; let written = 0;
   page.on('pageerror', (e) => errors.push(e.message));
   // OLD_ENCODER=1: export the way it was before (no temporal layers, a keyframe every 2 s), to see what the specks test measures.
   if (process.env.OLD_ENCODER) await page.addInitScript(() => { const real = VideoEncoder.isConfigSupported.bind(VideoEncoder); VideoEncoder.isConfigSupported = (c) => (c.scalabilityMode ? Promise.resolve({ supported: false }) : real(c)); const post = Worker.prototype.postMessage; let n = 0; Worker.prototype.postMessage = function (m, t) { if (m?.type === 'frame') m.keyFrame = n++ % 60 === 0; return post.call(this, m, t); }; });
@@ -38,7 +38,7 @@ async function open({ device = { viewport: { width: 1440, height: 1000 } }, stor
   await page.route('**/api/ai/director', (r) => r.fulfill({ json: { models: MODELS } }));
   await page.route('**/api/ai/graphics-agent**', async (r) => {
     const body = r.request().postDataJSON(), path = new URL(r.request().url()).pathname.replace('/api/ai/graphics-agent', ''); ai.calls.push({ path, body });
-    await new Promise((done) => setTimeout(done, ai.delay));
+    await new Promise((done) => setTimeout(done, ai.wait(path) ?? ai.delay));
     const own = ai.reply(path, body); if (own) return r.fulfill(own).catch(() => {});
     const json = path === '' ? { code: drawing(COLORS[written++ % 3]) } : path === '/refine' ? { code: drawing(BLUE), changes: ['blue'] }
       : { blind: { blind: { subject: 'a white ball', motion: 'rolling', unclear: '' } }, rank: { order: body.sets.map((_, i) => i), why: '' }, review: { good: [], problems: [] }, change: { change: { done: true, kept: true, why: 'It is blue now.' } } }[body.mode];
@@ -67,15 +67,20 @@ try {
     const { page, ai, store, errors, graphics } = await open(); ai.delay = 700;
     await page.getByTitle('Text', { exact: true }).click(); await page.locator('button:has(svg.lucide-plus)').first().click(); await page.locator('.video-text').waitFor();
     await page.getByTitle('AI Animate', { exact: true }).click(); await make(page, 'a ball rolling', 'Best');
-    await page.getByText('Planning and drawing version 1 of 3…').waitFor(); await page.getByText('Looking at the drawing…').waitFor();
+    await page.getByText('Drawing three versions…').waitFor(); assert.equal(await page.getByRole('group', { name: /^Progress of Drawing/ }).count(), 3, 'three at the same time');
     await page.getByLabel('Preview of Drawing 1').waitFor(); await page.screenshot({ path: `${out}/working.png` });
     // Keep editing in another panel; the job goes on.
-    await page.getByTitle('Shapes', { exact: true }).click(); await page.getByRole('button', { name: 'Solid' }).click(); const before = ai.calls.length;
-    await until(() => ai.calls.length > before, 'the job goes on in the background'); await page.getByTitle('AI Animate', { exact: true }).click();
+    await page.getByTitle('Shapes', { exact: true }).click(); await page.getByRole('button', { name: 'Solid' }).click(); await until(() => ai.calls.length === 8, 'the job goes on in the background'); await page.getByTitle('AI Animate', { exact: true }).click();
     await page.getByRole('button', { name: 'Create animation' }).waitFor();
-    assert.equal(await page.getByRole('radio').count(), 3); assert.equal(await page.getByRole('radio', { checked: true }).innerText().then((t) => /Best/.test(t)), true);
-    assert.deepEqual(ai.calls.map((c) => c.body.mode ?? 'write'), ['write', 'blind', 'write', 'blind', 'write', 'blind', 'rank', 'review']);
-    const best = store.best = await page.getByLabel(/^Preview of/).evaluate((c) => [...c.getContext('2d').getImageData(320, 20, 1, 1).data].slice(0, 3).join());
+    assert.equal(await page.getByRole('radio').count(), 3); assert.equal(await page.getByText('AI suggestion').count(), 1); assert.match(await page.getByRole('radio', { checked: true }).innerText(), /Drawing 1/);
+    assert.deepEqual(ai.calls.map((c) => c.body.mode ?? 'write'), ['write', 'write', 'write', 'blind', 'blind', 'blind', 'rank', 'review']);
+    // All three play side by side, small and large; Escape closes; the user's choice decides, not the suggestion.
+    assert.ok(!/gemini|particle/i.test(await page.locator('body').innerText()), 'no model names outside the details');
+    await page.getByRole('button', { name: 'Compare them large' }).click(); const dialog = page.getByRole('dialog', { name: 'Compare the drawings' }); assert.equal(await dialog.getByRole('img').count(), 3);
+    await until(async () => (await dialog.getByRole('img').evaluateAll((all) => new Set(all.map((c) => c.getContext('2d').getImageData(320, 20, 1, 1).data.slice(0, 3).join())).size)) === 3, 'three different drawings play'); await page.screenshot({ path: `${out}/compare.png` });
+    await page.keyboard.press('Escape'); await dialog.waitFor({ state: 'detached' }); await page.getByRole('radio').nth(1).click(); assert.match(await page.getByRole('radio', { checked: true }).innerText(), /Drawing 2/);
+    await page.getByText('Details', { exact: true }).click(); await page.getByText(/gemini-4-hydrogen: ok/).first().waitFor();
+    const best = store.best = await page.getByLabel('Preview of Drawing 2').evaluate((c) => [...c.getContext('2d').getImageData(320, 20, 1, 1).data].slice(0, 3).join());
     await page.screenshot({ path: `${out}/result.png` });
     // At the playhead, one undo step even when Ctrl+Z comes at once.
     await page.getByTitle('Go to start', { exact: true }).click(); for (let i = 0; i < 30; i++) await page.getByTitle(/Next frame|Step forward/i).first().click();
@@ -108,7 +113,7 @@ try {
     await again.page.context().close();
   }), section('change', async () => {
     const { page, ai, graphics, errors } = await open(); await page.getByTitle('AI Animate', { exact: true }).click(); await make(page, 'a ball', 'Fast');
-    await page.getByText('The reviewer sees: a white ball').waitFor(); assert.equal(ai.calls.length, 2); await page.getByRole('button', { name: 'Add to timeline' }).click(); await shows(page, COLORS[0], 'added');
+    await page.getByText('The AI sees: a white ball').waitFor(); assert.equal(ai.calls.length, 2); await page.getByRole('button', { name: 'Add to timeline' }).click(); await shows(page, COLORS[0], 'added');
     const ask = async () => { await page.getByLabel('What should change?').fill('make it blue'); await page.getByRole('button', { name: 'Change it' }).click(); await page.getByText('The change is visible and the rest is the same.').waitFor(); };
     await ask(); assert.equal(ai.calls[2].body.code, graphics()[0]?.code ?? drawing(COLORS[0])); assert.equal(ai.calls[2].body.change, 'make it blue');
     assert.ok(near(await colour(page), COLORS[0]), 'the old version stays until the user accepts'); await page.screenshot({ path: `${out}/change.png` });
@@ -123,24 +128,28 @@ try {
     const { page, ai, errors } = await open(); await page.getByTitle('AI Animate', { exact: true }).click();
     ai.reply = () => DAILY; await make(page, 'a ball', 'Fast'); await page.getByRole('alert').filter({ hasText: "Today's free limit is used up" }).waitFor(); await page.screenshot({ path: `${out}/daily-limit.png` });
     // The first model is used up: the next one is used, and the user is told.
-    ai.reply = (p, body) => (body.model === MODELS[0].name ? DAILY : undefined); await make(page, 'a ball', 'Fast'); await page.getByText("gemini-4-hydrogen reached today's free limit. Using gemini-3.8-flash.").waitFor(); await page.getByRole('radio').waitFor();
+    ai.reply = (p, body) => (body.model === MODELS[0].name ? DAILY : undefined); await make(page, 'a ball', 'Fast'); await page.getByText("The main AI was not available, so a backup drew this.").waitFor(); assert.ok(!/gemini/i.test(await page.locator('[role=status]').allInnerTexts().then((t) => t.join()))); await page.getByRole('radio').waitFor();
     ai.reply = (p) => (p === '/review' ? undefined : { json: { code: 'this is not code', apiCalls: 1 } }); await make(page, 'a ball', 'Fast'); await page.getByRole('alert').filter({ hasText: 'does not run' }).waitFor(); assert.equal(await page.getByRole('radio').count(), 1, 'finished drawings stay');
-    // Cancel in the middle of the second drawing.
-    ai.reply = () => undefined; ai.delay = 900; await make(page, 'another ball', 'Best'); await page.getByText('version 2 of 3').waitFor(); ai.delay = 5000; await page.getByRole('button', { name: 'Cancel' }).click();
-    await page.getByText('Stopped. Finished drawings are kept.').waitFor({ timeout: 2000 }); const calls = ai.calls.length; await page.waitForTimeout(1500); assert.equal(ai.calls.length, calls); assert.equal(await page.getByRole('radio').count(), 2);
+    // Cancel while two drawings are still being written.
+    let nth = 0; ai.reply = () => undefined; ai.delay = 5000; const slowFor = ai.wait; ai.wait = (p) => (p === '' && ++nth === 1 ? 100 : p === '/review' ? 5000 : 5000); await make(page, 'another ball', 'Best'); await until(async () => (await page.getByRole('radio').count()) === 2, 'the first one is done'); await page.getByRole('button', { name: 'Cancel' }).click();
+    await page.getByText('Stopped. Finished drawings are kept.').waitFor({ timeout: 2000 }); const calls = ai.calls.length; await page.waitForTimeout(1500); assert.equal(ai.calls.length, calls); assert.equal(await page.getByRole('radio').count(), 2); ai.wait = slowFor; ai.delay = 150;
     await page.reload(); await start(page); await page.getByTitle('AI Animate', { exact: true }).click(); await page.getByRole('radio').first().waitFor(); assert.equal(await page.getByRole('radio').count(), 2, 'a reload keeps them');
+    // Kept for guests too, in another tab, with delete and undo.
+    const tab = await page.context().newPage(); await tab.addInitScript(() => sessionStorage.setItem('clipflow-guest-start-ack', '1')); await tab.route('**/api/auth/me', (r) => r.fulfill({ status: 401, json: {} })); await tab.goto(base + '/editor'); await start(tab); await tab.getByTitle('AI Animate', { exact: true }).click(); await until(async () => (await tab.getByRole('radio').count()) === 2, 'a guest in a new tab sees them');
+    await tab.getByRole('radio').nth(1).click(); await tab.getByRole('button', { name: 'Delete this drawing' }).click(); await until(async () => (await tab.getByRole('radio').count()) === 1, 'deleted'); await tab.getByRole('button', { name: 'Undo', exact: true }).last().click(); await until(async () => (await tab.getByRole('radio').count()) === 2, 'undo');
+    await tab.getByRole('radio').nth(0).click(); await tab.getByRole('button', { name: 'Delete this drawing' }).click(); await tab.waitForTimeout(300); await tab.reload(); await start(tab); await tab.getByTitle('AI Animate', { exact: true }).click(); await tab.getByRole('button', { name: 'Add to timeline' }).waitFor(); assert.equal(await tab.getByRole('radio').count(), 1, 'deleted for good'); await tab.getByRole('button', { name: 'Add to timeline' }).click(); await row(tab).waitFor(); await tab.close();
     await page.route('**/api/ai/director', (r) => r.fulfill({ status: 503, body: 'no' })); await make(page, 'a ball', 'Fast'); await page.getByRole('alert').filter({ hasText: 'No AI key is set up' }).waitFor();
     assert.deepEqual(errors, []); await page.context().close();
   }), section('mobile', async () => {
     const { page, errors } = await open({ device: { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 } });
-    const tool = page.getByRole('button', { name: 'AI Animate' }); await tool.click(); await make(page, 'a ball', 'Fast'); await page.getByText('The reviewer sees: a white ball').waitFor(); await page.screenshot({ path: `${out}/mobile.png` });
+    const tool = page.getByRole('button', { name: 'AI Animate' }); await tool.click(); await make(page, 'a ball', 'Fast'); await page.getByText('The AI sees: a white ball').waitFor(); await page.screenshot({ path: `${out}/mobile.png` });
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'no sideways scrolling'); const add = page.getByRole('button', { name: 'Add to timeline' }); await add.scrollIntoViewIfNeeded();
     const b = await add.boundingBox(); assert.ok(b.x >= 0 && b.x + b.width <= 390); await add.click(); await until(async () => near(await colour(page), COLORS[0]) || (await colour(page)), 'on the timeline'); await page.screenshot({ path: `${out}/mobile-added.png` });
     assert.deepEqual(errors, []); await page.context().close();
   }), section('transparent', async () => {
     const { page, ai, errors } = await open(); await page.getByTitle('Shapes', { exact: true }).click(); await page.getByRole('button', { name: 'Solid' }).click(); await page.getByTitle('AI Animate', { exact: true }).click();
     // The first answer paints a backdrop: it goes back once and comes back transparent.
-    ai.reply = (p, body) => (p === '/refine' ? { json: { code: BALL, changes: [], apiCalls: 1 } } : undefined); await page.getByLabel('Background').selectOption('none'); await make(page, 'a ball', 'Fast'); await page.getByText('The reviewer sees').waitFor();
+    ai.reply = (p, body) => (p === '/refine' ? { json: { code: BALL, changes: [], apiCalls: 1 } } : undefined); await page.getByLabel('Background').selectOption('none'); await make(page, 'a ball', 'Fast'); await page.getByText('The AI sees').waitFor();
     assert.equal(ai.calls[0].body.background, 'none'); assert.match(ai.calls[1].body.runError, /must stay transparent/); assert.equal(ai.calls[2].body.background, 'none'); assert.equal(ai.calls.length, 3);
     await page.getByRole('button', { name: 'Add to timeline' }).click(); const under = '17,24,39', ball = '250,120,20';
     await until(async () => near(await colour(page, 640, 360), ball) || (await colour(page, 640, 360)), 'the subject is visible'); assert.ok(near(await colour(page, 40, 40), under), `what lies under it shows through, not ${await colour(page, 40, 40)}`);
@@ -151,6 +160,26 @@ try {
     // Asked twice, it still paints a backdrop: kept, and the user is told.
     ai.reply = () => undefined; await make(page, 'a ball', 'Fast'); await page.getByText('The AI drew a background although none was asked for.').waitFor(); assert.equal(await page.getByRole('radio').count(), 2);
     assert.deepEqual(errors, []); await page.context().close();
+  }), section('live', async () => {
+    // A real saved drawing, replayed as the live stream it was written in: stages, lines, estimate, rough preview, result.
+    const code = await readFile(new URL('../docs/ai-audit/graphics-gemini/fish/draw-1-code.js', import.meta.url), 'utf8'), { page, ai, errors } = await open();
+    await page.evaluate((code) => {
+      const real = window.fetch; window.fetch = (url, init) => {
+        if (!String(url).endsWith('/graphics-agent') || init?.headers?.Accept !== 'application/x-ndjson') return real(url, init);
+        const text = 'My plan.\n```js\n' + code + '\n```', line = (o) => new TextEncoder().encode(JSON.stringify(o) + '\n'), wait = (ms) => new Promise((r) => setTimeout(r, ms));
+        return Promise.resolve(new Response(new ReadableStream({ async start(c) {
+          await wait(1200); c.enqueue(line({ type: 'sent' })); await wait(500); for (let i = 1; i < 6; i++) { c.enqueue(line({ type: 'thinking', chars: i * 90 })); await wait(300); }
+          for (let i = 0; i < 60; i++) { c.enqueue(line({ type: 'text', text: text.slice(text.length * i / 60, text.length * (i + 1) / 60) })); await wait(200); }
+          c.enqueue(line({ type: 'done', status: 200, data: { code, apiCalls: 1, diagnostics: { queueMs: 1, startMs: 1700, thinkMs: 1500, writeMs: 12000 } } })); c.close();
+        } }), { headers: { 'Content-Type': 'application/x-ndjson' } }));
+      };
+    }, code);
+    await page.getByTitle('AI Animate', { exact: true }).click(); await make(page, 'a cartoon of a fish', 'Fast');
+    const progress = page.getByRole('group', { name: 'Progress of Drawing 1' }), began = Date.now(); await progress.getByText('Waiting for the AI to begin').waitFor(); await progress.getByText('Thinking about the drawing').waitFor(); await progress.getByText(/Writing the code · \d+ lines/).waitFor(); await progress.getByText(/left \(estimate\)/).waitFor();
+    const rough = page.getByLabel('Rough preview of Drawing 1'); await rough.waitFor({ timeout: 12000 }); const roughAt = Date.now() - began, coloured = () => rough.evaluate((c) => { const d = c.getContext('2d').getImageData(0, 0, 640, 360).data; let n = 0; for (let i = 0; i < d.length; i += 4) if (d[i + 3] > 200) n++; return n; }).catch(() => 0);
+    await until(async () => (await coloured()) > 500 || coloured(), 'the rough preview paints'); await page.screenshot({ path: `${out}/live.png` }); assert.equal(await page.getByRole('button', { name: 'Add to timeline' }).count(), 0, 'an unfinished drawing cannot be added');
+    await page.getByText('The AI sees').waitFor(); const doneAt = Date.now() - began; console.log(`rough preview after ${roughAt} ms, finished after ${doneAt} ms`); assert.ok(roughAt < doneAt - 2000); assert.equal(await rough.count(), 0);
+    await page.getByText('Details', { exact: true }).click(); await page.getByText('until it began 2 s, thinking 2 s, writing 12 s', { exact: false }).waitFor(); await page.getByRole('button', { name: 'Add to timeline' }).click(); await row(page).waitFor(); assert.equal(ai.calls.length, 1, 'only the check'); assert.deepEqual(errors, []); await page.context().close();
   }), section('video', async () => {
     // A transparent drawing over the user's own video, with a real imported file.
     const src = `${out}/own.mp4`; execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'color=c=0x20a050:s=1280x720:r=30:d=4', '-pix_fmt', 'yuv420p', src]);
@@ -160,14 +189,14 @@ try {
     // The preview plays video in its own element, so the colour is read from the screen.
     const box = await page.locator('canvas').evaluateAll((all) => { const r = all.find((c) => c.width === 1280 && c.height === 720).getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height }; });
     const seen = async (x, y) => [...execFileSync('ffmpeg', ['-v', 'error', '-i', '-', '-vf', `crop=2:2:${Math.round(box.x + x / 1280 * box.w)}:${Math.round(box.y + y / 720 * box.h)}`, '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'], { input: await page.screenshot() }).subarray(0, 3)].join();
-    let base; await until(async () => { await page.getByTitle(/Next frame|Step forward/i).first().click(); await page.waitForTimeout(300); base = await seen(60, 60); return Number(base.split(',')[1]) > 100 || base; }, 'the video is in the preview');
-    await page.getByTitle('AI Animate', { exact: true }).click(); ai.reply = (p) => (p === '' ? { json: { code: BALL, apiCalls: 1 } } : undefined); await page.getByLabel('Background').selectOption('none'); await page.getByLabel('Duration').selectOption('3'); await make(page, 'a ball', 'Fast'); await page.getByText('The reviewer sees').waitFor(); assert.equal(ai.calls.length, 2);
+    let base; await until(async () => { base = await seen(60, 60); return Number(base.split(',')[1]) > 100 || base; }, 'the first frame of the video appears without a click');
+    await page.getByTitle('AI Animate', { exact: true }).click(); ai.reply = (p) => (p === '' ? { json: { code: BALL, apiCalls: 1 } } : undefined); await page.getByLabel('Background').selectOption('none'); await page.getByLabel('Duration').selectOption('3'); await make(page, 'a ball', 'Fast'); await page.getByText('The AI sees').waitFor(); assert.equal(ai.calls.length, 2);
     await page.getByRole('button', { name: 'Add to timeline' }).click(); await until(async () => near(await seen(640, 360), ball) || seen(640, 360), 'the subject is on the video'); assert.ok(near(await seen(60, 60), base), 'the video shows around it'); await page.screenshot({ path: `${out}/over-video.png` });
     const file = await exportFile(page, 'over-video'); assert.ok(near(at(file, 640, 360), ball) && near(at(file, 60, 60), base), `exported: ${at(file, 640, 360)} and ${at(file, 60, 60)}`); assert.deepEqual(errors, []); await page.context().close();
   }), section('specks', async () => {
     // Exported frames against the same frames before encoding. A speck is a clear error where the picture itself is smooth.
     const { page, ai } = await open(); ai.reply = (p) => (p === '' ? { json: { code: SWING, apiCalls: 1 } } : undefined); await page.getByTitle('AI Animate', { exact: true }).click(); await page.getByLabel('Duration').selectOption('3'); await make(page, 'x', 'Fast');
-    await page.getByText('The reviewer sees').waitFor(); await page.getByRole('button', { name: 'Add to timeline' }).click(); await row(page).waitFor(); const started = Date.now(), file = await exportFile(page, 'specks'), took = Date.now() - started, counts = [];
+    await page.getByText('The AI sees').waitFor(); await page.getByRole('button', { name: 'Add to timeline' }).click(); await row(page).waitFor(); const started = Date.now(), file = await exportFile(page, 'specks'), took = Date.now() - started, counts = [];
     for (const f of [14, 29, 44, 59, 74, 89]) {
       const png = execFileSync('ffmpeg', ['-v', 'error', '-i', file, '-vf', `select=eq(n\\,${f})`, '-frames:v', '1', '-f', 'image2pipe', '-c:v', 'png', '-'], { maxBuffer: 1 << 25 }).toString('base64');
       counts.push(await page.evaluate(async ([png, code, t]) => {

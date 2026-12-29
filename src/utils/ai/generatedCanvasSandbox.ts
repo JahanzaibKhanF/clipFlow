@@ -285,7 +285,8 @@ export class GeneratedCanvasSandbox {
     });
   }
 
-  load(code: string): Promise<SandboxResult> { this.reported = false; return this.call({ cmd: "load", code }); }
+  /** `quiet`: failing is expected (a drawing that is still being written), so nothing goes to the console. */
+  load(code: string, quiet = false): Promise<SandboxResult> { this.reported = quiet; return this.call({ cmd: "load", code }); }
   /** Renders draw(ctx, t, authoring w, authoring h), rasterized at outWidth x outHeight. */
   render(t: number, outWidth = this.width, outHeight = this.height): Promise<SandboxResult> {
     const fit = Math.min(1, MAX_OUTPUT_EDGE / Math.max(outWidth, outHeight));

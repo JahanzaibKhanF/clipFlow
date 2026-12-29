@@ -140,7 +140,9 @@ export class CanvasEngine {
       // wasn't ready yet at the moment _drawFrame() first ran would stay
       // blank/frozen indefinitely, since drawImage() on a not-yet-ready
       // video silently no-ops rather than erroring.
-      if (this._state === "paused") this._drawFrame();
+      // Not `=== "paused"`: a fresh engine is "idle" until the first play, and
+      // "ended" after the last frame, and nothing redraws it then either.
+      if (this._state !== "playing") this._drawFrame();
       this._emitBufferedRanges();
     };
     vid.addEventListener("waiting", markWaiting);

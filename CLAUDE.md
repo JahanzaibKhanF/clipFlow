@@ -68,7 +68,8 @@ Graphics agent (page: `/experiments/graphics-agent`)
 
 AI Animate (panel in `/editor`, development only)
 - `src/utils/ai/animateJob.ts`: the job outside React: make, change, cancel, error sentences. No network or DOM code
-- `src/utils/ai/animateBrowser.ts`: its fetch, sandbox rendering and tab storage
+- `src/utils/ai/animateBrowser.ts`: its fetch, live stream and sandbox rendering; `animateStore.ts`: the last 20 drawings (IndexedDB)
+- `src/utils/ai/roughCode.ts`: makes unfinished code runnable for the rough preview; `animateTimes.ts`: estimates
 - `src/components/panels/AiAnimatePanel.tsx`: the panel
 
 Sandbox
@@ -125,6 +126,6 @@ PLAYWRIGHT_MODULE=/tmp/clipflow-test-tools/node_modules/playwright/index.mjs \
 BASE_URL=http://localhost:3000 node tests/ai-generated-canvas.browser.mjs
 ```
 - `ONLY=core,portrait,errors,stacking,authoring` picks sections. All five pass. Run them side by side to save time.
-- `tests/ai-animate.browser.mjs`: `ONLY=flow,change,errors,mobile,transparent,video,specks`. Fake replies.
+- `tests/ai-animate.browser.mjs`: `ONLY=flow,change,errors,mobile,transparent,live,video,specks`. Fake replies.
 - `ai-live.mjs`, `ai-real-video.browser.mjs`, `ai-inference-bench.mjs` and `scripts/ai-*benchmark.mjs`
   make real model calls. Run them only on purpose.

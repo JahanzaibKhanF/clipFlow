@@ -1,0 +1,604 @@
+{
+ "prompt": "a cat running across the video",
+ "mode": "Fast",
+ "seconds": 91,
+ "firstRough": 63,
+ "firstDrawing": 79,
+ "used": {
+  "writer": 2,
+  "reviewer": 1
+ },
+ "details": [
+  "Drawing 1 gemini-4-hydrogen: daily limit, 1 s",
+  "Drawing 1 gemini-3.8-flash: no answer yet, a backup was asked as well, 31 s",
+  "Drawing 1 gemini-3.6-flash: ok, 45 s queue 0 s, until it began 25 s, thinking 0 s, writing 19 s, 338 lines",
+  "AI check gemini-3.5-flash-lite: ok, 12 s"
+ ],
+ "errors": [
+  ""
+ ],
+ "drawings": [
+  {
+   "id": "1798549949223-1-first 1",
+   "name": "Drawing 1",
+   "prompt": "a cat running across the video",
+   "seconds": 6,
+   "said": "black cat with green eyes and a red mark on its ear",
+   "run": "1798549949223-1",
+   "createdAt": 1798550026363
+  }
+ ],
+ "seen": [
+  {
+   "s": 1,
+   "progress": [],
+   "notice": [
+    "Planning…"
+   ]
+  },
+  {
+   "s": 2,
+   "progress": [
+    "Waiting for the AI to begin About 1 min left (estimate)"
+   ],
+   "notice": [
+    "Drawing…",
+    "The main AI has used up today's free limit, using a backup."
+   ]
+  },
+  {
+   "s": 4,
+   "progress": [
+    "Waiting for the AI to begin About 1 min left (estimate)"
+   ],
+   "notice": [
+    "Drawing…",
+    "The main AI has used up today's free limit, using a backup."
+   ]
+  },
+  {
+   "s": 5,
+   "progress": [
+    "Waiting for the AI to begin About 1 min left (estimate)"
+   ],
+   "notice": [
+    "Drawing…",
+    "The main AI has used up today's free limit, using a backup."
+   ]
+  },
+  {
+   "s": 7,
+   "progress": [
+    "Waiting for the AI to begin About 1 min left (estimate)"
+   ],
+   "notice": [
+    "Drawing…",
+    "The main AI has used up today's free limit, using a backup."
+   ]
+  },
+  {
+   "s": 8,
+   "progress": [
+    "Waiting for the AI to begin About 1 min left (estimate)"
+   ],
+   "notice": [
+    "Drawing…",
+    "The main AI has used up today's free limit, using a backup."
+   ]
+  },
+  {
+   "s": 10,
+   "progress": [
+    "Waiting for the AI to begin About 1 min left (estimate)"
+   ],
+   "notice": [
+    "Drawing…",
+    "The main AI has used up today's free limit, using a backup."
+   ]
+  },
+  {
+   "s": 11,
+   "progress": [
+    "Waiting for the AI to begin About 1 min left (estimate)"
+   ],
+   "notice": [
+    "Drawing…",
+    "The main AI has used up today's free limit, using a backup."
+   ]
+  },
+  {
+   "s": 13,
+   "progress": [
+    "Waiting for the AI to begin About 1 min left (estimate)"
+   ],
+   "notice": [
+    "Drawing…",
+    "The main AI has used up today's free limit, using a backup."
+   ]
+  },
+  {
+   "s": 14,
+   "progress": [
+    "Waiting for the AI to begin About 1 min left (estimate)"
+   ],
+   "notice": [
+    "Drawing…",
+    "The main AI has used up today's free limit, using a backup."
+   ]
+  },
+  {
+   "s": 16,
+   "progress": [
+    "Waiting for the AI to begin About 1 min left (estimate)"
+   ],
+   "notice": [
+    "Drawing…",
+    "The main AI has used up today's free limit, using a backup."
+   ]
+  },
+  {
+   "s": 17,
+   "progress": [
+    "Waiting for the AI to begin About 1 min left (estimate)"
+   ],
+   "notice": [
+    "Drawing…",
+    "The main AI has used up today's free limit, using a backup."
+   ]
+  },
+  {
+   "s": 19,
+   "progress": [
+    "Waiting for the AI to begin About 1 min left (estimate)"
+   ],
+   "notice": [
+    "Drawing…",
+    "The main AI has used up today's free limit, using a backup."
+   ]
+  },
+  {
+   "s": 20,
+   "progress": [
+    "Waiting for the AI to begin About 1 min left (estimate)"
+   ],
+   "notice": [
+    "Drawing…",
+    "The main AI has used up today's free limit, using a backup."
+   ]
+  },
+  {
+   "s": 22,
+   "progress": [
+    "Waiting for the AI to begin About 1 min left (estimate)"
+   ],
+   "notice": [
+    "Drawing…",
+    "The main AI has used up today's free limit, using a backup."
+   ]
+  },
+  {
+   "s": 23,
+   "progress": [
+    "Waiting for the AI to begin About 1 min left (estimate)"
+   ],
+   "notice": [
+    "Drawing…",
+    "The main AI has used up today's free limit, using a backup."
+   ]
+  },
+  {
+   "s": 25,
+   "progress": [
+    "Waiting for the AI to begin About 1 min left (estimate)"
+   ],
+   "notice": [
+    "Drawing…",
+    "The main AI has used up today's free limit, using a backup."
+   ]
+  },
+  {
+   "s": 27,
+   "progress": [
+    "Waiting for the AI to begin About 1 min left (estimate)"
+   ],
+   "notice": [
+    "Drawing…",
+    "The main AI has used up today's free limit, using a backup."
+   ]
+  },
+  {
+   "s": 28,
+   "progress": [
+    "Waiting for the AI to begin About 1 min left (estimate)"
+   ],
+   "notice": [
+    "Drawing…",
+    "The main AI has used up today's free limit, using a backup."
+   ]
+  },
+  {
+   "s": 30,
+   "progress": [
+    "Waiting for the AI to begin About 1 min left (estimate)"
+   ],
+   "notice": [
+    "Drawing…",
+    "The main AI has used up today's free limit, using a backup."
+   ]
+  },
+  {
+   "s": 31,
+   "progress": [
+    "Waiting for the AI to begin About 1 min left (estimate)"
+   ],
+   "notice": [
+    "Drawing…",
+    "The main AI has used up today's free limit, using a backup."
+   ]
+  },
+  {
+   "s": 33,
+   "progress": [
+    "Waiting for the AI to begin About 1 min left (estimate)"
+   ],
+   "notice": [
+    "Drawing…",
+    "The main AI has used up today's free limit, using a backup."
+   ]
+  },
+  {
+   "s": 34,
+   "progress": [
+    "Waiting for the AI to begin About 1 min left (estimate)"
+   ],
+   "notice": [
+    "Drawing…",
+    "The main AI is busy, using a backup."
+   ]
+  },
+  {
+   "s": 36,
+   "progress": [
+    "Waiting for the AI to begin About 1 min left (estimate)"
+   ],
+   "notice": [
+    "Drawing…",
+    "The main AI is busy, using a backup."
+   ]
+  },
+  {
+   "s": 37,
+   "progress": [
+    "Waiting for the AI to begin About 1 min left (estimate)"
+   ],
+   "notice": [
+    "Drawing…",
+    "The main AI is busy, using a backup."
+   ]
+  },
+  {
+   "s": 39,
+   "progress": [
+    "Waiting for the AI to begin About 1 min left (estimate)"
+   ],
+   "notice": [
+    "Drawing…",
+    "The main AI is busy, using a backup."
+   ]
+  },
+  {
+   "s": 40,
+   "progress": [
+    "Waiting for the AI to begin About 1 min left (estimate)"
+   ],
+   "notice": [
+    "Drawing…",
+    "The main AI is busy, using a backup."
+   ]
+  },
+  {
+   "s": 42,
+   "progress": [
+    "Waiting for the AI to begin About 1 min left (estimate)"
+   ],
+   "notice": [
+    "Drawing…",
+    "The main AI is busy, using a backup."
+   ]
+  },
+  {
+   "s": 43,
+   "progress": [
+    "Waiting for the AI to begin About 50 seconds left (estimate)"
+   ],
+   "notice": [
+    "Drawing…",
+    "The main AI is busy, using a backup."
+   ]
+  },
+  {
+   "s": 45,
+   "progress": [
+    "Waiting for the AI to begin About 50 seconds left (estimate)"
+   ],
+   "notice": [
+    "Drawing…",
+    "The main AI is busy, using a backup."
+   ]
+  },
+  {
+   "s": 46,
+   "progress": [
+    "Waiting for the AI to begin About 50 seconds left (estimate)"
+   ],
+   "notice": [
+    "Drawing…",
+    "The main AI is busy, using a backup."
+   ]
+  },
+  {
+   "s": 48,
+   "progress": [
+    "Waiting for the AI to begin About 50 seconds left (estimate)"
+   ],
+   "notice": [
+    "Drawing…",
+    "The main AI is busy, using a backup."
+   ]
+  },
+  {
+   "s": 49,
+   "progress": [
+    "Waiting for the AI to begin About 50 seconds left (estimate)"
+   ],
+   "notice": [
+    "Drawing…",
+    "The main AI is busy, using a backup."
+   ]
+  },
+  {
+   "s": 51,
+   "progress": [
+    "Waiting for the AI to begin About 50 seconds left (estimate)"
+   ],
+   "notice": [
+    "Drawing…",
+    "The main AI is busy, using a backup."
+   ]
+  },
+  {
+   "s": 52,
+   "progress": [
+    "Waiting for the AI to begin About 40 seconds left (estimate)"
+   ],
+   "notice": [
+    "Drawing…",
+    "The main AI is busy, using a backup."
+   ]
+  },
+  {
+   "s": 54,
+   "progress": [
+    "Waiting for the AI to begin About 40 seconds left (estimate)"
+   ],
+   "notice": [
+    "Drawing…",
+    "The main AI is busy, using a backup."
+   ]
+  },
+  {
+   "s": 56,
+   "progress": [
+    "Waiting for the AI to begin About 40 seconds left (estimate)"
+   ],
+   "notice": [
+    "Drawing…",
+    "The main AI is busy, using a backup."
+   ]
+  },
+  {
+   "s": 57,
+   "progress": [
+    "Waiting for the AI to begin About 40 seconds left (estimate)"
+   ],
+   "notice": [
+    "Drawing…",
+    "The main AI is busy, using a backup."
+   ]
+  },
+  {
+   "s": 59,
+   "progress": [
+    "Writing the code · 1 lines About 40 seconds left (estimate)"
+   ],
+   "notice": [
+    "Drawing…",
+    "The main AI is busy, using a backup."
+   ]
+  },
+  {
+   "s": 60,
+   "progress": [
+    "Writing the code · 21 lines About 40 seconds left (estimate)"
+   ],
+   "notice": [
+    "Drawing…",
+    "The main AI is busy, using a backup."
+   ]
+  },
+  {
+   "s": 62,
+   "progress": [
+    "Writing the code · 50 lines About 40 seconds left (estimate)"
+   ],
+   "notice": [
+    "Drawing…",
+    "The main AI is busy, using a backup."
+   ]
+  },
+  {
+   "s": 63,
+   "progress": [
+    "Writing the code · 82 lines About 30 seconds left (estimate) Rough preview. Parts are still missing."
+   ],
+   "notice": [
+    "Drawing…",
+    "The main AI is busy, using a backup."
+   ]
+  },
+  {
+   "s": 65,
+   "progress": [
+    "Writing the code · 108 lines About 20 seconds left (estimate) Rough preview. Parts are still missing."
+   ],
+   "notice": [
+    "Drawing…",
+    "The main AI is busy, using a backup."
+   ]
+  },
+  {
+   "s": 66,
+   "progress": [
+    "Writing the code · 129 lines About 20 seconds left (estimate) Rough preview. Parts are still missing."
+   ],
+   "notice": [
+    "Drawing…",
+    "The main AI is busy, using a backup."
+   ]
+  },
+  {
+   "s": 68,
+   "progress": [
+    "Writing the code · 150 lines About 20 seconds left (estimate) Rough preview. Parts are still missing."
+   ],
+   "notice": [
+    "Drawing…",
+    "The main AI is busy, using a backup."
+   ]
+  },
+  {
+   "s": 69,
+   "progress": [
+    "Writing the code · 183 lines About 20 seconds left (estimate) Rough preview. Parts are still missing."
+   ],
+   "notice": [
+    "Drawing…",
+    "The main AI is busy, using a backup."
+   ]
+  },
+  {
+   "s": 71,
+   "progress": [
+    "Writing the code · 217 lines About 20 seconds left (estimate) Rough preview. Parts are still missing."
+   ],
+   "notice": [
+    "Drawing…",
+    "The main AI is busy, using a backup."
+   ]
+  },
+  {
+   "s": 72,
+   "progress": [
+    "Writing the code · 241 lines About 20 seconds left (estimate) Rough preview. Parts are still missing."
+   ],
+   "notice": [
+    "Drawing…",
+    "The main AI is busy, using a backup."
+   ]
+  },
+  {
+   "s": 74,
+   "progress": [
+    "Writing the code · 269 lines About 20 seconds left (estimate) Rough preview. Parts are still missing."
+   ],
+   "notice": [
+    "Drawing…",
+    "The main AI is busy, using a backup."
+   ]
+  },
+  {
+   "s": 75,
+   "progress": [
+    "Writing the code · 295 lines About 10 seconds left (estimate) Rough preview. Parts are still missing."
+   ],
+   "notice": [
+    "Drawing…",
+    "The main AI is busy, using a backup."
+   ]
+  },
+  {
+   "s": 77,
+   "progress": [
+    "Writing the code · 323 lines About 10 seconds left (estimate) Rough preview. Parts are still missing."
+   ],
+   "notice": [
+    "Drawing…",
+    "The main AI is busy, using a backup."
+   ]
+  },
+  {
+   "s": 79,
+   "progress": [],
+   "notice": [
+    "Looking at the drawing…",
+    "The main AI is busy, using a backup."
+   ]
+  },
+  {
+   "s": 80,
+   "progress": [],
+   "notice": [
+    "Looking at the drawing…",
+    "The main AI is busy, using a backup."
+   ]
+  },
+  {
+   "s": 82,
+   "progress": [],
+   "notice": [
+    "Looking at the drawing…",
+    "The main AI is busy, using a backup."
+   ]
+  },
+  {
+   "s": 83,
+   "progress": [],
+   "notice": [
+    "Looking at the drawing…",
+    "The main AI is busy, using a backup."
+   ]
+  },
+  {
+   "s": 85,
+   "progress": [],
+   "notice": [
+    "Looking at the drawing…",
+    "The main AI is busy, using a backup."
+   ]
+  },
+  {
+   "s": 86,
+   "progress": [],
+   "notice": [
+    "Looking at the drawing…",
+    "The main AI is busy, using a backup."
+   ]
+  },
+  {
+   "s": 88,
+   "progress": [],
+   "notice": [
+    "Looking at the drawing…",
+    "The main AI is busy, using a backup."
+   ]
+  },
+  {
+   "s": 89,
+   "progress": [],
+   "notice": [
+    "Looking at the drawing…",
+    "The main AI is busy, using a backup."
+   ]
+  }
+ ]
+}

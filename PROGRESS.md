@@ -1,3 +1,13 @@
+## 2026-12-29: AI Animate, less waiting (branch `feat/ai-animate`)
+
+- Fast thinks less, and a free backup is asked as well when a model stays silent for 30 s; the first finished drawing
+  wins. Best makes its three drawings at the same time and shows them side by side; the AI only suggests.
+- Live progress (waiting, thinking, writing, lines), an estimate and a rough preview of the unfinished code.
+- The last 20 drawings stay in the browser (IndexedDB), for guests too, with delete and undo. No model names outside "Details".
+- Fixed: the paused preview stayed black after importing a video (`CanvasEngine` redrew only when "paused", not "idle").
+- One live run: 79 s until the drawing, but a simple one (about 5 of 10) from the second backup. Whether less thinking keeps the
+  quality of the main model is not proven yet. 6 writer calls (4 gave nothing), 1 reviewer call, cost $0.
+
 ## 2026-12-29: AI Animate inside the editor (branch `feat/ai-animate`)
 
 - New development-only panel "AI Animate" in `/editor`: describe an animation, watch it being made, add it at the
