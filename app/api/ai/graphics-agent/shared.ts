@@ -4,6 +4,8 @@ import { ProviderError } from '../../../../src/server/ai/providers';
 import { isFreeModel } from '../../../../src/utils/ai/graphicsLoop';
 
 export const MAX_CODE = 60000;
+/** Longest "make it ..." request for an existing graphic. */
+export const MAX_CHANGE = 500;
 export const MAX_IMAGE_B64 = 300000;
 /** 8 frames over one repeat of the movement plus one full-size frame. */
 export const MAX_LOOK_IMAGES = 9;

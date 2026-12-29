@@ -158,7 +158,7 @@ export default function PropertiesPanel() {
           <EmptyState
             icon={<MousePointerClick size={19} strokeWidth={1.7} />}
             title="Generated canvas layer"
-            hint="Move, resize, rotate or trim it directly on the canvas or timeline. No other properties here yet."
+            hint="Move, resize, rotate or trim it directly on the canvas or timeline. To change the drawing itself, open AI Animate."
           />
         </PanelBody>
       </PanelShell>

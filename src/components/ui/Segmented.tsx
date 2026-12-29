@@ -43,6 +43,7 @@ export default function Segmented<T extends string>({
         return (
           <button
             key={v}
+            type="button"
             role="tab"
             aria-selected={active}
             onClick={() => onChange(v)}

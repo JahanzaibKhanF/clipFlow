@@ -30,6 +30,7 @@ import EmptyState from "../ui/EmptyState";
 
 const AiDirectorPanel = dynamic(() => import("./AiDirectorPanel"), { loading: () => <p className="p-4 text-xs text-ink-secondary">Opening AI Director…</p> });
 
+const AiAnimatePanel = dynamic(() => import("./AiAnimatePanel"), { loading: () => <p className="p-4 text-xs text-ink-secondary">Opening AI Animate…</p> });
 export default function MediaPanel({ activeTab, pendingTemplate }: { activeTab: string; pendingTemplate?: Template }) {
   const app = useAppDetailsContext();
   const {
@@ -45,6 +46,7 @@ export default function MediaPanel({ activeTab, pendingTemplate }: { activeTab: 
 
   // Route templates tab directly to TemplatesPanel
   if (activeTab === "ai") return <AiDirectorPanel />;
+  if (activeTab === "aianimate") return <AiAnimatePanel />;
   if (activeTab === "templates") return <TemplatesPanel initialTemplate={pendingTemplate} />;
   if (activeTab === "recent") return <RecentProjectsPanel />;
   if (activeTab === "shapes") return <ShapesPanel />;

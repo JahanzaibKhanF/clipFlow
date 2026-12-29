@@ -33,8 +33,13 @@ export type LoopResult<F> = {
 export type LoopOptions<F> = {
   /** In order of preference; the next one is used when one cannot answer. */
   writers: string[]; reviewers: string[]; takes?: number; maxRounds?: number; maxWriterCalls?: number; maxReviewerCalls?: number;
+  /** Pauses before asking a busy model again; none means the next model at once. */
+  busyWaits?: number[]; signal?: AbortSignal;
   random?: () => number; wait?: (ms: number) => Promise<unknown>; onUpdate?: (soFar: LoopResult<F>) => void;
 };
+/** In this order; the next one is used when one cannot answer. Free models only. */
+export const FREE_WRITERS = ["gemini::gemini-4-hydrogen", "gemini::gemini-3.8-flash", "gemini::gemini-3.6-flash", "gemini::gemini-helium"];
+export const FREE_REVIEWERS = ["gemini::gemini-3.5-flash-lite", "openrouter::particle-ai/particle-1:free"];
 export const TAKES = 3, MAX_ROUNDS = 3, FIXES_PER_ROUND = 2, BUSY_WAIT_MS = 60000, FRAMES_PER_CYCLE = 8, LOOP_SECONDS = 3;
 
 /** Free only: OpenRouter ids ending in ":free" (never its auto-router) and Gemini models on the free list. */
@@ -75,19 +80,20 @@ export async function runGraphicsLoop<F>(steps: LoopSteps<F>, opts: LoopOptions<
   const models = { writer: opts.writers, reviewer: opts.reviewers }, max = { writer: opts.maxWriterCalls ?? 10, reviewer: opts.maxReviewerCalls ?? 40 };
   const out: LoopResult<F> = { firsts: [], ranking: [], rankedBecause: "", rounds: [], calls: { writer: 0, reviewer: 0 } };
   const update = () => opts.onUpdate?.({ ...out, firsts: [...out.firsts], rounds: [...out.rounds] });
-  const finished = new Set<string>();
+  const finished = new Set<string>(), busyWaits = opts.busyWaits ?? [BUSY_WAIT_MS, BUSY_WAIT_MS * 2];
 
   /** Tries a model again when that can help (longer pauses when it is busy), then the next model. */
   async function ask<T>(kind: "writer" | "reviewer", what: string, notes: string[], step: (model: string) => Promise<Reply<T>>): Promise<{ value: T; by: string } | null> {
     for (const model of models[kind]) {
       for (let attempt = 0; attempt < 3 && !finished.has(model); attempt++) {
+        if (opts.signal?.aborted) return null;
         if (out.calls[kind] >= max[kind]) { notes.push(`${what}: ${kind} call limit reached`); return null; }
         const r = await step(model); out.calls[kind] += r.calls;
         if (r.ok) return { value: r.value, by: model };
         notes.push(`${what} by ${model}: ${r.error}`);
         if (r.stop) finished.add(model);
         if (r.slow || (!r.busy && attempt === 1)) break;
-        if (r.busy && !r.stop && attempt < 2) await wait(BUSY_WAIT_MS * (attempt + 1));
+        if (r.busy && !r.stop) { if (attempt >= busyWaits.length) break; await wait(busyWaits[attempt]); }
       }
     }
     return null;

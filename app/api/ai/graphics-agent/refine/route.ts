@@ -1,7 +1,7 @@
 import { createProvider, selection, publicError, ProviderError } from '../../../../../src/server/ai/providers';
 import { noteDailyLimit, takeFreeSlot } from '../../../../../src/server/ai/geminiQuota';
 import { FIXES_PER_ROUND, readChanges, readGood, readProblems } from '../../../../../src/utils/ai/graphicsLoop';
-import { MAX_CODE, MAX_IMAGE_B64, HELPERS_DESCRIPTION, CODE_RULES, CODE_FORMAT, MAX_LOOK_IMAGES, WRITER_MAX_CHARS, extractCode, freeOnly, localOnly, writerSettings, writerTimeout } from '../shared';
+import { MAX_CHANGE, MAX_CODE, MAX_IMAGE_B64, HELPERS_DESCRIPTION, CODE_RULES, CODE_FORMAT, MAX_LOOK_IMAGES, WRITER_MAX_CHARS, extractCode, freeOnly, localOnly, writerSettings, writerTimeout } from '../shared';
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
@@ -28,6 +28,16 @@ const FIX_SYSTEM = `You wrote a Canvas 2D animation as one JavaScript function d
 This is a small, careful repair, not a new version. Solve only the numbered problems (or the error), completely enough that the difference is clearly visible. Everything listed as GOOD, and every part nobody criticised, must look and move exactly as before: copy that code unchanged, keep its numbers, colours and order, and do not rename, tidy or rewrite it. If one part must move, check every part attached to it. Before answering, work through the coordinates at two or three moments to make sure that parts still join and nothing new is broken.
 
 First write one line per numbered problem, saying concretely what you changed in the code:
+CHANGED 1: <what you changed>
+Then the complete source, changed and unchanged parts together.
+
+${HELPERS_DESCRIPTION} ${CODE_RULES} ${CODE_FORMAT}`;
+// Used when the user asks for a change to a graphic that is already on the timeline.
+const CHANGE_SYSTEM = `You wrote a Canvas 2D animation as one JavaScript function draw(ctx, t, w, h), looping every 3 seconds, on a 640 by 360 canvas. You will see the original request, your current code and one change the user wants now. You may also get the rendered frames: 8 in time order over one repeat of the movement, then one full-size frame.
+
+Make exactly that change, everywhere it applies and strongly enough that anyone sees it at once. Everything else must look and move exactly as before: copy that code unchanged, keep its numbers, colours and order, and do not rename, tidy or rewrite it. If something must move differently, check every part attached to it, and keep a whole number of repeats per loop.
+
+First write one line saying concretely what you changed in the code:
 CHANGED 1: <what you changed>
 Then the complete source, changed and unchanged parts together.
 
@@ -67,7 +77,9 @@ export async function POST(request: Request) {
     const parsedBody = JSON.parse(body);
     const { prompt, code, model, provider, maxCalls } = parsedBody;
     const runError = typeof parsedBody.runError === 'string' ? parsedBody.runError.slice(0, 500) : '';
-    const problems = (readProblems(parsedBody.problems) ?? []).slice(0, FIXES_PER_ROUND), good = readGood(parsedBody.good), textOnly = !!runError || problems.length > 0;
+    const problems = (readProblems(parsedBody.problems) ?? []).slice(0, FIXES_PER_ROUND), good = readGood(parsedBody.good);
+    const change = typeof parsedBody.change === 'string' ? parsedBody.change.trim() : '', textOnly = !!runError || !!change || problems.length > 0;
+    if (change.length > MAX_CHANGE) throw new ProviderError('input', `Describe the change in at most ${MAX_CHANGE} characters.`, 400);
     image = parsedBody.image; imageWidth = parsedBody.imageWidth; imageHeight = parsedBody.imageHeight;
     if (typeof prompt !== 'string' || !prompt.trim() || prompt.length > 1000 || typeof model !== 'string' || model.length > 200) throw new ProviderError('input', 'Enter a prompt and select an available model.', 400);
     if (typeof code !== 'string' || !code.trim()) throw new ProviderError('input', 'Missing current code to refine.', 400);
@@ -85,13 +97,13 @@ export async function POST(request: Request) {
     client = createProvider(chosen.provider, signal);
     await client.validate(chosen.model);
 
-    const task = `Original request: ${prompt}\n\nCurrent code:\n${code}\n\n${[runError && `The code did not run. Error: ${runError}`, good.length && `GOOD, must stay as it is:\n${good.map((g) => `- ${g}`).join('\n')}`, problems.length && `Problems to solve:\n${problems.map((p, i) => `${i + 1}. ${p.part}: ${p.wrong} Fix: ${p.fix}`).join('\n')}`].filter(Boolean).join('\n\n')}`;
+    const task = `Original request: ${prompt}\n\nCurrent code:\n${code}\n\n${[change && `Change the user wants now: ${change}`, runError && `The code did not run. Error: ${runError}`, good.length && `GOOD, must stay as it is:\n${good.map((g) => `- ${g}`).join('\n')}`, problems.length && `Problems to solve:\n${problems.map((p, i) => `${i + 1}. ${p.part}: ${p.wrong} Fix: ${p.fix}`).join('\n')}`].filter(Boolean).join('\n\n')}`;
     const attempt = async () => {
       await takeFreeSlot(chosen.provider, chosen.model, request.signal);
       apiCalls++;
       const response = client!.generate(textOnly ? {
         model: chosen.model, ...writerSettings(chosen.provider),
-        messages: [{ role: 'system', content: FIX_SYSTEM }, { role: 'user', content: frames.length ? [{ type: 'text', text: task }, ...frames.map((url) => ({ type: 'image_url' as const, image_url: { url } }))] : task }],
+        messages: [{ role: 'system', content: change && !runError ? CHANGE_SYSTEM : FIX_SYSTEM }, { role: 'user', content: frames.length ? [{ type: 'text', text: task }, ...frames.map((url) => ({ type: 'image_url' as const, image_url: { url } }))] : task }],
       } : {
         model: chosen.model,
         messages: [
@@ -126,7 +138,7 @@ export async function POST(request: Request) {
 
     if (result.truncated) throw new ProviderError('incomplete', 'The assistant reached its output limit before finishing.', 502);
     let parsed: unknown, changes: string[] | undefined;
-    if (textOnly) { const { code: fixed, before } = extractCode(result.raw); changes = readChanges(before, problems.length); parsed = { critique: '', satisfied: false, code: fixed }; }
+    if (textOnly) { const { code: fixed, before } = extractCode(result.raw); changes = readChanges(before, change ? 1 : problems.length); parsed = { critique: '', satisfied: false, code: fixed }; }
     else try { parsed = JSON.parse(result.raw); } catch { throw new ProviderError('invalid_response', 'The assistant did not return valid JSON.', 502); }
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new ProviderError('invalid_response', 'The assistant response was not a JSON object.', 502);
     const { critique, satisfied, code: nextCode } = parsed as Record<string, unknown>;

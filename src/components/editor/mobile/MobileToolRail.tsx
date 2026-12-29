@@ -19,6 +19,7 @@ export interface MobileTool {
 // activeTab or one of the special keys "assets" / "edit".
 export const MOBILE_TOOLS: MobileTool[] = [
   { key: "ai", label: "AI Director", Icon: Sparkles, view: "ai" },
+  ...(process.env.NODE_ENV === "development" ? [{ key: "aianimate", label: "AI Animate", Icon: Wand2, view: "aianimate" }] : []),
   { key: "media",       label: "Media",     Icon: Film,              view: "media" },
   { key: "edit",        label: "Edit",      Icon: SlidersHorizontal, view: "edit" },
   { key: "text",        label: "Text",      Icon: Type,              view: "text" },

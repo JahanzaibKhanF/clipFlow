@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { v4 as uuidv4 } from 'uuid';
 import { AUTHOR_WIDTH, AUTHOR_HEIGHT, IFRAME_SRC_DOC, type SandboxResult } from './sandbox';
 import { apiErrorText, loopPhase, shouldKeepPlaying } from './loop';
-import { LOOP_SECONDS, cycleTimes, isFreeModel, runGraphicsLoop, type Blind, type Drawing, type FixRound, type LoopResult, type Problem, type Reply } from '@/utils/ai/graphicsLoop';
+import { FREE_REVIEWERS, FREE_WRITERS, LOOP_SECONDS, cycleTimes, isFreeModel, runGraphicsLoop, type Blind, type Drawing, type FixRound, type LoopResult, type Problem, type Reply } from '@/utils/ai/graphicsLoop';
 import { writePendingHandoff } from '@/utils/ai/generatedCanvasHandoff';
 
 const SAMPLE_TIMES = [0.25, 0.75, 1.25, 1.75, 2.25, 2.75];
@@ -14,9 +14,6 @@ const SHEET_COLS = 2, SHEET_CELL_W = AUTHOR_WIDTH, SHEET_CELL_H = AUTHOR_HEIGHT,
 
 /** `look`: what a separate reviewer gets, 8 frames over one repeat of the movement plus one full-size frame. */
 type Frames = { thumbs: string[]; sheet: string; look: string[] };
-// Used in this order when the chosen one cannot answer. Free models only (see isFreeModel).
-const BACKUP_WRITERS = ['gemini::gemini-4-hydrogen', 'gemini::gemini-3.8-flash', 'gemini::gemini-3.6-flash', 'gemini::gemini-helium'];
-const BACKUP_REVIEWERS = ['gemini::gemini-3.5-flash-lite', 'openrouter::particle-ai/particle-1:free'];
 type Round = { n: number; label?: string; by?: string; blind?: Blind; fix?: FixRound<Frames>; runError?: string; best?: boolean; code: string; critique?: string; satisfied?: boolean; thumbs: string[]; diagnostics: object };
 
 export default function GraphicsAgentExperiment() {
@@ -189,7 +186,7 @@ export default function GraphicsAgentExperiment() {
       rank: (list, by) => { setStatus('Ranking the versions…'); return step('/review', { mode: 'rank', reviewer: by, sets: list.map((f) => f.look) }, (d) => ({ order: d.order as number[], why: d.why as string })); },
       review: (f, { blind, tried }, by) => { setStatus('Reviewing…'); return step('/review', { mode: 'review', reviewer: by, sets: [f.look], blind, tried }, (d) => ({ good: d.good as string[], problems: d.problems as Problem[] })); },
       compare: (a, b, by) => { setStatus('Comparing old and new…'); return step('/review', { mode: 'compare', reviewer: by, sets: [a.look, b.look] }, (d) => d.verdict as { better: 0 | 1 | null; clearly: boolean; why: string }); },
-    }, { writers: order(model, BACKUP_WRITERS), reviewers: order(reviewer, BACKUP_REVIEWERS), onUpdate: showLoop });
+    }, { writers: order(model, FREE_WRITERS), reviewers: order(reviewer, FREE_REVIEWERS), onUpdate: showLoop });
     showLoop(result);
     if (result.final) await renderRound(result.final.code);
     if (result.stopped) setError(result.stopped); else if (result.final) setError('');

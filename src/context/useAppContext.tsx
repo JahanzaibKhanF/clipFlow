@@ -123,6 +123,7 @@ export const AppContextProvider = ({ children }: { children: React.ReactNode }) 
       if (historyRef.current.past.length > HISTORY_LIMIT) historyRef.current.past.shift();
       historyRef.current.future = [];
       lastCommittedRef.current = snapshot();
+      debounceRef.current = null;
     }, 600);
     return () => { if (debounceRef.current) clearTimeout(debounceRef.current); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -150,8 +151,12 @@ export const AppContextProvider = ({ children }: { children: React.ReactNode }) 
   }, [snapshot, applySnapshot, generatedCanvasesDetails]);
 
   const undo = useCallback(() => {
-    if (debounceRef.current) { clearTimeout(debounceRef.current); debounceRef.current = null; }
     const { past, future } = historyRef.current;
+    // An edit still waiting for the debounce is a step of its own: undo it, not the one before it too.
+    if (debounceRef.current) {
+      clearTimeout(debounceRef.current); debounceRef.current = null;
+      if (lastCommittedRef.current) { past.push(lastCommittedRef.current); future.length = 0; }
+    }
     if (past.length === 0) return;
     const prevSnap = past.pop()!;
     future.push(snapshot());
