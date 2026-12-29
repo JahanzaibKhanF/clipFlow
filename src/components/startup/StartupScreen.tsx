@@ -97,7 +97,8 @@ export default function StartupScreen({ onStart, onResumeProject, resuming, resu
   };
 
   useEffect(() => {
-    if (!user) return;
+    // Signed out: the list belongs to somebody else now.
+    if (!user) { setRecentProjects([]); setTab("create"); return; }
     setLoadingRecent(true);
     setRecentError(null);
     fetch("/api/projects")

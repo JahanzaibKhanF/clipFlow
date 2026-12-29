@@ -1,6 +1,7 @@
 "use client";
 
 import { createContext, useCallback, useContext, useEffect, useState, ReactNode } from "react";
+import { toast } from "react-toastify";
 
 export interface AuthUser {
   id: string;
@@ -16,7 +17,10 @@ interface AuthContextValue {
   error: string | null;
   signup: (email: string, password: string, displayName?: string) => Promise<boolean>;
   login: (email: string, password: string) => Promise<boolean>;
-  logout: () => Promise<void>;
+  /** False: the server could not be reached and the session still exists. */
+  logout: () => Promise<boolean>;
+  /** The server no longer knows this session. */
+  sessionExpired: () => void;
   clearError: () => void;
   authModalOpen: boolean;
   authModalReason: string | null;
@@ -27,6 +31,9 @@ interface AuthContextValue {
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
+
+const SESSION_TOAST = "clipflow-session";
+const OFFLINE = "Could not reach the server. Check your connection and try again.";
 
 async function parseJsonSafe(res: Response) {
   try {
@@ -46,26 +53,34 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     let cancelled = false;
-    // Check the session in the background while the project picker is usable.
-    // Bound slow responses so starting or resuming a project cannot hang.
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 6000);
-    (async () => {
+    let timer: ReturnType<typeof setTimeout>;
+    let controller: AbortController | undefined;
+    // Check the session in the background while the project picker is usable. Slow answers are cut off so
+    // that starting a project cannot hang. A failed check does not mean "signed out": tell the user, and
+    // ask again until there is an answer, because without it nothing is saved.
+    const check = async (attempt: number) => {
+      const own = controller = new AbortController(), bound = setTimeout(() => own.abort(), attempt ? 20000 : 6000);
       try {
-        const res = await fetch("/api/auth/me", { signal: controller.signal });
+        const res = await fetch("/api/auth/me", { signal: own.signal });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const data = await parseJsonSafe(res);
-        if (!cancelled) setUser(data.user ?? null);
+        if (cancelled) return;
+        setUser((now) => now ?? data.user ?? null);
+        toast.dismiss(SESSION_TOAST);
       } catch {
-        if (!cancelled) setUser(null);
+        if (cancelled) return;
+        if (!attempt) toast.warn("Could not check your sign-in. You are working as a guest until it works again.", { toastId: SESSION_TOAST, autoClose: false });
+        timer = setTimeout(() => check(attempt + 1), Math.min(30000, 5000 * (attempt + 1)));
       } finally {
-        clearTimeout(timeout);
+        clearTimeout(bound);
         if (!cancelled) setLoading(false);
       }
-    })();
+    };
+    void check(0);
     return () => {
       cancelled = true;
-      clearTimeout(timeout);
-      controller.abort();
+      clearTimeout(timer);
+      controller?.abort();
     };
   }, []);
 
@@ -75,7 +90,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ email, password, displayName }),
-    });
+    }).catch(() => null);
+    if (!res) { setError(OFFLINE); return false; }
     const data = await parseJsonSafe(res);
     if (!res.ok) {
       setError(data.error ?? "Could not create account.");
@@ -92,7 +108,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ email, password }),
-    });
+    }).catch(() => null);
+    if (!res) { setError(OFFLINE); return false; }
     const data = await parseJsonSafe(res);
     if (!res.ok) {
       setError(data.error ?? "Could not sign in.");
@@ -104,9 +121,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const logout = useCallback(async () => {
-    await fetch("/api/auth/logout", { method: "POST" });
+    const res = await fetch("/api/auth/logout", { method: "POST" }).catch(() => null);
+    if (!res?.ok) { toast.error("Could not sign you out. Check your connection and try again."); return false; }
     setUser(null);
+    return true;
   }, []);
+  const sessionExpired = useCallback(() => setUser(null), []);
 
   const clearError = useCallback(() => setError(null), []);
 
@@ -126,7 +146,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   return (
     <AuthContext.Provider
       value={{
-        user, loading, error, signup, login, logout, clearError,
+        user, loading, error, signup, login, logout, sessionExpired, clearError,
         authModalOpen, authModalReason, authModalMode, promptLogin, closeAuthModal,
       }}
     >
