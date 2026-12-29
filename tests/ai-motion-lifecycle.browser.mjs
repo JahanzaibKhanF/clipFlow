@@ -24,7 +24,7 @@ try{
  await page.getByTitle('Play (Space)',{exact:true}).click();await page.waitForTimeout(300);await page.getByTitle('Pause (Space)',{exact:true}).click();
  await page.waitForFunction(()=>Array.from(document.querySelectorAll('canvas')).some(c=>c.width===320&&c.height===180&&c.getContext('2d').getImageData(100,100,1,1).data[1]>180));
  async function still(){if(await page.getByTitle('Pause (Space)',{exact:true}).count())await page.getByTitle('Pause (Space)',{exact:true}).click();await page.getByTitle('Go to start',{exact:true}).click();await page.waitForTimeout(250);}
- async function capture(name){const data=await page.evaluate(()=>{const c=Array.from(document.querySelectorAll('canvas')).find(c=>c.width===320&&c.height===180),a=c.getContext('2d').getImageData(0,0,320,180).data;let red=0,sx=0;for(let i=0;i<a.length;i+=4)if(a[i]>180&&a[i+1]<80&&a[i+2]<80&&a[i+3]>200){red++;sx+=(i/4)%320;}return {red,x:red?sx/red:null,png:c.toDataURL()};});await writeFile(`${out}/${name}.png`,Buffer.from(data.png.split(',')[1],'base64'));delete data.png;return data;}
+ async function capture(name){const data=await page.evaluate(()=>{const c=Array.from(document.querySelectorAll('canvas')).find(c=>c.width===320&&c.height===180),a=c.getContext('2d').getImageData(0,0,320,180).data;const rows=new Set();let red=0,sx=0,area=0;for(let i=0;i<a.length;i+=4)area+=Math.max(0,a[i]-a[i+1])/255;for(let i=0;i<a.length;i+=4)if(a[i]>180&&a[i+1]<80&&a[i+2]<80&&a[i+3]>200){red++;sx+=(i/4)%320;rows.add(Math.floor(i/1280));}return {red,area,rows:rows.size,x:red?sx/red:null,png:c.toDataURL()};});await writeFile(`${out}/${name}.png`,Buffer.from(data.png.split(',')[1],'base64'));delete data.png;return data;}
  await still();
  const box=await page.locator('canvas').first().boundingBox();await page.mouse.click(box.x+box.width/2,box.y+box.height/2);
  // Exercise offsets from a nonzero base and a scaled footprint, as the manual inspector does.
@@ -37,7 +37,10 @@ try{
  await writeFile(`${out}/position-debug.json`,JSON.stringify({original,start,geometry,contexts},null,2));
  assert.ok(Math.abs(start.x-(original.x-geometry.baseX))<2,JSON.stringify({original,start,geometry}));
  const seek=page.getByTitle('Seek',{exact:true}),seekBox=await seek.boundingBox();
- for(const [t,name,expected] of [[1.5,'middle',original.x-geometry.baseX+geometry.farX/2],[3,'end',original.x-geometry.baseX+geometry.farX]]){await seek.click({position:{x:seekBox.width*t/5,y:seekBox.height/2}});await page.waitForTimeout(250);const frame=await capture(name);assert.equal(frame.red,original.red,'Foreground must stay fully visible');assert.ok(Math.abs(frame.x-expected)<3,JSON.stringify({t,frame,expected}));}
+ // The clip moves by parts of a pixel, so its left and right edge columns are covered partly, and differently at every
+ // place. Counting pixels above a colour limit then jumps by up to a column; the covered area stays the same. A quarter
+ // of one column is allowed: losing a single column of the foreground fails.
+ for(const [t,name,expected] of [[1.5,'middle',original.x-geometry.baseX+geometry.farX/2],[3,'end',original.x-geometry.baseX+geometry.farX]]){await seek.click({position:{x:seekBox.width*t/5,y:seekBox.height/2}});await page.waitForTimeout(250);const frame=await capture(name);assert.ok(Math.abs(frame.area-original.area)<original.rows/4,`Foreground must stay fully visible: ${frame.area}, before ${original.area}`);assert.ok(Math.abs(frame.x-expected)<3,JSON.stringify({t,frame,expected}));}
  await still();await page.getByTitle('Play (Space)',{exact:true}).click();await page.waitForTimeout(500);await page.getByTitle('Pause (Space)',{exact:true}).click();const playback=await capture('playback');assert.ok(playback.x>start.x+5);
  await page.getByRole('button',{name:'Undo',exact:true}).click();await still();const undone=await capture('undone');assert.deepEqual(undone,original);
  await page.locator('body').click({position:{x:10,y:10}});await page.keyboard.press('Control+Shift+Z');await still();assert.deepEqual(await capture('redone'),start);

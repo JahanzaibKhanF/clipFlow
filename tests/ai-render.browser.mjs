@@ -22,7 +22,7 @@ const out=process.argv[3]||'/tmp/director-frames';await mkdir(out,{recursive:tru
 const live=process.argv[2]?JSON.parse(await readFile(process.argv[2],'utf8')):null;
 const browser=await chromium.launch({executablePath:process.env.CHROME_PATH||'/bin/google-chrome',headless:true,args:['--no-sandbox']});
 try {
- const page=await browser.newPage();await page.goto('http://localhost:3000');
+ const page=await browser.newPage();await page.goto((process.env.BASE_URL||'http://localhost:3000'));
  const result=await page.evaluate(async ({editor,compositor,live})=>{
   const {applyPlan}=await import(editor),{compositeFrame}=await import(compositor);
   const canvas={width:1280,height:720}, empty={clips:[],texts:[],images:[],blurs:[],shapes:[],brushes:[],audio:[],effects:[],layerOrder:[],totalTime:5};

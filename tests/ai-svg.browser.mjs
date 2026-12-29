@@ -62,6 +62,6 @@ try {
  await page.getByRole('button',{name:'restart',exact:true}).click();
  await page.screenshot({path:'/tmp/svg-experiment-preview.png'});
  unsafe=true;await page.getByRole('button',{name:'Generate',exact:true}).click();
- await page.getByRole('alert').waitFor();assert.equal(await page.locator('iframe').count(),0);
+ await page.getByRole('alert').filter({hasText:'Unsupported SVG element'}).waitFor();assert.equal(await page.locator('iframe').count(),0);
  assert.equal(result.rejections,37);console.log('PASS SVG parsing, sanitizer safety, bounds and actual SMIL playback:',result);
 }finally{await browser.close();}

@@ -18,6 +18,9 @@ const media = (name, ...args) => { const file = `${out}/${run}-${name}`; execFil
 const video = (size, colour, seconds) => ['-f', 'lavfi', '-i', `color=c=${colour}:s=${size}:r=30:d=${seconds}`, '-f', 'lavfi', '-i', `sine=440:d=${seconds}`, '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac'];
 const FILES = { 'port.mp4': media('port.mp4', ...video('360x640', '0x20a040', 3)), 'land.mp4': media('land.mp4', ...video('640x360', '0x2040c0', 4)), 'red.png': media('red.png', '-f', 'lavfi', '-i', 'color=c=0xe02020:s=400x300', '-frames:v', '1'), 'song.mp3': media('song.mp3', '-f', 'lavfi', '-i', 'sine=300:d=1') };
 async function until(check, what, ms = 20000) { let last; const end = Date.now() + ms; while (Date.now() < end) { last = await check(); if (last === true) return; await new Promise((r) => setTimeout(r, 120)); } assert.fail(`${what}: ${JSON.stringify(last)}`); }
+const query = async (text, params = []) => (await (await fetch(fake + '/sql', { method: 'POST', body: JSON.stringify({ query: text, params: params.map(String) }) })).json()).rows;
+/** The users for whom this cloud file is marked for deletion. */
+const marks = async (id) => (await query('SELECT user_id FROM cloud_deletions WHERE public_id = $1', [id])).flat();
 /** A fresh browser profile. The file picker returns files from the browser's private file system, whose handles behave like real ones. */
 async function open(options = {}) {
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, acceptDownloads: true, extraHTTPHeaders: { 'x-nf-client-connection-ip': 'browser-' + run }, ...options }), page = await context.newPage(); page.setDefaultTimeout(20000); page.dialogs = []; page.errors = [];
@@ -52,7 +55,7 @@ try {
     for (const [method, body] of [['GET'], ['PUT', { projectJson: {} }], ['DELETE']]) assert.equal((await api(page, '/api/projects/' + theirs, body, method)).status, 404, method);
     // Naming somebody else's cloud file in one's own project must not get it deleted.
     const mine = (await api(page, '/api/projects', { projectJson: { clips: [...json.clips, { bgRemoved: { publicId: own } }] } })).data.project.id; await api(page, '/api/projects/' + mine, { projectJson: json }, 'PUT'); await api(page, '/api/projects/' + mine, undefined, 'DELETE');
-    await until(async () => (await external()).some((e) => e.form?.public_id === own), 'the own file is deleted'); assert.ok(!(await external()).some((e) => e.form?.public_id === file), 'the file of the other user is not');
+    assert.deepEqual(await marks(own), [thief.id], 'the own file is marked for deletion'); assert.deepEqual(await marks(file), [], 'the file of the other user is not'); assert.ok(!(await external()).some((e) => [own, file].includes(e.form?.public_id)), 'nothing is deleted at once');
     assert.equal((await api(page, '/api/projects/not-an-id')).status, 404);
     // Signing in twice in the same second.
     const twice = await Promise.all([1, 2, 3].map(() => api(page, '/api/auth/login', { email: thief.email, password: 'password-1' }))); assert.deepEqual(twice.map((r) => r.status), [200, 200, 200]);
@@ -142,7 +145,7 @@ try {
     await panel.getByRole('button', { name: 'Delete all' }).click(); await panel.getByText(/0 of 5/).waitFor(); assert.deepEqual(await names(), ['theirs.mp4']); assert.match(page.dialogs.at(-1), /Delete all 4 exported videos.*projects are not touched/); assert.equal((await api(page, '/api/projects')).data.projects.length, 1); assert.deepEqual(page.errors, []);
   }),
   section('limits', async () => {
-    const page = await open(), owner = (await account(page, 'limits')).email, wrong = 'Incorrect email or password.', sqlRun = (query, params = []) => fetch(fake + '/sql', { method: 'POST', body: JSON.stringify({ query, params }) });
+    const page = await open(), owner = (await account(page, 'limits')).email, wrong = 'Incorrect email or password.';
     const send = async (path, ip, body) => { const r = await fetch(base + path, { method: 'POST', headers: { 'x-nf-client-connection-ip': ip + run }, body: JSON.stringify(body) }); return { status: r.status, wait: +r.headers.get('retry-after'), error: (await r.json()).error, cookie: r.headers.get('set-cookie') }; };
     const user = (ip, password, email = owner) => send('/api/auth/login', ip, { email, password }), admin = (ip, password) => send('/api/admin/login', ip, { password }), count = (list, status) => list.filter((r) => r.status === status).length;
     // 20 guesses at the same moment: five are checked, and then even the right password has to wait.
@@ -156,13 +159,47 @@ try {
     // One account, many addresses: 20 in all (five were used above, the right one was given back).
     const spread = []; for (let i = 0; i < 17; i++) spread.push((await user('e' + i, 'guess')).status); assert.equal(spread.filter((s) => s === 401).length, 15); assert.equal(spread.at(-1), 429);
     // Right passwords never add up, and the wait ends.
-    const second = (await account(page, 'limits2')).email; for (let i = 0; i < 25; i++) assert.equal((await user('f', 'password-1', second)).status, 200); await sqlRun("UPDATE login_attempts SET ends_at = now() - interval '1 second'"); assert.equal((await user('a', 'password-1')).status, 200, 'after the wait');
+    const second = (await account(page, 'limits2')).email; for (let i = 0; i < 25; i++) assert.equal((await user('f', 'password-1', second)).status, 200); await query("UPDATE login_attempts SET ends_at = now() - interval '1 second'"); assert.equal((await user('a', 'password-1')).status, 200, 'after the wait');
     // Admin.
     const tries = await Promise.all(Array.from({ length: 9 }, () => admin('g', 'guess'))); assert.deepEqual([count(tries, 401), count(tries, 429)], [5, 4]); const blocked = await admin('g', 'test-admin'); assert.equal(blocked.status, 429); assert.equal(blocked.cookie, null); assert.equal((await admin('h', 'test-admin')).status, 200);
     // What a person sees, and nothing readable is stored.
     const seen = await open({ extraHTTPHeaders: { 'x-nf-client-connection-ip': 'g' + run } }); await seen.goto(base + '/settings'); await seen.locator('input[type=password]').fill('test-admin'); await seen.keyboard.press('Enter'); await seen.getByText(/Too many attempts. Try again in/).waitFor(); await seen.screenshot({ path: `${out}/limit-admin.png` });
-    const rows = (await (await sqlRun('SELECT key FROM login_attempts')).json()).rows.flat(); assert.ok(rows.length && rows.every((k) => /^[0-9a-f]{64}$/.test(k)));
+    const rows = (await query('SELECT key FROM login_attempts')).flat(); assert.ok(rows.length && rows.every((k) => /^[0-9a-f]{64}$/.test(k)));
+  }),
+  section('cloud', async () => {
+    // Bug 30. A cloud copy without a clip is only marked, unmarked by undo, and deleted after a week if no project uses it.
+    const page = await open(), me = await account(page, 'cloud'), file = (n) => `clipflow/bg-removed/${me.id}/${n}`, json = (...names) => ({ projectJson: { clips: names.map((n) => ({ bgRemoved: { publicId: file(n) } })) } });
+    const id = (await api(page, '/api/projects', json('a', 'b'))).data.project.id, put = (...names) => api(page, '/api/projects/' + id, json(...names), 'PUT'), list = () => api(page, '/api/projects'), gone = async (n) => (await external()).filter((e) => e.form?.public_id === file(n)).length, older = (n, days) => query('UPDATE cloud_deletions SET marked_at = now() - make_interval(days => $2) WHERE public_id = $1', [file(n), days]);
+    await put('b'); assert.equal((await marks(file('a'))).length, 1); await put('a', 'b'); assert.equal((await marks(file('a'))).length, 0, 'undo takes the mark away');
+    await put('b'); await older('a', 6); await list(); assert.equal(await gone('a'), 0, 'kept for a week');
+    // Marked, old, but another project of the user has it: never deleted.
+    const second = (await api(page, '/api/projects', json())).data.project.id; await query("UPDATE projects SET project_json = $1::jsonb WHERE id = $2", [JSON.stringify(json('a').projectJson), second]); await older('a', 8); await list(); await until(async () => (await marks(file('a'))).length === 0, 'off the list'); assert.equal(await gone('a'), 0, 'a project uses it');
+    await api(page, '/api/projects/' + second, undefined, 'DELETE'); assert.equal((await marks(file('a'))).length, 1, 'deleting the project marks it'); await older('a', 8); await control({ cloudFail: true }); await list(); await until(async () => (await gone('a')) === 1, 'tried'); await page.waitForTimeout(300); await control({ cloudFail: false }); assert.equal((await marks(file('a'))).length, 1, 'a failed deletion is tried again later'); await older('a', 8); await list(); await until(async () => (await marks(file('a'))).length === 0, 'deleted'); assert.equal(await gone('a'), 2); assert.equal(await gone('b'), 0);
+    await api(page, '/api/bg-removed', { publicIds: [file('c'), 'clipflow/bg-removed/somebody/x'] }, 'DELETE'); assert.equal((await marks(file('c'))).length, 1); assert.equal((await marks('clipflow/bg-removed/somebody/x')).length, 0);
+  }), section('undo', async () => {
+    // Bug 27. Remove a background-removed clip, undo, reload: its copy in this browser is still there.
+    const page = await editor('undo'); await importFiles(page, 'port.mp4', 'land.mp4'); const id = await saved(page), json = await project(page, id), BLUE = [32, 64, 192], publicId = `clipflow/bg-removed/${page.user.id}/clip`; json.clips.find((c) => c.sourceFileName === 'port.mp4').bgRemoved = { assetId: 'asset', publicId, url: 'https://res.cloudinary.com/x' }; json.clips.find((c) => c.sourceFileName === 'land.mp4').bgRemoved = { assetId: 'asset2' }; await api(page, '/api/projects/' + id, { projectJson: json }, 'PUT');
+    const local = (add, assetId) => page.evaluate(([b, projectId, assetId]) => new Promise((ok) => { const r = indexedDB.open('clipflow-bg-removed', 1); r.onupgradeneeded = () => r.result.createObjectStore('clips', { keyPath: 'assetId' }).createIndex('projectId', 'projectId'); r.onsuccess = () => { const s = r.result.transaction('clips', 'readwrite').objectStore('clips'); if (b) s.put({ assetId, projectId, blob: new Blob([Uint8Array.from(atob(b), (c) => c.charCodeAt(0))], { type: 'video/mp4' }), createdAt: Date.now() - 120000 }); const q = s.count(); q.onsuccess = () => { r.result.close(); ok(q.result); }; }; }), [add, id, assetId]);
+    for (const [name, assetId] of [['port.mp4', 'asset'], ['land.mp4', 'asset2']]) await local((await readFile(FILES[name])).toString('base64'), assetId); await page.reload(); await ready(page); const green = async () => (await share(page, GREEN)) > .1; await until(green, 'the copy of this browser is shown').catch(async (e) => { await page.screenshot({ path: `${out}/undo.png` }); throw e; });
+    await page.getByText('port.mp4').first().click(); await page.keyboard.press('Delete'); await until(async () => !(await green()), 'the clip is gone'); await page.getByTitle('Seek', { exact: true }).click(); await until(async () => (await share(page, BLUE)) > .1, 'the second clip has its copy too'); await page.getByTitle('Go to start', { exact: true }).click(); await until(async () => (await project(page, id)).clips.length === 1, 'saved without it'); assert.equal((await marks(publicId)).length, 1); await page.waitForTimeout(500);
+    await page.keyboard.press('Control+z'); await until(green, 'undo brings it back'); await until(async () => (await project(page, id)).clips.length === 2, 'saved again'); assert.equal((await marks(publicId)).length, 0); assert.equal(await local(), 2, 'the local copy was not deleted'); await page.reload(); await ready(page); await until(green, 'still there after a reload'); assert.deepEqual(page.errors, []);
+  }), section('othertab', async () => {
+    // Signing in or out in another tab is noticed when this tab gets the focus, without touching its work.
+    const page = await open(), focus = (p) => p.evaluate(() => window.dispatchEvent(new Event('focus'))), signedIn = (p) => p.locator('button[aria-haspopup=menu]').count(); await start(page); await page.getByRole('button', { name: /Continue as guest/ }).click(); await ready(page); await addText(page); await addText(page); await page.screenshot({ path: `${out}/othertab0.png` }); assert.equal(await texts(page), 2);
+    const other = await page.context().newPage(); await other.goto(base + '/editor'); await account(other, 'tab-a'); await focus(page); await saved(page); assert.equal(await texts(page), 2, 'the work of the guest is still there, and saved'); const id = new URL(page.url()).searchParams.get('project'); assert.equal((await project(page, id)).texts.length, 2);
+    await api(other, '/api/auth/logout', {}); await addText(page); await focus(page); await page.getByText(/signed out in another tab/).waitFor(); assert.equal(await texts(page), 3); await page.screenshot({ path: `${out}/othertab.png` });
+    // Another account: the open project must not be saved into it.
+    await account(other, 'tab-b'); await focus(page); await page.getByText(/Another account is signed in now/).waitFor(); await addText(page); await page.waitForTimeout(5500); assert.equal(await texts(page), 4); assert.equal((await api(other, '/api/projects')).data.projects.length, 0, 'nothing went into the other account');
+    await api(other, '/api/auth/login', { email: `tab-a-${run}@test.invalid`, password: 'password-1' }); await focus(page); await until(async () => (await project(page, id)).texts.length === 4, 'the first account again: saved'); assert.deepEqual(page.errors, []);
   }),
   // next section
   ]);
+  // Alone, because it acts on the whole server: the table for the limits is missing.
+  if (!only || only.includes('notable')) await section('notable', async () => {
+    const page = await open(), me = await account(page, 'notable'), owner = me.email, user = (ip, password) => fetch(base + '/api/auth/login', { method: 'POST', headers: { 'x-nf-client-connection-ip': ip + run }, body: JSON.stringify({ email: owner, password }) }).then((r) => r.status);
+    await control({ missing: 'login_attempts' }); try {
+      for (let i = 0; i < 8; i++) assert.equal(await user('x', 'password-1'), 200, 'sign-in works'); const bad = []; for (let i = 0; i < 6; i++) bad.push(await user('y', 'guess')); assert.deepEqual(bad, [401, 401, 401, 401, 401, 429], 'still limited by this server'); assert.equal(await user('x', 'password-1'), 200);
+      await control({ missing: 'cloud_deletions' }); const id = (await api(page, '/api/projects', { projectJson: { clips: [{ bgRemoved: { publicId: `clipflow/bg-removed/${me.id}/z` } }] } })).data.project.id; assert.equal((await api(page, '/api/projects/' + id, { projectJson: {} }, 'PUT')).status, 200, 'saving works'); assert.equal((await api(page, '/api/projects')).status, 200);
+    } finally { await control({ missing: '' }); }
+  });
 } finally { await browser.close(); }

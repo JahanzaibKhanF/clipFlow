@@ -20,7 +20,7 @@ const live=process.argv[2]?JSON.parse(await readFile(process.argv[2],'utf8')):nu
 const out=process.argv[3]||'/tmp/parts-frames';await mkdir(out,{recursive:true});
 const browser=await chromium.launch({executablePath:'/bin/google-chrome',headless:true,args:['--no-sandbox']});
 try{
- const page=await browser.newPage();await page.goto('http://localhost:3000');
+ const page=await browser.newPage();await page.goto((process.env.BASE_URL||'http://localhost:3000'));
  const results=await page.evaluate(async ({urls,live,liveTimes})=>{
   const {compileDrawing}=await import(urls['ai/drawingCompiler']),{applyPlan}=await import(urls['ai/editorPlan']),{compositeFrame}=await import(urls.compositeFrame);
   const canvas={width:1280,height:720},empty={clips:[],texts:[],images:[],blurs:[],shapes:[],brushes:[],audio:[],effects:[],layerOrder:[],totalTime:5};
