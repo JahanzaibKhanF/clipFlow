@@ -1,0 +1,103 @@
+# Bug check of the editor (2026-12-29, branch `fix/editor-bugs`)
+
+Accounts, projects, saving, media, export and browser storage, tested like a new user in real Chrome and read in the
+code. The real database, Cloudinary, Google and the AI models were never used: the tests run the real API routes on a
+throwaway in-memory Postgres, and every other outgoing request is recorded and answered with a fake
+(`tests/support/`). Cost $0.
+
+"File" is where the cause was, in the code before the fix (`d616e10`).
+
+## Serious
+| # | Bug and how to repeat it | File | State |
+| --- | --- | --- | --- |
+| 1 | A user could delete another user's background-removed cloud video: save a project that names its `publicId`, then remove it. | `app/api/projects/[id]/route.ts`, `collectBgPublicIds` | Fixed `da3b932` |
+| 2 | Google sign-in accepted unverified addresses, and could open the wrong account when a Google account changed its address. | `app/api/auth/google/callback/route.ts` | Fixed `da3b932` |
+| 3 | New project, keep editing during the first save: the saved copy was loaded over the newer edits (3 texts became 1). | `ClipFlowApp.tsx`, resume effect | Fixed `dc5dbfb` |
+| 4 | Edit, then reload or close within 4 s: the edit was lost without a warning. | `useProjectAutosave.ts`, `beforeunload` | Fixed `dc5dbfb` |
+| 5 | Edit while a slow save runs: "Saved" was shown although the edit was not saved. | `useProjectAutosave.ts`, `save` | Fixed `dc5dbfb` |
+| 6 | Open a project and press Ctrl+Z: everything disappeared. Undo after relinking emptied the media. | `useAppContext.tsx`, history | Fixed `dc5dbfb` |
+| 7 | Reopen a project with an image: the image was missing in the preview and in the export. | `MediaPanel.tsx` was the only place that loaded it | Fixed `8127414` |
+| 8 | Reopen an upright "Original" project: it became 1280x720 and the layout moved. | `Screen.tsx:43` | Fixed `dc5dbfb`, `8127414` |
+| 9 | Export in a browser that cannot write AAC (Chrome on Linux): no sound, no message. | `videoCodecSelect.ts`, `isAudioEncodingSupported` | Fixed `7cdf8f0` (Opus) |
+| 10 | Export with full browser storage: "Export failed" although the video was finished. | `renderVideo.ts:112`, `clientRender.ts:283, 866` | Fixed `d06ae24` |
+
+## Medium
+| # | Bug and how to repeat it | File | State |
+| --- | --- | --- | --- |
+| 11 | A failed save was not tried again until the next edit. | `useProjectAutosave.ts` | Fixed `dc5dbfb` |
+| 12 | Delete everything and reload: it was back. | `useProjectAutosave.ts` | Fixed `dc5dbfb` |
+| 13 | Sign out: the last edits were lost and the project stayed open. The next user got "Save failed" for ever. | `useAuthContext.tsx`, `ProfileMenu.tsx` | Fixed `dc5dbfb` |
+| 14 | Same project in two tabs: the older one overwrote the newer one silently. | `app/api/projects/[id]/route.ts` | Fixed `dc5dbfb` |
+| 15 | Database or network trouble while checking the session looked like being signed out. | `useAuthContext.tsx`, `app/api/auth/me` | Fixed `da3b932`, `93df5a4` |
+| 16 | Sign in without a connection: the button stayed on "Please wait". | `useAuthContext.tsx` | Fixed `93df5a4` |
+| 17 | The session ended on the server: "Save failed" for ever, no reason given. | `useProjectAutosave.ts` | Fixed `dc5dbfb` |
+| 18 | After signing out, the start screen still listed the projects of the last user. | `StartupScreen.tsx` | Fixed `93df5a4` |
+| 19 | New projects inherited the file links of all earlier ones: needless permission questions, wrong file with the same name. | `mediaHandleStore.ts` | Fixed `dc5dbfb` |
+| 20 | A text that ends at exactly 5 s became longer after reopening. | `ClipFlowApp.tsx` | Fixed `dc5dbfb` |
+| 21 | Importing an audio or unknown file did nothing, without a message. | `MediaPanel.tsx`, `mediaImportError` was never shown | Fixed `8127414` (message only) |
+| 22 | A broken video stayed in the library. | `addClipToTimeline.ts` | Fixed `8127414` |
+| 23 | Import several videos at once: the last one decided the size. | `addClipToTimeline.ts:47` | Fixed `8127414` |
+| 24 | A 4 s video exported as 5 s with a black end. | `useAppContext.tsx`, `totalTime` | Fixed `8127414` |
+| 25 | Relinking a file with another name: nothing happened, no message. | `MediaRelinkBanner.tsx` | Fixed `8127414` |
+| 26 | Export with missing media: black parts without a warning. | `RenderButton.tsx` | Fixed `d06ae24` |
+| 27 | Remove a background-removed clip, wait a minute, undo, reload: the local copy was gone. | `useBgRemovedRestore.ts:83` | Fixed `8127414`, read in the code, no test. The cloud copy is still deleted with the clip, see 30 |
+| 28 | On a phone the delete button of a project could not be seen, so the limit of 3 could not be solved. | `RecentProjectsPanel.tsx:166`, `StartupScreen.tsx:494` | Fixed `8127414` |
+| 29 | A wrong project id in the address gave a server error instead of "not found". | `app/api/projects/[id]/route.ts` | Fixed `da3b932` |
+| 30 | Removing a background-removed clip deletes its cloud copy at the next save. After undo it exists in this browser only. | `app/api/projects/[id]/route.ts` | Not fixed: needs delayed deletion on the server |
+
+## Low, not fixed
+- Several creates at the same moment pass the limit of 3 projects (8 at once made 5). The same small gap exists for two saves in the same instant.
+- If the answer to the very first save is lost, a second copy of the project can be created.
+- A cancelled export goes on in the background until it is finished, then it is thrown away.
+- All projects are called "Untitled project". The project count in the profile menu can be out of date.
+- Projects are buttons with a delete button inside (invalid HTML); the open project cannot be deleted from the panel.
+- Phone start screen: the "Sign in" button covers part of the title. Phone editor: the player bar is cut off.
+- Files placed in template slots must be located again after a reload. A broken template video becomes a silent 5 s clip.
+- "Exit template" clears everything without asking (undo works).
+- Two different files with the same name are linked to the same file.
+- A sign-in request with an empty body answers 500.
+- Background removal does not say so when its copy cannot be stored.
+- `project_history` in the database grows every time a project is opened.
+- File links and drawings belong to the browser, not to the account. On a shared computer the next user can see the
+  drawings. Exports are separated by account from now on; older ones have no owner and stay visible to everybody there.
+
+## Big changes, only listed
+Limit for wrong passwords, "forgot password", confirming the address at sign-up (without it, somebody can register the
+address of another person before that person uses Google), importing audio files, names and pictures for projects,
+relinking a renamed file, a safer admin cookie.
+
+## Storage of exported videos
+- The browser keeps the last 5 exports per account. Before an export that would remove an old one, ClipFlow names it with
+  date and size and offers "Download" and "Cancel". It is removed only after the new one is stored, or before if the storage is full.
+- "Recent" shows the exports, the space they use, the space of the whole site, and "Delete all".
+- Warning when less than 500 MB are left or more than 90% is used, there and before an export.
+- Projects and drawings are never deleted automatically.
+
+![Asking first, the list, full storage, missing media](export-and-storage.jpg)
+![Two tabs](two-tabs.jpg)
+![Phone: exports, and projects that can be deleted](phone.jpg)
+
+## Choices made without asking
+- Signing out saves and then closes the project.
+- Two versions of a project: saving stops until the user picks one. Nothing is merged.
+- A project deleted elsewhere is saved as a new one when its open copy is edited.
+- Opus instead of no sound, with a note, because some players cannot play it.
+- Audio import only got a clear message. It would be a new feature.
+
+## Tests
+`tests/project-saver.test.mjs`, `tests/export-storage.test.mjs` and `tests/editor-bugs.browser.mjs` (its header says how to
+start it; it refuses a server that does not use the fake database).
+
+| Check | Result |
+| --- | --- |
+| `tsc`, unit suite | Clean, 253 of 253 |
+| `editor-bugs` | 11 of 11 sections |
+| `ai-animate`, `ai-generated-canvas` | 8 of 8 and 5 of 5 sections |
+| `ai-export`, `ai-layout`, `ai-layout-ui`, `ai-parts`, `ai-procedural`, `ai-provider-led`, `ai-render`, `ai-simple`, `ai-video` | Pass, with test videos made for this run |
+| `ai-svg` | Passes sometimes: the test finds two "alert" elements, one from Next.js. Not related to this branch |
+| `ai-motion-lifecycle` | Fails by 1 pixel of 1824. The code before this branch fails the same way with the same test video |
+| `ai-real-video`, `ai-live` and the benchmarks | Not run: they call real models |
+
+Not tested: the real database, Cloudinary and Google; the system's file picker and permission question (the tests use
+the browser's private files); Firefox and Safari, including the FFmpeg export; a real phone; a storage that is really full
+(the test makes the write fail).

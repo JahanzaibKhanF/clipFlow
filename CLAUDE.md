@@ -37,7 +37,8 @@ prompt-specific rules.
 | --- | --- | --- | --- |
 | `main` | 1a55d67 | Same as the live site. A push to main deploys it | Editor, AI Director, providers |
 | `feat/graphics-agent-loop` | newest | Current base: Gemini, best of 3, accept or reject fixes | The whole loop |
-| `feat/ai-animate` | newest | From the loop branch: "AI Animate" panel inside the editor | Panel, job store, export fix |
+| `fix/editor-bugs` | newest | Newest work, from `feat/ai-animate`: saving, media, export fixes, export storage | Everything |
+| `feat/ai-animate` | d616e10 | From the loop branch: "AI Animate" panel inside the editor | Panel, job store, export fix |
 | `feat/graphics-agent-m3` | e9e718e | Works. Contained in the loop branch | Sandbox, canvas-code layer, preview, export |
 | `feat/graphics-agent-quality` | 4c56a3c | Only the fish improved. DO NOT MERGE | See below |
 | `feat/scene-builder` | 0de738f | Rejected: emoji-style pictures | See below |
@@ -84,6 +85,10 @@ Timeline layer
 - `src/context/useAppContext.tsx`: document state, undo/redo, `applyAiDocument` (one undo step)
 - `src/utils/zStack.ts`: stacking order; a LOWER zIndex is in FRONT
 
+Saving and storage
+- `src/utils/projectSaver.ts`: when and how a project is saved (no React); `useProjectAutosave.ts` connects it
+- `src/utils/recentVideosStore.ts`: exported videos in the browser, at most 5; never remove one the user was not told about
+
 Compositor and export
 - `src/utils/compositeFrame.ts`: draws every frame, for both preview and export
 - `src/components/preview/CompositorCanvas.tsx`: live preview
@@ -129,5 +134,7 @@ BASE_URL=http://localhost:3000 node tests/ai-generated-canvas.browser.mjs
 ```
 - `ONLY=core,portrait,errors,stacking,authoring` picks sections. All five pass. Run them side by side to save time.
 - `tests/ai-animate.browser.mjs`: `ONLY=flow,change,errors,mobile,transparent,live,video,specks`. Fake replies.
+- `editor-bugs.browser.mjs`: accounts, saving, media, export, storage on a fake database. Its header says how to start it.
+  Never point it, or any sign-up, at the owner's server: that one uses the real database.
 - `ai-live.mjs`, `ai-real-video.browser.mjs`, `ai-inference-bench.mjs` and `scripts/ai-*benchmark.mjs`
   make real model calls. Run them only on purpose.

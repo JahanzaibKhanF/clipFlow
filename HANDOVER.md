@@ -1,8 +1,8 @@
 # ClipFlow: project handover
 
 Last updated: **2026-12-29**. Start here, then read [CLAUDE.md](CLAUDE.md) (rules and key files) and the
-newest entry of [PROGRESS.md](PROGRESS.md). **A new session starts on the branch `feat/ai-animate`**; it contains
-`feat/graphics-agent-loop` and all work so far. "Current state" below is up to date. The numbered sections after
+newest entry of [PROGRESS.md](PROGRESS.md). **A new session starts on the branch `fix/editor-bugs`**; it contains
+`feat/ai-animate`, `feat/graphics-agent-loop` and all work so far. "Current state" below is up to date. The numbered sections after
 it were written on 2026-12-04 and still describe the editor and the AI Director correctly; where they differ
 from "Current state", this part wins.
 
@@ -24,6 +24,8 @@ It creates by code, not by generating pixels. No clipart, no fixed subjects, no 
 - **Timeline layer**: generated graphics can be moved, trimmed, resized, rotated, reordered, saved and exported.
 - **AI Animate** (`feat/ai-animate`): the same loop as a panel inside the editor, with "change it" and transparent
   backgrounds. See [docs/ai-audit/ai-animate](docs/ai-audit/ai-animate/README.md).
+- **Saving** (`fix/editor-bugs`): `src/utils/projectSaver.ts` holds the rules. Bugs found, fixed and still open:
+  [docs/ai-audit/editor-bugs](docs/ai-audit/editor-bugs/README.md).
 - **Tests**: unit tests without network, and browser tests of the real editor with fake replies.
 
 ## What did not work, and why
@@ -81,11 +83,12 @@ call logs: [docs/ai-audit/graphics-gemini](docs/ai-audit/graphics-gemini/README.
 6. Each request was run once. The scores say nothing yet about how steady the results are.
 
 ## Next steps, in this order
-1. On a new computer: set it up (below), stay on `feat/ai-animate`, run the unit tests, `tsc` and the browser tests.
+1. On a new computer: set it up (below), stay on `fix/editor-bugs`, run the unit tests, `tsc` and the browser tests.
 2. Run the "Next test" at the top of [PROGRESS.md](PROGRESS.md): normal against reduced thinking, then Best and "Change".
    At most 12 writer calls, after the daily limit has reset (about 13:00 Pakistan time).
-3. Full bug check: accounts, sign-in, save, reload, database, media.
-4. Lighter storage for exported videos.
+3. Check by hand what the bug check could not test (real Google sign-in, uploads, phone), then merge `fix/editor-bugs` into
+   `feat/ai-animate` when the owner says so.
+4. Open points of the bug check: limit for wrong passwords, forgotten password, confirming addresses.
 5. One-prompt assistant with a Simple view and a new design.
 6. Photo and video upload.
 7. 3D with Three.js.
@@ -100,7 +103,8 @@ accepted or rejected live. Nothing is merged; a push to `main` deploys the live 
 | --- | --- | --- |
 | `main` | 1a55d67 | Live site |
 | `feat/graphics-agent-loop` | newest | Base of the current work |
-| `feat/ai-animate` | newest | **Start here.** AI Animate panel, built on the loop branch |
+| `fix/editor-bugs` | newest | **Start here.** Bug fixes and export storage, built on `feat/ai-animate` |
+| `feat/ai-animate` | d616e10 | AI Animate panel, built on the loop branch |
 | `feat/graphics-agent-m3` | e9e718e | Timeline layer. Contained in the loop branch |
 | `feat/graphics-agent-quality` | 4c56a3c | Experiment, do not merge. Useful parts are listed in CLAUDE.md |
 | `feat/scene-builder` | 0de738f | Rejected. Useful parts are listed in CLAUDE.md |

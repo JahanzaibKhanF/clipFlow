@@ -1,3 +1,14 @@
+## 2026-12-29: Bug check of the editor (branch `fix/editor-bugs`, from `feat/ai-animate`)
+
+- Tested like a new user in real Chrome on a throwaway database with fake uploads. The real database, Cloudinary and the
+  AI models were not used. Cost $0.
+- 10 serious and 20 medium bugs found, 29 of them fixed. Lost work (first save, reload, slow save, undo after opening,
+  sign-out, two tabs), one way to delete another user's cloud video, images missing after reopening, exports without sound.
+- The saving rules are now in `src/utils/projectSaver.ts`, without React, with unit tests.
+- Exported videos: the last 5 stay in the browser. ClipFlow asks before an old one is removed, shows the space used, has
+  "Delete all" and warns when space is low.
+- All bugs, open ones too, with choices and test results: `docs/ai-audit/editor-bugs/README.md`.
+
 ## 2026-12-29: AI Animate, less waiting (branch `feat/ai-animate`)
 
 - A free backup is asked as well when a model stays silent (30 s, or 60 s with normal thinking); the first finished
@@ -22,8 +33,8 @@ Run it after the daily limit has reset, about 13:00 Pakistan time. At most 12 wr
 3. "Change" on one drawing: 1 call. The rest is a reserve for busy answers.
 
 ### After that, in this order
-1. Full bug check: accounts, sign-in, save, reload, database, media
-2. Lighter storage for exported videos
+1. Done: full bug check (`fix/editor-bugs`)
+2. Done: lighter storage for exported videos (`fix/editor-bugs`)
 3. One-prompt assistant with a Simple view and a new design
 4. Photo and video upload
 5. 3D with Three.js
