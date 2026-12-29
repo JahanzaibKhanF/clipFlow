@@ -113,7 +113,7 @@ start it; it refuses a server that does not use the fake database).
 | Check | Result |
 | --- | --- |
 | `tsc`, unit suite | Clean, 254 of 254 |
-| `editor-bugs` | 16 of 16 sections |
+| `editor-bugs` | 16 of 16 sections. In the full run, `storage` once waited 45 s for a download that did not come. Not explained; it did not come back in about 30 more runs. The test now keeps a picture if it does |
 | `ai-animate`, `ai-generated-canvas` | 8 of 8 and 5 of 5 sections |
 | `ai-export`, `ai-layout`, `ai-layout-ui`, `ai-motion-lifecycle`, `ai-parts`, `ai-procedural`, `ai-provider-led`, `ai-render`, `ai-simple`, `ai-svg`, `ai-video` | Pass, with the videos of `tests/support/media.mjs` |
 | `ai-real-video`, `ai-live` and the benchmarks | Not run: they call real models |

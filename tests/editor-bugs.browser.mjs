@@ -5,7 +5,7 @@
 //      CLOUDINARY_CLOUD_NAME=fake CLOUDINARY_API_KEY=fake CLOUDINARY_API_SECRET=fake GOOGLE_CLIENT_ID=fake GOOGLE_CLIENT_SECRET=fake
 //      NODE_OPTIONS="--import <repo>/tests/support/fake-services.mjs" npx next dev -p 3100
 //   3. BASE_URL=http://localhost:3100 PLAYWRIGHT_MODULE=... node tests/editor-bugs.browser.mjs
-// ONLY=api,google,... picks sections.
+// ONLY=api,google,... picks sections. One run at a time: "limits" and "notable" change things for the whole database.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { mkdir, readFile } from 'node:fs/promises';
@@ -38,7 +38,7 @@ const importFiles = async (page, ...names) => { await give(page, await bytes(...
 /** How many pixels of the preview have this colour, 0 to 1. */
 const share = (page, [r, g, b]) => page.evaluate(([r, g, b]) => { let best = 0; for (const c of document.querySelectorAll('canvas')) { if (c.width < 200 || c.height < 200) continue; try { const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let n = 0, all = 0; for (let i = 0; i < d.length; i += 40) { all++; if (Math.abs(d[i] - r) < 30 && Math.abs(d[i + 1] - g) < 30 && Math.abs(d[i + 2] - b) < 30) n++; } best = Math.max(best, n / all); } catch {} } return best; }, [r, g, b]);
 /** Exports the project; returns the size and streams of the downloaded file. */
-const exportVideo = async (page, before) => { const file = page.waitForEvent('download', { timeout: 45000 }); await page.getByRole('button', { name: 'Export', exact: true }).click(); await before?.(); const path = `${out}/${run}-${Math.random().toString(36).slice(2)}.mp4`; await (await file).saveAs(path); await page.getByText('Export complete!').waitFor(); const info = JSON.parse(execFileSync('ffprobe', ['-v', 'error', '-show_entries', 'stream=codec_type,codec_name:format=duration', '-of', 'json', path])); return { streams: info.streams.map((s) => s.codec_type).sort(), duration: +info.format.duration, path }; };
+const exportVideo = async (page, before) => { const file = page.waitForEvent('download', { timeout: 45000 }); await page.getByRole('button', { name: 'Export', exact: true }).click(); await before?.(); const path = `${out}/${run}-${Math.random().toString(36).slice(2)}.mp4`; await (await file.catch(async (e) => { await page.screenshot({ path: `${out}/export-timeout-${run}.png` }); throw e; })).saveAs(path); await page.getByText('Export complete!').waitFor(); const info = JSON.parse(execFileSync('ffprobe', ['-v', 'error', '-show_entries', 'stream=codec_type,codec_name:format=duration', '-of', 'json', path])); return { streams: info.streams.map((s) => s.codec_type).sort(), duration: +info.format.duration, path }; };
 const close = (page) => page.getByRole('button', { name: 'Close', exact: true }).click();
 const RED = [224, 32, 32], GREEN = [32, 160, 64];
 const ready = (page) => page.getByTitle('Media', { exact: true }).first().waitFor({ timeout: 45000 });
