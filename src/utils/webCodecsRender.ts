@@ -33,7 +33,7 @@
 import {
   ClipDetails, TextDetails, ImageDetails, BlurDetails, ShapeDetails, BrushDetails, GeneratedCanvasDetails, AudioDetails, LayerOrder, ClipEffectDetails,
 } from "../types/types";
-import { pickVideoEncoderConfig, isAudioEncodingSupported, PickedVideoConfig } from "./videoCodecSelect";
+import { pickVideoEncoderConfig, pickAudioEncoderConfig, PickedVideoConfig, PickedAudioConfig } from "./videoCodecSelect";
 import { mapOutputElapsedToSourceTime, totalSourceConsumed } from "./speedRamp";
 import { Input, ALL_FORMATS, BlobSource, CanvasSink } from "mediabunny";
 import { createLayerSandbox, renderLayerFrame, type GeneratedCanvasSandbox } from "./ai/generatedCanvasSandbox";
@@ -58,6 +58,8 @@ export interface WebCodecsRenderParams {
   totalDuration: number;
   videoConfig: PickedVideoConfig;
   onProgress?: (fraction: number, label: string) => void;
+  /** Something the user should know about the finished video. */
+  onNote?: (note: string) => void;
   /**
    * When provided, the muxed output is streamed straight to this file on
    * disk as it's encoded instead of being held in memory the whole time —
@@ -81,7 +83,7 @@ export async function pickSupportedWebCodecsConfig(width: number, height: number
 }
 
 export async function renderWithWebCodecs(params: WebCodecsRenderParams): Promise<Blob> {
-  const { clips, texts, images, blurs, shapes = [], brushes = [], generatedCanvases = [], clipEffects = [], audioTracks, layerOrder, imageEls, width, height, fps, totalDuration, videoConfig, onProgress, saveHandle } = params;
+  const { clips, texts, images, blurs, shapes = [], brushes = [], generatedCanvases = [], clipEffects = [], audioTracks, layerOrder, imageEls, width, height, fps, totalDuration, videoConfig, onProgress, onNote, saveHandle } = params;
 
   onProgress?.(0, "Opening video sources…");
 
@@ -143,11 +145,14 @@ export async function renderWithWebCodecs(params: WebCodecsRenderParams): Promis
   // ── 2. Mix audio up front (independent of the video frame loop) ────────
   onProgress?.(0.05, "Mixing audio…");
   let mixedAudio: AudioBuffer | null = null;
+  let audioConfig: PickedAudioConfig | null = null;
   try {
-    const audioSupported = audioTracks.length > 0 ? await isAudioEncodingSupported(44100, 2) : false;
-    mixedAudio = audioTracks.length > 0 && audioSupported
-      ? await mixAudioTracks(audioTracks, clips, totalDuration)
+    audioConfig = audioTracks.length > 0 ? await pickAudioEncoderConfig(2) : null;
+    mixedAudio = audioConfig
+      ? await mixAudioTracks(audioTracks, clips, totalDuration, audioConfig.sampleRate)
       : null;
+    if (!audioConfig && audioTracks.some(a => !a.muted && a.volume > 0)) onNote?.("This browser cannot write sound, so the video has none. Export it in Chrome or Edge on Windows or a Mac to get the sound.");
+    else if (mixedAudio && audioConfig?.codec === "opus") onNote?.("This browser cannot write AAC sound, so the sound was saved as Opus. Browsers and VLC play it; some phones and older players do not.");
   } catch (err) {
     // DIAGNOSTIC (2026-08-21): a throw here used to propagate up disguised
     // as the encode worker's own generic "crashed" message once it reached
@@ -286,6 +291,8 @@ export async function renderWithWebCodecs(params: WebCodecsRenderParams): Promis
     hardwareAcceleration: videoConfig.hardwareAcceleration ?? "no-preference",
     scalabilityMode: videoConfig.scalabilityMode,
     hasAudio: !!mixedAudio,
+    audioCodec: audioConfig?.codec,
+    muxerAudioCodec: audioConfig?.muxerCodec,
     audioSampleRate: mixedAudio?.sampleRate ?? 44100,
     audioChannels: mixedAudio?.numberOfChannels ?? 2,
     streamToDisk: !!diskWritable,
@@ -455,9 +462,8 @@ function compositeFrameSafe(
 
 // ── Audio mixing via OfflineAudioContext ────────────────────────────────
 async function mixAudioTracks(
-  audioTracks: AudioDetails[], clips: ClipDetails[], totalDuration: number,
+  audioTracks: AudioDetails[], clips: ClipDetails[], totalDuration: number, sampleRate: number,
 ): Promise<AudioBuffer | null> {
-  const sampleRate = 44100;
   const numberOfChannels = 2;
   const length = Math.max(1, Math.ceil(totalDuration * sampleRate));
   const offlineCtx = new OfflineAudioContext(numberOfChannels, length, sampleRate);

@@ -34,6 +34,9 @@ const bytes = async (...names) => Promise.all(names.map(async (n) => [n, FILES[n
 const importFiles = async (page, ...names) => { await give(page, await bytes(...names)); await page.getByTitle('Media', { exact: true }).first().click(); await page.locator('button:has(svg.lucide-plus)').first().click(); };
 /** How many pixels of the preview have this colour, 0 to 1. */
 const share = (page, [r, g, b]) => page.evaluate(([r, g, b]) => { let best = 0; for (const c of document.querySelectorAll('canvas')) { if (c.width < 200 || c.height < 200) continue; try { const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let n = 0, all = 0; for (let i = 0; i < d.length; i += 40) { all++; if (Math.abs(d[i] - r) < 30 && Math.abs(d[i + 1] - g) < 30 && Math.abs(d[i + 2] - b) < 30) n++; } best = Math.max(best, n / all); } catch {} } return best; }, [r, g, b]);
+/** Exports the project; returns the size and streams of the downloaded file. */
+const exportVideo = async (page, before) => { const file = page.waitForEvent('download', { timeout: 45000 }); await page.getByRole('button', { name: 'Export', exact: true }).click(); await before?.(); const path = `${out}/${run}-${Math.random().toString(36).slice(2)}.mp4`; await (await file).saveAs(path); await page.getByText('Export complete!').waitFor(); const info = JSON.parse(execFileSync('ffprobe', ['-v', 'error', '-show_entries', 'stream=codec_type,codec_name:format=duration', '-of', 'json', path])); return { streams: info.streams.map((s) => s.codec_type).sort(), duration: +info.format.duration, path }; };
+const close = (page) => page.getByRole('button', { name: 'Close', exact: true }).click();
 const RED = [224, 32, 32], GREEN = [32, 160, 64];
 const ready = (page) => page.getByTitle('Media', { exact: true }).first().waitFor({ timeout: 45000 });
 async function start(page, ratio = '16:9') { const create = page.getByRole('button', { name: 'Create', exact: true }); await page.getByText(/Your projects|Start creating/).first().waitFor(); if (await create.count()) await create.click(); await page.getByText('New composition', { exact: true }).click(); await page.getByRole('button', { name: new RegExp('^' + ratio) }).click(); await page.getByRole('button', { name: 'Create Project' }).click(); }
@@ -109,6 +112,11 @@ try {
   }), section('phone', async () => {
     const page = await open({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true }); await account(page, 'phone'); for (let i = 0; i < 3; i++) await api(page, '/api/projects', { projectJson: {} }); assert.equal((await api(page, '/api/projects', { projectJson: {} })).status, 403);
     await page.reload(); await page.getByText('Your projects').waitFor(); const bin = page.getByTitle('Delete project').first(); await bin.waitFor(); await until(async () => (await bin.evaluate((e) => getComputedStyle(e).opacity)) === '1', 'the delete button can be seen without a mouse'); await page.screenshot({ path: `${out}/phone.png` }); await bin.tap(); await until(async () => (await api(page, '/api/projects')).data.projects.length === 2, 'deleted');
+  }),
+  section('export', async () => {
+    const page = await editor('export'); await importFiles(page, 'land.mp4'); await saved(page);
+    for (let i = 0; i < 2; i++) { const video = await exportVideo(page); assert.deepEqual(video.streams, ['audio', 'video']); assert.ok(Math.abs(video.duration - 4) < .2, `as long as the project: ${video.duration}`); const loud = execFileSync('sh', ['-c', `ffmpeg -i "${video.path}" -af volumedetect -vn -f null - 2>&1`]).toString().match(/max_volume: (-?[\d.]+)/); assert.ok(+loud[1] > -30, `the sound can be heard: ${loud[1]} dB`); await close(page); }
+    assert.deepEqual(page.errors, []);
   }),
   // next section
   ]);

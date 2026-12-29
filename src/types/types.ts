@@ -383,6 +383,8 @@ export interface RenderJob {
   cancelled: boolean;
   videoUrl?: string;     // set when completed (local blob: URL)
   error?: string;
+  /** What the user should know about a finished export. */
+  note?: string;
 }
 
 export interface AppContextType {

@@ -131,14 +131,17 @@ export async function pickVideoEncoderConfig(
   return null;
 }
 
-export async function isAudioEncodingSupported(sampleRate: number, numberOfChannels: number): Promise<boolean> {
-  if (typeof AudioEncoder === "undefined") return false;
-  try {
-    const support = await AudioEncoder.isConfigSupported({
-      codec: "mp4a.40.2", sampleRate, numberOfChannels, bitrate: 128_000,
-    });
-    return !!support.supported;
-  } catch {
-    return false;
+export interface PickedAudioConfig { codec: "mp4a.40.2" | "opus"; muxerCodec: "aac" | "opus"; sampleRate: number }
+
+/** AAC plays everywhere, but some browsers cannot write it (Chrome on Linux). Opus can then still carry the sound. */
+export async function pickAudioEncoderConfig(numberOfChannels: number): Promise<PickedAudioConfig | null> {
+  if (typeof AudioEncoder === "undefined") return null;
+  for (const picked of [{ codec: "mp4a.40.2", muxerCodec: "aac", sampleRate: 44100 }, { codec: "opus", muxerCodec: "opus", sampleRate: 48000 }] as PickedAudioConfig[]) {
+    try {
+      if ((await AudioEncoder.isConfigSupported({ codec: picked.codec, sampleRate: picked.sampleRate, numberOfChannels, bitrate: 128_000 })).supported) return picked;
+    } catch {
+      // Some browsers throw for an unknown codec: the same as unsupported.
+    }
   }
+  return null;
 }

@@ -6,7 +6,7 @@
  *
  * Owns the VideoEncoder, AudioEncoder, and mp4-muxer Muxer for one export
  * job. Protocol (see webCodecsRender.ts for the sending side):
- *   → {type:"init", width, height, fps, totalFrames, hasAudio, audioSampleRate, audioChannels, streamToDisk}
+ *   → {type:"init", width, height, fps, totalFrames, hasAudio, audioCodec, muxerAudioCodec, audioSampleRate, audioChannels, streamToDisk}
  *   → {type:"audio", channelData: Float32Array[], length}   (sent once, optional)
  *   → {type:"frame", frame: VideoFrame (transferred), keyFrame: boolean}   (sent totalFrames times)
  *   → {type:"finish"}
@@ -82,7 +82,7 @@ async function handleInit(msg: {
   videoCodec: string; muxerVideoCodec: "avc" | "vp9"; bitrate: number;
   hardwareAcceleration?: "no-preference" | "prefer-hardware" | "prefer-software";
   scalabilityMode?: string;
-  hasAudio: boolean; audioSampleRate: number; audioChannels: number;
+  hasAudio: boolean; audioCodec?: "mp4a.40.2" | "opus"; muxerAudioCodec?: "aac" | "opus"; audioSampleRate: number; audioChannels: number;
   streamToDisk?: boolean;
 }) {
   totalFrames = msg.totalFrames;
@@ -109,7 +109,7 @@ async function handleInit(msg: {
 
   const muxerOptions = {
     video: { codec: msg.muxerVideoCodec, width: msg.width, height: msg.height, frameRate: msg.fps },
-    audio: msg.hasAudio ? { codec: "aac" as const, numberOfChannels: msg.audioChannels, sampleRate: msg.audioSampleRate } : undefined,
+    audio: msg.hasAudio ? { codec: msg.muxerAudioCodec ?? ("aac" as const), numberOfChannels: msg.audioChannels, sampleRate: msg.audioSampleRate } : undefined,
     // MEMORY FIX (2026-08-21): this was `'in-memory'`, which per mp4-muxer's
     // own docs holds EVERY encoded video/audio chunk in a separate buffered
     // list — on top of the final target's own buffer — purely so it can
@@ -184,7 +184,7 @@ async function handleInit(msg: {
       error: (err) => post({ type: "error", message: `Audio encode failed: ${err.message}` }),
     });
     audioEncoder.configure({
-      codec: "mp4a.40.2",
+      codec: msg.audioCodec ?? "mp4a.40.2",
       sampleRate: msg.audioSampleRate,
       numberOfChannels: msg.audioChannels,
       bitrate: 128_000,
