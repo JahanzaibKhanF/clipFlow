@@ -54,6 +54,9 @@ export async function GET(req: NextRequest) {
       return fail("google_failed");
     }
 
+    // An address nobody proved to own must not open the account that uses it.
+    if (profile.email_verified !== true && profile.email_verified !== "true") return fail("google_unverified");
+
     const googleId = String(profile.sub);
     const email = String(profile.email).toLowerCase();
     const displayName = profile.name ? String(profile.name) : null;
@@ -62,7 +65,8 @@ export async function GET(req: NextRequest) {
     // with a password originally can still use "Continue with Google" for
     // the same address and it links onto their existing account.
     const existing = await sql`
-      SELECT id FROM users WHERE google_id = ${googleId} OR email = ${email} LIMIT 1
+      SELECT id FROM users WHERE google_id = ${googleId} OR email = ${email}
+      ORDER BY (google_id = ${googleId}) DESC NULLS LAST LIMIT 1
     `;
 
     let userId: string;

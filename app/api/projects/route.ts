@@ -11,10 +11,10 @@ const FREE_PROJECT_LIMIT = 3;
 // GET /api/projects — list the current user's saved projects, most
 // recently updated first. Used to populate a "Recent projects" list.
 export async function GET(req: NextRequest) {
-  const user = await getCurrentUser(req);
-  if (!user) return NextResponse.json({ error: "Not signed in." }, { status: 401 });
-
   try {
+    const user = await getCurrentUser(req);
+    if (!user) return NextResponse.json({ error: "Not signed in." }, { status: 401 });
+
     const rows = await sql`
       SELECT id, name, aspect_ratio, thumbnail_url, updated_at, created_at
       FROM projects
@@ -33,10 +33,10 @@ export async function GET(req: NextRequest) {
 // The editor calls this once, then PUTs to /api/projects/[id] for
 // every subsequent save (autosave, manual save, etc).
 export async function POST(req: NextRequest) {
-  const user = await getCurrentUser(req);
-  if (!user) return NextResponse.json({ error: "Not signed in." }, { status: 401 });
-
   try {
+    const user = await getCurrentUser(req);
+    if (!user) return NextResponse.json({ error: "Not signed in." }, { status: 401 });
+
     const [{ count }] = await sql`SELECT COUNT(*)::int AS count FROM projects WHERE user_id = ${user.id}`;
     if ((count as number) >= FREE_PROJECT_LIMIT) {
       return NextResponse.json({

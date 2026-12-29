@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/getCurrentUser";
 import { signUpload, cloudinaryDelete } from "@/lib/cloudinary";
 import { serverErrorResponse } from "@/lib/apiError";
+import { bgRemovedFolder } from "@/lib/bgRemovedAssets";
 
 // The transparent WebM clips from AI background removal are a few MB each —
 // too big for a serverless request body on most hosts. So this route never
@@ -15,7 +16,7 @@ export async function POST(req: NextRequest) {
   const user = await getCurrentUser(req);
   if (!user) return NextResponse.json({ error: "Not signed in." }, { status: 401 });
 
-  const signed = signUpload(`clipflow/bg-removed/${user.id}`);
+  const signed = signUpload(bgRemovedFolder(user.id));
   if (!signed) {
     // Background removal still works — it just won't sync across devices.
     return NextResponse.json({ error: "Cloud sync is not configured." }, { status: 503 });
@@ -35,7 +36,7 @@ export async function DELETE(req: NextRequest) {
       ? body.publicIds.filter((x: unknown): x is string => typeof x === "string")
       : [];
     // Only ever touch this user's own folder.
-    const owned = publicIds.filter((id) => id.startsWith(`clipflow/bg-removed/${user.id}/`));
+    const owned = publicIds.filter((id) => id.startsWith(`${bgRemovedFolder(user.id)}/`));
     await cloudinaryDelete(owned, "video");
     return NextResponse.json({ ok: true, deleted: owned.length });
   } catch (err) {

@@ -31,6 +31,7 @@ export async function GET(req: NextRequest) {
     });
   } catch (err) {
     console.error("[auth/me]", err);
-    return NextResponse.json({ user: null }, { status: 200 });
+    // Not "signed out": the browser must not treat a database problem as a sign-out.
+    return NextResponse.json({ error: "Could not check your session." }, { status: 503 });
   }
 }

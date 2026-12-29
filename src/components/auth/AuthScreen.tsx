@@ -11,6 +11,7 @@ const GOOGLE_ERROR_MESSAGES: Record<string, string> = {
   google_not_configured: "Google sign-in isn't set up on this deployment yet.",
   google_state_mismatch: "That Google sign-in link expired — please try again.",
   google_access_denied: "Google sign-in was cancelled.",
+  google_unverified: "Google has not verified the email address of that account.",
   google_failed: "Something went wrong signing in with Google. Please try again.",
 };
 

@@ -2,28 +2,20 @@ import { NextRequest, NextResponse } from "next/server";
 import { sql } from "@/lib/db";
 import { getCurrentUser } from "@/lib/getCurrentUser";
 import { cloudinaryDelete } from "@/lib/cloudinary";
+import { ownBgPublicIds } from "@/lib/bgRemovedAssets";
 
-// Cloudinary public_ids of every AI-background-removal clip referenced by a
-// project's JSON — used to clean those assets up when a clip is removed
-// (autosave diff) or the whole project is deleted.
-function collectBgPublicIds(projectJson: unknown): string[] {
-  const clips = (projectJson as { clips?: unknown })?.clips;
-  if (!Array.isArray(clips)) return [];
-  const ids: string[] = [];
-  for (const clip of clips) {
-    const pid = clip?.bgRemoved?.publicId;
-    if (typeof pid === "string" && pid) ids.push(pid);
-  }
-  return ids;
-}
+// An id that is no UUID cannot exist; Postgres would answer it with an error.
+const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+const notFound = () => NextResponse.json({ error: "Project not found." }, { status: 404 });
 
 // GET /api/projects/[id] — load one project (must belong to the
 // signed-in user) for the editor to resume from.
 export async function GET(req: NextRequest, { params }: { params: { id: string } }) {
-  const user = await getCurrentUser(req);
-  if (!user) return NextResponse.json({ error: "Not signed in." }, { status: 401 });
-
   try {
+    const user = await getCurrentUser(req);
+    if (!user) return NextResponse.json({ error: "Not signed in." }, { status: 401 });
+    if (!UUID.test(params.id)) return notFound();
+
     const rows = await sql`
       SELECT id, name, aspect_ratio, thumbnail_url, project_json, updated_at, created_at
       FROM projects
@@ -47,10 +39,11 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
 // PUT /api/projects/[id] — save/autosave the project's current state.
 // Body: { name?, aspectRatio?, thumbnailUrl?, projectJson }
 export async function PUT(req: NextRequest, { params }: { params: { id: string } }) {
-  const user = await getCurrentUser(req);
-  if (!user) return NextResponse.json({ error: "Not signed in." }, { status: 401 });
-
   try {
+    const user = await getCurrentUser(req);
+    if (!user) return NextResponse.json({ error: "Not signed in." }, { status: 401 });
+    if (!UUID.test(params.id)) return notFound();
+
     const body = await req.json();
 
     // Confirm ownership before writing (and grab the previous JSON so we can
@@ -76,8 +69,8 @@ export async function PUT(req: NextRequest, { params }: { params: { id: string }
 
     // Clean up any bg-removal clips this save removed from the timeline.
     if (body.projectJson !== undefined) {
-      const before = new Set(collectBgPublicIds(existing[0].project_json));
-      const after = new Set(collectBgPublicIds(body.projectJson));
+      const before = new Set(ownBgPublicIds(existing[0].project_json, user.id));
+      const after = new Set(ownBgPublicIds(body.projectJson, user.id));
       const dropped = [...before].filter((id) => !after.has(id));
       if (dropped.length > 0) void cloudinaryDelete(dropped, "video");
     }
@@ -91,10 +84,11 @@ export async function PUT(req: NextRequest, { params }: { params: { id: string }
 
 // DELETE /api/projects/[id]
 export async function DELETE(req: NextRequest, { params }: { params: { id: string } }) {
-  const user = await getCurrentUser(req);
-  if (!user) return NextResponse.json({ error: "Not signed in." }, { status: 401 });
-
   try {
+    const user = await getCurrentUser(req);
+    if (!user) return NextResponse.json({ error: "Not signed in." }, { status: 401 });
+    if (!UUID.test(params.id)) return notFound();
+
     const result = await sql`
       DELETE FROM projects WHERE id = ${params.id} AND user_id = ${user.id}
       RETURNING id, project_json
@@ -102,7 +96,7 @@ export async function DELETE(req: NextRequest, { params }: { params: { id: strin
     if (result.length === 0) return NextResponse.json({ error: "Project not found." }, { status: 404 });
 
     // Tear down this project's synced bg-removal assets.
-    const publicIds = collectBgPublicIds(result[0].project_json);
+    const publicIds = ownBgPublicIds(result[0].project_json, user.id);
     if (publicIds.length > 0) void cloudinaryDelete(publicIds, "video");
 
     return NextResponse.json({ ok: true });
