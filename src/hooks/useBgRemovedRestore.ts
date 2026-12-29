@@ -35,12 +35,13 @@ export function useBgRemovedRestore() {
 
   useEffect(() => {
     if (!pending) return;
-    let cancelled = false;
+    // Not cancelled when this runs again: every finished clip changes `pending`, and the next run skips what is still
+    // being fetched here. Cancelling left the second clip without its picture.
     const assetIds = pending.split(",");
 
     (async () => {
       for (const assetId of assetIds) {
-        if (cancelled || resolvingRef.current.has(assetId)) continue;
+        if (resolvingRef.current.has(assetId)) continue;
         resolvingRef.current.add(assetId);
 
         const clip = clipsDetails.find((c) => c.bgRemoved?.assetId === assetId);
@@ -65,17 +66,15 @@ export function useBgRemovedRestore() {
           }
         }
 
-        if (src && !cancelled) {
+        if (src) {
           skipHistoryStep();
           setClipsDetails((prev) =>
-            prev.map((c) => (c.bgRemoved?.assetId === assetId ? { ...c, src } : c)),
+            prev.map((c) => (c.bgRemoved?.assetId === assetId && !c.src ? { ...c, src } : c)),
           );
         }
         resolvingRef.current.delete(assetId);
       }
     })();
-
-    return () => { cancelled = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pending, resumedProjectId]);
 

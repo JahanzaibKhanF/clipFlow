@@ -49,7 +49,7 @@ export default function Layers() {
   // list for a video-less project even though those layers could already be
   // added and played (see the totalTime/playback fixes elsewhere this
   // session) — they just had no visible timeline row to edit them from.
-  const hasAnyLayer = videos.length > 0 || textsDetails.length > 0 || imagesDetails.length > 0
+  const hasAnyLayer = videos.length > 0 || clipsDetails.length > 0 || textsDetails.length > 0 || imagesDetails.length > 0
     || blursDetails.length > 0 || shapesDetails.length > 0 || brushesDetails.length > 0
     || generatedCanvasesDetails.length > 0;
   if (!hasAnyLayer) return null;
