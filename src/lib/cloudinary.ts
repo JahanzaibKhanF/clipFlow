@@ -57,14 +57,15 @@ export function signUpload(folder: string): CloudinarySignedUpload | null {
  * Best-effort delete of uploaded assets. Cloudinary's destroy endpoint
  * takes one public_id at a time; failures are logged but never thrown —
  * an orphaned asset is a tidiness problem, not a correctness one.
+ * Returns the ids that were not deleted.
  */
 export async function cloudinaryDelete(
   publicIds: string[],
   resourceType: "image" | "video",
-): Promise<void> {
+): Promise<string[]> {
   const cfg = getCloudinaryConfig();
-  if (!cfg || publicIds.length === 0) return;
-
+  if (!cfg) return publicIds;
+  const failed: string[] = [];
   await Promise.all(
     publicIds.map(async (publicId) => {
       try {
@@ -80,11 +81,14 @@ export async function cloudinaryDelete(
           { method: "POST", body: form },
         );
         if (!res.ok) {
+          failed.push(publicId);
           console.warn("[cloudinary] destroy failed for", publicId, await res.text().catch(() => ""));
         }
       } catch (err) {
+        failed.push(publicId);
         console.warn("[cloudinary] destroy error for", publicId, err);
       }
     }),
   );
+  return failed;
 }

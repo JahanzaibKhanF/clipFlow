@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { sql } from "@/lib/db";
 import { getCurrentUser } from "@/lib/getCurrentUser";
-import { cloudinaryDelete } from "@/lib/cloudinary";
+import { markCloudCopies } from "@/lib/cloudCleanup";
 import { ownBgPublicIds } from "@/lib/bgRemovedAssets";
 
 // An id that is no UUID cannot exist; Postgres would answer it with an error.
@@ -72,12 +72,11 @@ export async function PUT(req: NextRequest, { params }: { params: { id: string }
       RETURNING id, name, aspect_ratio, thumbnail_url, updated_at, created_at
     `;
 
-    // Clean up any bg-removal clips this save removed from the timeline.
+    // The cloud copies of clips that left the timeline are deleted later; those in use (again) are kept.
     if (body.projectJson !== undefined) {
       const before = new Set(ownBgPublicIds(existing[0].project_json, user.id));
       const after = new Set(ownBgPublicIds(body.projectJson, user.id));
-      const dropped = [...before].filter((id) => !after.has(id));
-      if (dropped.length > 0) void cloudinaryDelete(dropped, "video");
+      await markCloudCopies(user.id, [...before].filter((id) => !after.has(id)), [...after]);
     }
 
     return NextResponse.json({ project });
@@ -100,9 +99,8 @@ export async function DELETE(req: NextRequest, { params }: { params: { id: strin
     `;
     if (result.length === 0) return NextResponse.json({ error: "Project not found." }, { status: 404 });
 
-    // Tear down this project's synced bg-removal assets.
-    const publicIds = ownBgPublicIds(result[0].project_json, user.id);
-    if (publicIds.length > 0) void cloudinaryDelete(publicIds, "video");
+    // Its cloud copies are deleted later: the project may still be open in another tab.
+    await markCloudCopies(user.id, ownBgPublicIds(result[0].project_json, user.id));
 
     return NextResponse.json({ ok: true });
   } catch (err) {

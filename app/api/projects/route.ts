@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { sql } from "@/lib/db";
 import { getCurrentUser } from "@/lib/getCurrentUser";
+import { deleteOldCloudCopies, markCloudCopies } from "@/lib/cloudCleanup";
+import { ownBgPublicIds } from "@/lib/bgRemovedAssets";
 
 // Free-tier project cap. Raise (or make per-plan) once there's an actual
 // paid tier — for now this is just a soft, clearly-explained limit rather
@@ -22,6 +24,7 @@ export async function GET(req: NextRequest) {
       ORDER BY updated_at DESC
       LIMIT 50
     `;
+    await deleteOldCloudCopies();
     return NextResponse.json({ projects: rows, limit: FREE_PROJECT_LIMIT });
   } catch (err) {
     console.error("[api/projects GET]", err);
@@ -59,6 +62,8 @@ export async function POST(req: NextRequest) {
       INSERT INTO project_history (user_id, project_id, event)
       VALUES (${user.id}, ${project.id}, 'created')
     `;
+
+    await markCloudCopies(user.id, [], ownBgPublicIds(projectJson, user.id));
 
     return NextResponse.json({ project }, { status: 201 });
   } catch (err) {
