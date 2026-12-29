@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { v4 as uuidv4 } from 'uuid';
 import { AUTHOR_WIDTH, AUTHOR_HEIGHT, IFRAME_SRC_DOC, type SandboxResult } from './sandbox';
 import { apiErrorText, loopPhase, shouldKeepPlaying } from './loop';
-import { isFreeModel, runGraphicsLoop, type Blind, type Check, type LoopRound, type Problem, type Reply } from '@/utils/ai/graphicsLoop';
+import { LOOP_SECONDS, cycleTimes, isFreeModel, runGraphicsLoop, type Blind, type Drawing, type FixRound, type LoopResult, type Problem, type Reply } from '@/utils/ai/graphicsLoop';
 import { writePendingHandoff } from '@/utils/ai/generatedCanvasHandoff';
 
 const SAMPLE_TIMES = [0.25, 0.75, 1.25, 1.75, 2.25, 2.75];
@@ -12,11 +12,15 @@ const THUMB_W = 120, THUMB_H = 68;
 // Full authoring size per frame, so a reviewer can see details. Matches MAX_IMAGE_B64 on the server.
 const SHEET_COLS = 2, SHEET_CELL_W = AUTHOR_WIDTH, SHEET_CELL_H = AUTHOR_HEIGHT, MAX_SHEET_CHARS = 300000;
 
-type Frames = { thumbs: string[]; sheet: string };
-type Round = { n: number; blind?: Blind; asked?: Problem[]; changes?: string[]; checks?: Check[]; problems?: Problem[]; runError?: string; best?: boolean; code: string; critique?: string; satisfied?: boolean; thumbs: string[]; diagnostics: object };
+/** `look`: what a separate reviewer gets, 8 frames over one repeat of the movement plus one full-size frame. */
+type Frames = { thumbs: string[]; sheet: string; look: string[] };
+// Used in this order when the chosen one cannot answer. Free models only (see isFreeModel).
+const BACKUP_WRITERS = ['gemini::gemini-4-hydrogen', 'gemini::gemini-3.8-flash', 'gemini::gemini-3.6-flash', 'gemini::gemini-helium'];
+const BACKUP_REVIEWERS = ['gemini::gemini-3.5-flash-lite', 'openrouter::particle-ai/particle-1:free'];
+type Round = { n: number; label?: string; by?: string; blind?: Blind; fix?: FixRound<Frames>; runError?: string; best?: boolean; code: string; critique?: string; satisfied?: boolean; thumbs: string[]; diagnostics: object };
 
 export default function GraphicsAgentExperiment() {
-  const [models, setModels] = useState<string[]>([]), [model, setModel] = useState(''), [reviewer, setReviewer] = useState(''), [blindCheck, setBlindCheck] = useState(true), [prompt, setPrompt] = useState('');
+  const [models, setModels] = useState<string[]>([]), [model, setModel] = useState(''), [reviewer, setReviewer] = useState(''), [prompt, setPrompt] = useState('');
   const [busy, setBusy] = useState(false), [error, setError] = useState(''), [diagnostics, setDiagnostics] = useState<object>({});
   const [status, setStatus] = useState('Idle'), [playing, setPlaying] = useState(false);
   const [rounds, setRounds] = useState<Round[]>([]);
@@ -52,7 +56,7 @@ export default function GraphicsAgentExperiment() {
     return () => window.removeEventListener('message', onMessage);
   }, []);
 
-  function callSandbox(msg: { cmd: 'load'; code: string } | { cmd: 'render'; t: number }): Promise<SandboxResult> {
+  function callSandbox(msg: { cmd: 'load'; code: string } | { cmd: 'render'; t: number; ow?: number; oh?: number }): Promise<SandboxResult> {
     return new Promise((resolve) => {
       const rid = nextRid.current++;
       pending.current.set(rid, resolve);
@@ -102,7 +106,7 @@ export default function GraphicsAgentExperiment() {
     for (const quality of [0.85, 0.7, 0.5]) { url = sheetRef.current?.toDataURL('image/jpeg', quality) ?? ''; if (url.length <= MAX_SHEET_CHARS) break; }
     return url;
   }
-  async function renderRound(code: string): Promise<Frames | null> {
+  async function renderRound(code: string, forReviewer = false): Promise<Frames | null> {
     setPlaying(false); loopToken.current++;
     setStatus('Loading code into the sandbox…');
     const loaded = await callSandbox({ cmd: 'load', code });
@@ -123,9 +127,20 @@ export default function GraphicsAgentExperiment() {
       if (thumbCanvas) thumbs.push(thumbCanvas.toDataURL('image/png'));
       r.bmp?.close();
     }
+    const look: string[] = [];
+    if (forReviewer) for (const [t, scale] of [...cycleTimes(code).map((time) => [time, 1]), [LOOP_SECONDS / 2, 2]]) {
+      const canvas = Object.assign(document.createElement('canvas'), { width: AUTHOR_WIDTH * scale, height: AUTHOR_HEIGHT * scale }), c = canvas.getContext('2d')!;
+      const r = await callSandbox({ cmd: 'render', t, ow: canvas.width, oh: canvas.height });
+      if (!r.ok) return renderFailed(r);
+      c.fillStyle = '#dfe3e8'; c.fillRect(0, 0, canvas.width, canvas.height);
+      if (r.bmp) { c.drawImage(r.bmp, 0, 0); r.bmp.close(); }
+      let url = '';
+      for (const quality of [0.9, 0.75, 0.5]) { url = canvas.toDataURL('image/jpeg', quality); if (url.length <= MAX_SHEET_CHARS) break; }
+      look.push(url);
+    }
     setStatus('Rendered OK — playing preview');
     startPreviewLoop();
-    return { thumbs, sheet: sheetDataUrl() };
+    return { thumbs, sheet: sheetDataUrl(), look };
   }
 
   async function refineRound(previous: Round): Promise<Round | null> {
@@ -148,30 +163,37 @@ export default function GraphicsAgentExperiment() {
       setDiagnostics({ step: path || '/write', httpStatus: response.status, ...(data.diagnostics ?? data) });
       if (response.ok) return { ok: true, value: pick(data), calls };
       const error = apiErrorText(data, 'Request failed.');
-      return { ok: false, error, calls, stop: /per[- ]day|daily/i.test(error), busy: data.code === 'rate_limit' };
+      return { ok: false, error, calls, stop: /per[- ]day|daily/i.test(error), busy: data.code === 'rate_limit' || /HTTP 503|high demand|overloaded/i.test(error), slow: data.code === 'stopped' };
     } catch (e) { return { ok: false, error: (e as Error).message, calls: 1 }; }
   }
-  const toRound = (r: LoopRound<Frames>, best?: number | null): Round => ({ n: r.n, code: r.code, thumbs: r.frames?.thumbs ?? [], blind: r.blind, asked: r.asked, changes: r.changes, checks: r.checks, problems: r.problems, runError: r.error, best: r.n === best, diagnostics: {} });
-  // Separate reviewer: write -> render -> blind check -> review -> fix, then a hidden-order comparison.
-  async function runWithReviewer() {
-    const sent = (f: Frames) => f.sheet, pickCode = (d: any) => ({ code: d.code as string, changes: d.changes as string[] | undefined });
-    const result = await runGraphicsLoop<Frames>({
-      write: ({ code, problems, runError }) => {
-        setStatus(code ? 'Fixing…' : 'Writing…');
-        return code ? step('/refine', { model, code, problems, runError }, pickCode) : step('', { model }, pickCode);
-      },
-      render: async (code) => { setError(''); const frames = await renderRound(code); return frames ? { frames } : { error: renderError.current }; },
-      ...(blindCheck ? { blind: (f: Frames) => { setStatus('Blind check…'); return step('/review', { mode: 'blind', reviewer, images: [sent(f)] }, (d) => d.blind as Blind); } } : {}),
-      review: (f, blind, previous) => { setStatus('Reviewing…'); return step('/review', { mode: 'review', reviewer, images: [sent(f)], blind, previous }, (d) => ({ problems: d.problems as Problem[], checks: d.checks as Check[] })); },
-      compare: (list) => { setStatus('Comparing rounds…'); return step('/review', { mode: 'compare', reviewer, images: list.map(sent) }, (d) => ({ best: d.best as number, why: d.why as string })); },
-      onRound: (list, calls) => { setRounds(list.map((r) => toRound(r))); setDiagnostics({ providerCalls: calls }); },
+  const toRound = (d: Drawing<Frames>, n: number, final?: Drawing<Frames>, fix?: FixRound<Frames>): Round => ({ n, label: d.name, by: d.by, code: d.code, thumbs: d.frames?.thumbs ?? [], blind: d.blind, fix, runError: d.error, best: d === final, diagnostics: {} });
+  function showLoop(r: LoopResult<Frames>) {
+    setRounds([...r.firsts.map((d) => toRound(d, 0, r.final)), ...r.rounds.flatMap((f) => (f.drawing ? [toRound(f.drawing, 0, r.final, f)] : []))].map((round, i) => ({ ...round, n: i + 1 })));
+    setDiagnostics({
+      calls: r.calls, final: r.final?.name, first: r.first?.name, ranking: r.ranking, rankedBecause: r.rankedBecause, stopped: r.stopped,
+      firsts: r.firsts.map(({ name, by, error, blind, notes }) => ({ name, by, error, blind, notes })),
+      fixes: r.rounds.map(({ drawing, ...round }) => ({ ...round, writtenBy: drawing?.by, blind: drawing?.blind })),
     });
-    setRounds(result.rounds.map((r) => toRound(r, result.best)));
-    const best = result.rounds.find((r) => r.n === result.best);
-    if (best && best !== result.rounds[result.rounds.length - 1]) await renderRound(best.code);
-    if (best) setError(''); else if (result.stopped) setError(result.stopped);
-    setStatus(best ? `Best: round ${best.n} of ${result.rounds.length}` : 'No round worked');
-    setDiagnostics({ providerCalls: result.calls, best: result.best, chosenBy: result.chosenBy, why: result.why, shownOrder: result.order, stopped: result.stopped, notes: result.rounds.map((r) => r.notes) });
+  }
+  // Separate reviewer: several first drawings, the best one continues, and a fix stays only if it is clearly better.
+  async function runWithReviewer() {
+    const order = (first: string, backups: string[]) => [first, ...backups.filter((m) => m !== first && models.includes(m))];
+    const result = await runGraphicsLoop<Frames>({
+      write: ({ take, code, good, problems, runError, frames }, writer) => {
+        setStatus(take ? `Writing version ${take}…` : 'Fixing…');
+        const pick = (d: any) => ({ code: d.code as string, changes: d.changes as string[] | undefined });
+        return take ? step('', { model: writer, take }, pick) : step('/refine', { model: writer, code, good, problems, runError, images: frames?.look }, pick);
+      },
+      render: async (code) => { setError(''); const frames = await renderRound(code, true); return frames ? { frames } : { error: renderError.current }; },
+      blind: (f, by) => { setStatus('Blind check…'); return step('/review', { mode: 'blind', reviewer: by, sets: [f.look] }, (d) => d.blind as Blind); },
+      rank: (list, by) => { setStatus('Ranking the versions…'); return step('/review', { mode: 'rank', reviewer: by, sets: list.map((f) => f.look) }, (d) => ({ order: d.order as number[], why: d.why as string })); },
+      review: (f, { blind, tried }, by) => { setStatus('Reviewing…'); return step('/review', { mode: 'review', reviewer: by, sets: [f.look], blind, tried }, (d) => ({ good: d.good as string[], problems: d.problems as Problem[] })); },
+      compare: (a, b, by) => { setStatus('Comparing old and new…'); return step('/review', { mode: 'compare', reviewer: by, sets: [a.look, b.look] }, (d) => d.verdict as { better: 0 | 1 | null; clearly: boolean; why: string }); },
+    }, { writers: order(model, BACKUP_WRITERS), reviewers: order(reviewer, BACKUP_REVIEWERS), onUpdate: showLoop });
+    showLoop(result);
+    if (result.final) await renderRound(result.final.code);
+    if (result.stopped) setError(result.stopped); else if (result.final) setError('');
+    setStatus(result.final ? `Best: ${result.final.name}` : 'No drawing worked');
   }
 
   async function generate() {
@@ -181,7 +203,7 @@ export default function GraphicsAgentExperiment() {
     setPlaying(false); loopToken.current++;
     try {
       if (reviewer) {
-        if (!isFreeModel(model)) throw new Error('With a separate reviewer, the writer must also be a free OpenRouter model (:free).');
+        if (!isFreeModel(model)) throw new Error('With a separate reviewer, the writer must also be a free model.');
         await runWithReviewer(); return;
       }
       const response = await fetch('/api/ai/graphics-agent', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ prompt, model }) });
@@ -237,7 +259,6 @@ export default function GraphicsAgentExperiment() {
         <option value="">Reviewer: same as writer</option>
         {models.filter(isFreeModel).map((name) => <option key={name}>{name}</option>)}
       </select>
-      {reviewer && <label className="flex items-center gap-1"><input type="checkbox" checked={blindCheck} onChange={(e) => setBlindCheck(e.target.checked)} disabled={busy} /> Blind check</label>}
       <button className={button} onClick={refresh} disabled={busy}>Refresh models</button>
       <button className={button} onClick={generate} disabled={busy || !model || !prompt.trim()}>Generate</button>
       <button className={button} onClick={retry} disabled={busy || !lastPrompt.current}>Retry</button>
@@ -257,17 +278,19 @@ export default function GraphicsAgentExperiment() {
       <div className="space-y-3">
         {rounds.map((r) => <div key={r.n} className="rounded border border-slate-700 p-3 space-y-2">
           <div className="flex items-center gap-3 flex-wrap">
-            <strong>Round {r.n}</strong>
+            <strong>{r.label ?? `Round ${r.n}`}</strong>
+            {r.by && <span className="text-xs text-slate-400">{r.by}</span>}
+            {r.fix && <span className="text-xs text-amber-300">{r.fix.result}</span>}
             {r.critique && <span className="text-sm text-slate-300">{r.critique}</span>}
-            {r.best && <span className="text-xs text-green-400">best round</span>}
+            {r.best && <span className="text-xs text-green-400">best</span>}
             {r.satisfied && <span className="text-xs text-green-400">satisfied</span>}
             <button className={button} onClick={() => usePreviousRound(r)} disabled={busy}>Use this round</button>
             <button className={button} onClick={() => addToTimeline(r)} disabled={busy}>Add to timeline</button>
           </div>
           {r.runError && <p className="text-sm text-red-400">{r.runError}</p>}
-          {r.asked?.map((p, i) => <p key={i} className="text-sm text-slate-300">{r.checks?.[i] ? (r.checks[i].fixed ? 'Fixed' : 'Not fixed') : 'Not checked'}: {p.part}. Writer says: {r.changes?.[i] || 'nothing'}{r.checks?.[i]?.seen ? ` Reviewer sees: ${r.checks[i].seen}` : ''}</p>)}
+          {r.fix?.problems.map((p, i) => <p key={i} className="text-sm text-slate-300">{p.part}: {p.wrong} Writer says: {r.fix?.changes?.[i] || 'nothing'}</p>)}
+          {r.fix?.why.map((why, i) => <p key={i} className="text-sm text-slate-400">Compared: {why}</p>)}
           {r.blind && <p className="text-sm text-slate-300">Blind check{r.blind.sure === undefined ? '' : ` (${r.blind.sure}% sure)`}: {r.blind.subject}. {r.blind.motion}</p>}
-          {!!r.problems?.length && <ul className="list-disc pl-5 text-sm text-slate-300">{r.problems.map((p, i) => <li key={i}>{p.part}: {p.wrong} Fix: {p.fix}</li>)}</ul>}
           <div className="flex gap-2 flex-wrap">{r.thumbs.map((src, i) => <img key={i} src={src} width={THUMB_W} height={THUMB_H} className="rounded bg-black" alt={`Round ${r.n} frame ${i + 1}`} />)}</div>
         </div>)}
       </div>

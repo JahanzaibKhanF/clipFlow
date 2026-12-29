@@ -5,16 +5,15 @@ export type ProviderId = 'ollama' | 'openai' | 'anthropic' | 'gemini' | 'openrou
 export type ModelInfo = { name: string; size?: number; provider?: ProviderId; capabilities?: { streaming: boolean; structuredOutput: string } };
 // content stays string for every existing caller (Director included). The array form is
 // additive, for a caller that needs to send an image (e.g. the graphics-agent refine route) —
-// only the openai/openrouter branches below pass an array through in the OpenAI-compatible
-// image_url shape; anthropic/gemini use different multimodal shapes and are unaffected
-// either way, since no caller sends them array content.
+// the openai/openrouter branches below pass an array through in the OpenAI-compatible
+// image_url shape and gemini converts it to inlineData; anthropic has no such caller.
 export type MessageContent = string | Array<{type:'text';text:string} | {type:'image_url';image_url:{url:string}}>;
 // requireParameters controls OpenRouter's provider.require_parameters, defaulting to true
 // (unchanged behavior for the Director and every other existing caller) so only a caller
 // that explicitly passes false — the graphics-agent refine route, diagnosed to have no
 // eligible upstream provider for vision+json_object+reasoning-toggle together under the
 // strict default — opts into looser routing. Never affects the free-only model allowlist.
-export type GenerationInput = { model: string; messages: {role:string;content:MessageContent}[]; schema?: object; maxTokens: number; contextSize?: number; reasoning?: {enabled?:boolean;max_tokens?:number;effort?:'low'|'medium'|'high'}; requireParameters?: boolean; /** OpenRouter only, off by default: read the reply as it is written, so a timeout can say how far it got. */ stream?: boolean };
+export type GenerationInput = { model: string; messages: {role:string;content:MessageContent}[]; schema?: object; maxTokens: number; contextSize?: number; reasoning?: {enabled?:boolean;max_tokens?:number;effort?:'low'|'medium'|'high'}; requireParameters?: boolean; /** OpenRouter and Gemini only, off by default: read the reply as it is written, so a timeout can say how far it got. */ stream?: boolean };
 export type Usage = { inputTokens?: number; outputTokens?: number; loadMs?: number; promptMs?: number; generationMs?: number; wallMs: number; doneReason: string; tokensPerSecond?: number; structuredOutput?: string; requestChars?: number; servedModel?: string; reasoningChars?: number };
 export type GenerationEvent = { type:'delta'; text:string } | { type:'finish'; usage:Usage; truncated:boolean };
 const CLOUD = {
@@ -44,20 +43,32 @@ function redact(text:string,key:string,requestText:string):string {
 }
 function upstreamSummary(error:unknown,key:string,input:GenerationInput):DebugUpstream|undefined {
   if(!error||typeof error!=='object')return undefined;
-  const e=error as {message?:unknown;code?:unknown;metadata?:{provider_name?:unknown;raw?:unknown}};
+  const e=error as {message?:unknown;code?:unknown;metadata?:{provider_name?:unknown;raw?:unknown};details?:unknown};
   // Provider JSON escapes the text it echoes, so compare against both forms.
   const plain=input.messages.map(m=>typeof m.content==='string'?m.content:m.content.map(c=>c.type==='text'?c.text:c.image_url.url).join('\n')).join('\n');
   const requestText=plain+'\n'+JSON.stringify(plain);
   const clean=(v:unknown)=>typeof v==='string'&&v?redact(v.slice(0,4000),key,requestText).slice(0,300):undefined;
   let nested:unknown;
   try{const r=typeof e.metadata?.raw==='string'?JSON.parse(e.metadata.raw):undefined;nested=typeof r?.error==='string'?r.error:r?.error?.message??r?.message??r?.detail;}catch{ /* raw is plain text */ }
+  // Gemini names the exceeded limit in its details; its message is a long general text.
+  const quotas=Array.isArray(e.details)?e.details.flatMap((d:{violations?:{quotaId?:unknown}[]})=>d?.violations??[]).map((v:{quotaId?:unknown})=>String(v?.quotaId??'')).filter(Boolean):[];
+  if(quotas.length)nested=`${quotas.some((q:string)=>/PerDay/i.test(q))?'Daily free limit reached':'Per-minute limit reached'} (${quotas.join(', ')})`;
   const message=clean(e.message),raw=clean(e.metadata?.raw);
   return {message,code:typeof e.code==='number'||typeof e.code==='string'?e.code:undefined,providerName:clean(e.metadata?.provider_name),raw,reason:(clean(nested)??raw??message)?.slice(0,200)};
 }
-/** Collects an OpenAI-style event stream into the shape of a normal reply. Reasoning is only counted. */
+function geminiParts(content:MessageContent){
+  if(typeof content==='string')return [{text:content}];
+  return content.map(part=>{
+    if(part.type==='text')return {text:part.text};
+    const image=/^data:(image\/[\w.+-]+);base64,([\s\S]+)$/.exec(part.image_url.url);
+    if(!image)throw new ProviderError('input','Images must be base64 data URLs.',400);
+    return {inlineData:{mimeType:image[1],data:image[2]}};
+  });
+}
+/** Collects an OpenAI-style or Gemini event stream into the shape of a normal reply. Reasoning is only counted. */
 async function readEventStream(body:ReadableStream<Uint8Array>,signal:AbortSignal){
   const reader=body.getReader(),decoder=new TextDecoder(),started=performance.now();
-  let rest='',content='',thought=0,firstMs:number|undefined,finish_reason:string|undefined,refusal:unknown,usage:unknown,model:unknown,error:unknown;
+  let rest='',content='',thought=0,firstMs:number|undefined,finish_reason:string|undefined,refusal:unknown,usage:unknown,gemini=false,model:unknown,error:unknown;
   try{
     while(true){
       const chunk=await reader.read();rest+=decoder.decode(chunk.value,{stream:!chunk.done});
@@ -66,6 +77,11 @@ async function readEventStream(body:ReadableStream<Uint8Array>,signal:AbortSigna
       for(const line of lines){
         if(!line.startsWith('data:')||line.includes('[DONE]'))continue;
         let event;try{event=JSON.parse(line.slice(5));}catch{throw new ProviderError('invalid_response','Provider returned malformed response data.');}
+        const candidate=event.candidates?.[0];
+        if(candidate||event.usageMetadata){
+          gemini=true;usage=event.usageMetadata??usage;finish_reason=candidate?.finishReason??finish_reason;
+          for(const part of candidate?.content?.parts??[])if(typeof part.text==='string'){if(part.thought)thought+=part.text.length;else content+=part.text;}
+        }
         const choice=event.choices?.[0],delta=choice?.delta;
         error??=event.error;usage=event.usage??usage;model=event.model??model;finish_reason=choice?.finish_reason??finish_reason;refusal??=delta?.refusal;
         content+=typeof delta?.content==='string'?delta.content:'';thought+=typeof delta?.reasoning==='string'?delta.reasoning.length:0;
@@ -78,6 +94,7 @@ async function readEventStream(body:ReadableStream<Uint8Array>,signal:AbortSigna
     if(!signal.aborted)throw e;
     throw new ProviderError('stopped',firstMs===undefined?'Timed out before the model wrote anything.':`Timed out after ${thought} characters of reasoning and ${content.length} characters of answer (first text after ${Math.round(firstMs/1000)} s).`,408);
   }finally{await reader.cancel().catch(()=>{});reader.releaseLock();}
+  if(gemini)return {candidates:[{finishReason:finish_reason,content:{parts:[{text:content}]}}],usageMetadata:usage,reasoningChars:thought};
   return {choices:[{message:{content,refusal},finish_reason}],usage,model,error,reasoningChars:thought};
 }
 export class ProviderError extends Error {
@@ -187,8 +204,8 @@ export function createProvider(id:ProviderId, signal:AbortSignal, transport:type
         url='https://api.anthropic.com/v1/messages';headers['x-api-key']=key;headers['anthropic-version']='2023-06-01';
         body={model:input.model,system:system+schemaInstructions,messages,max_tokens:input.maxTokens,stream:false,...(nativeSchema?{output_config:{format:{type:'json_schema',schema:input.schema}}}:{})};
       }else if(id==='gemini'){
-        url=`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(input.model)}:generateContent`;headers['x-goog-api-key']=key;
-        body={systemInstruction:{parts:[{text:system+schemaInstructions}]},contents:messages.map(m=>({role:m.role==='assistant'?'model':'user',parts:[{text:m.content}]})),generationConfig:{maxOutputTokens:input.maxTokens,...(input.schema?{responseMimeType:'application/json',...(nativeSchema?{responseJsonSchema:input.schema}:{})}:{})}};
+        url=`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(input.model)}:${input.stream?'streamGenerateContent?alt=sse':'generateContent'}`;headers['x-goog-api-key']=key;
+        body={systemInstruction:{parts:[{text:system+schemaInstructions}]},contents:messages.map(m=>({role:m.role==='assistant'?'model':'user',parts:geminiParts(m.content)})),generationConfig:{maxOutputTokens:input.maxTokens,...(input.reasoning?.effort?{thinkingConfig:{thinkingLevel:input.reasoning.effort,...(input.stream?{includeThoughts:true}:{})}}:{}),...(input.schema?{responseMimeType:'application/json',...(nativeSchema?{responseJsonSchema:input.schema}:{})}:{})}};
       }else{
         // Same JSON mode + schema instructions as the OpenAI adapter. A single explicit
         // "model" (never OpenRouter's multi-model "models" fallback array) plus
@@ -212,7 +229,7 @@ export function createProvider(id:ProviderId, signal:AbortSignal, transport:type
         // only these four specific upstream response fields, each already a plain string/
         // number and each capped at 300 chars.
         let debugUpstream:DebugUpstream|undefined;
-        if(id==='openrouter'&&process.env.NODE_ENV==='development'){
+        if((id==='openrouter'||id==='gemini')&&process.env.NODE_ENV==='development'){
           try{
             const text=await response.text();
             if(text.length<=100_000){
@@ -227,7 +244,7 @@ export function createProvider(id:ProviderId, signal:AbortSignal, transport:type
       // Bound response memory; never return upstream errors, headers or credentials.
       if(!response.body)throw new ProviderError('incomplete','Provider returned no response body.');
       let data;
-      if(id==='openrouter'&&input.stream&&response.headers.get('content-type')?.includes('text/event-stream'))data=await readEventStream(response.body,combined);
+      if((id==='openrouter'||id==='gemini')&&input.stream&&response.headers.get('content-type')?.includes('text/event-stream'))data=await readEventStream(response.body,combined);
       else{
       const reader=response.body.getReader(),decoder=new TextDecoder();let raw='';
       try{while(true){const chunk=await reader.read();raw+=decoder.decode(chunk.value,{stream:!chunk.done});if(raw.length>1_000_000)throw new ProviderError('size','Provider response exceeded its size limit.');if(chunk.done)break;}}finally{await reader.cancel().catch(()=>{});reader.releaseLock();}
@@ -244,7 +261,7 @@ export function createProvider(id:ProviderId, signal:AbortSignal, transport:type
       }else if(id==='gemini'){
         const candidate=data.candidates?.[0];reason=candidate?.finishReason;
         text=candidate?.content?.parts?.filter((p:{thought?:boolean})=>!p.thought).map((p:{text?:string})=>p.text??'').join('');
-        usage={inputTokens:data.usageMetadata?.promptTokenCount,outputTokens:data.usageMetadata?.candidatesTokenCount};
+        usage={inputTokens:data.usageMetadata?.promptTokenCount,outputTokens:data.usageMetadata?.candidatesTokenCount,...(data.reasoningChars===undefined?{}:{reasoningChars:data.reasoningChars})};
       }else{
         // OpenRouter proxies many backends: a request-level failure can still arrive as
         // HTTP 200 with an "error" body instead of a non-2xx status. Caught before any

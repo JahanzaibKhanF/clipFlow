@@ -15,6 +15,17 @@ const NOTICE = 'Your graphic will be added when you create or open a project';
 const MOVING = "function draw(ctx,t,w,h){ctx.fillStyle='rgb(0,255,0)';ctx.fillRect(0,0,w,h);ctx.fillStyle='rgb(255,0,0)';ctx.fillRect(0,0,w*t/3,h);}";
 
 const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH || '/bin/google-chrome', headless: true, args: ['--no-sandbox'] });
+// The start screen can be visible before it is interactive, and a click is then lost. Its template
+// cards also say "16:9", so wait for the ratio step itself before choosing a ratio.
+async function newProject(page, ratio) {
+  const step = page.getByText('Choose an aspect ratio');
+  await until(async () => {
+    if (!await step.isVisible()) await page.getByText('New composition', { exact: true }).click({ timeout: 2000 }).catch(() => {});
+    await page.waitForTimeout(200); return step.isVisible();
+  }, 'the ratio step should open');
+  await page.getByRole('button', { name: new RegExp('^' + ratio) }).click();
+  await page.getByRole('button', { name: 'Create Project' }).click();
+}
 async function open(ratio, code) {
   const context = await browser.newContext({ viewport: { width: 1440, height: 1000 }, acceptDownloads: true });
   const page = await context.newPage(); page.setDefaultTimeout(60000);
@@ -30,9 +41,7 @@ async function open(ratio, code) {
   await page.getByText(NOTICE).waitFor();
   assert.ok(await page.evaluate((k) => sessionStorage.getItem(k), KEY), 'still pending on the start screen');
   await page.screenshot({ path: `${out}/start-screen.png` });
-  await page.getByText('New composition', { exact: true }).click();
-  await page.getByText(ratio, { exact: true }).click();
-  await page.getByRole('button', { name: 'Create Project' }).click();
+  await newProject(page, ratio);
   await page.getByTitle('Go to start', { exact: true }).waitFor();
   return { page, sandboxErrors, pageErrors };
 }
@@ -178,8 +187,7 @@ try {
     const authored = await thumb(page, 640, 360);
     await page.evaluate(() => sessionStorage.setItem('clipflow-guest-start-ack', '1'));
     await page.getByRole('button', { name: 'Add to timeline' }).first().click();
-    await page.getByText('New composition', { exact: true }).click(); await page.getByText('16:9', { exact: true }).click();
-    await page.getByRole('button', { name: 'Create Project' }).click();
+    await newProject(page, '16:9');
     await page.locator('.video-generated-canvas').waitFor();
     let diff;
     await until(async () => {

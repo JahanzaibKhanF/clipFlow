@@ -1,118 +1,159 @@
 /**
- * The write -> render -> look -> fix loop, without any network, DOM or model code: every step is
- * passed in, so the rules (round limit, call limit, never losing a better round) can be tested
- * with fake replies. Used by app/experiments/graphics-agent.
+ * The graphics loop: draw a few different versions, look at each, keep the best, then fix it step
+ * by step and keep a fix only when it is clearly better. No network, DOM or model code here: every
+ * step is passed in, so the rules can be tested with fake replies. Used by app/experiments/graphics-agent.
  */
-/** `again`: the writer was already asked to fix this and it is still visible. */
-export type Problem = { part: string; wrong: string; fix: string; again?: boolean };
-/** The reviewer's answer about one problem the writer was asked to fix. */
-export type Check = { fixed: boolean; seen: string };
-export type Blind = { subject: string; sure?: number; motion: string; unclear: string };
-export type LoopRound<F> = {
-  n: number; code: string; frames?: F; error?: string; blind?: Blind; problems?: Problem[]; notes: string[];
-  /** What the writer was asked to fix for this round, what it says it changed, and what the reviewer then saw. */
-  asked?: Problem[]; changes?: string[]; checks?: Check[];
-};
-/** Each step reports how many provider calls it made, failed ones included. `stop`: the daily quota is gone. `busy`: temporarily rate-limited. */
-export type Reply<T> = { ok: true; value: T; calls: number } | { ok: false; error: string; calls: number; stop?: boolean; busy?: boolean };
-export type LoopSteps<F> = {
-  write(input: { code?: string; problems?: Problem[]; runError?: string }): Promise<Reply<{ code: string; changes?: string[] }>>;
-  render(code: string): Promise<{ frames: F } | { error: string }>;
-  /** Must not be given the request. Leave out to save calls. */
-  blind?(frames: F): Promise<Reply<Blind>>;
-  /** `asked`: what the writer had to fix; `checks` answers in the same order. */
-  review(frames: F, blind: Blind | undefined, asked: Problem[]): Promise<Reply<{ problems: Problem[]; checks?: Check[] }>>;
-  /** Gets the rounds in shuffled order and answers with a position in that order. */
-  compare(frames: F[]): Promise<Reply<{ best: number; why: string }>>;
-  onRound?(rounds: LoopRound<F>[], calls: number): void;
-};
-export type LoopResult<F> = { rounds: LoopRound<F>[]; best: number | null; chosenBy: string; why?: string; order?: number[]; calls: number; stopped?: string };
-export const MAX_ROUNDS = 3, MAX_LOOP_CALLS = 13, MAX_PROBLEMS = 5, BUSY_WAIT_MS = 120000, FIXES_PER_ROUND = 2;
+import { isFreeGemini } from "./geminiFree";
 
-/** Free models only: OpenRouter ids ending in ":free", never its auto-router aliases. */
-export const isFreeModel = (name: unknown): name is string => typeof name === "string" && /^openrouter::(?!openrouter\/)[^\s]+:free$/.test(name);
+export type Problem = { part: string; wrong: string; fix: string };
+export type Blind = { subject: string; sure?: number; motion: string; unclear: string };
+export type Drawing<F> = { name: string; code: string; by: string; frames?: F; error?: string; blind?: Blind; notes: string[] };
+/** `not reviewed` means the reviewer failed: such a round never counts and never replaces anything. */
+export type FixResult = "accepted" | "rejected" | "broken" | "not reviewed" | "not written";
+export type FixRound<F> = { n: number; from: string; result: FixResult; good: string[]; problems: Problem[]; changes?: string[]; why: string[]; reviewedBy?: string; drawing?: Drawing<F>; notes: string[] };
+/** `calls`: provider calls made, failed ones included. `stop`: this model's day is over. `busy`: temporarily limited. `slow`: timed out. */
+export type Reply<T> = { ok: true; value: T; calls: number } | { ok: false; error: string; calls: number; stop?: boolean; busy?: boolean; slow?: boolean };
+export type WriteInput<F> = { take?: number; code?: string; good?: string[]; problems?: Problem[]; runError?: string; frames?: F };
+export type LoopSteps<F> = {
+  write(input: WriteInput<F>, model: string): Promise<Reply<{ code: string; changes?: string[] }>>;
+  render(code: string): Promise<{ frames: F } | { error: string }>;
+  /** Must not be given the request. */
+  blind(frames: F, model: string): Promise<Reply<Blind>>;
+  /** Drawings in shuffled order; answers with positions in that order, best first. */
+  rank(frames: F[], model: string): Promise<Reply<{ order: number[]; why: string }>>;
+  /** `tried`: problems whose fix was rejected, not to be listed again. */
+  review(frames: F, info: { blind?: Blind; tried: Problem[] }, model: string): Promise<Reply<{ good: string[]; problems: Problem[] }>>;
+  /** Which of two is better, by position, without knowing which one is new. */
+  compare(first: F, second: F, model: string): Promise<Reply<{ better: 0 | 1 | null; clearly: boolean; why: string }>>;
+};
+export type LoopResult<F> = {
+  firsts: Drawing<F>[]; ranking: string[]; rankedBecause: string; rounds: FixRound<F>[];
+  first?: Drawing<F>; final?: Drawing<F>; calls: { writer: number; reviewer: number }; stopped?: string;
+};
+export type LoopOptions<F> = {
+  /** In order of preference; the next one is used when one cannot answer. */
+  writers: string[]; reviewers: string[]; takes?: number; maxRounds?: number; maxWriterCalls?: number; maxReviewerCalls?: number;
+  random?: () => number; wait?: (ms: number) => Promise<unknown>; onUpdate?: (soFar: LoopResult<F>) => void;
+};
+export const TAKES = 3, MAX_ROUNDS = 3, FIXES_PER_ROUND = 2, BUSY_WAIT_MS = 60000, FRAMES_PER_CYCLE = 8, LOOP_SECONDS = 3;
+
+/** Free only: OpenRouter ids ending in ":free" (never its auto-router) and Gemini models on the free list. */
+export const isFreeModel = (name: unknown): name is string => typeof name === "string"
+  && (/^openrouter::(?!openrouter\/)[^\s]+:free$/.test(name) || (name.startsWith("gemini::") && isFreeGemini(name.slice(8))));
 
 const text = (v: unknown, max: number) => (typeof v === "string" ? v.replace(/\s+/g, " ").trim().slice(0, max) : "");
 export function readProblems(v: unknown): Problem[] | null {
   if (!Array.isArray(v)) return null;
-  const list = v.map((p) => ({ part: text(p?.part, 80), wrong: text(p?.wrong, 300), fix: text(p?.fix, 300), ...(p?.again === true ? { again: true } : {}) })).filter((p) => p.wrong && p.fix);
-  return v.length && !list.length ? null : list.slice(0, MAX_PROBLEMS);
+  const list = v.map((p) => ({ part: text(p?.part, 80), wrong: text(p?.wrong, 300), fix: text(p?.fix, 300) })).filter((p) => p.wrong && p.fix);
+  return v.length && !list.length ? null : list.slice(0, 12);
 }
+export const readGood = (v: unknown) => (Array.isArray(v) ? v.map((g) => text(g, 200)).filter(Boolean).slice(0, 6) : []);
 export function readBlind(v: Record<string, unknown>): Blind | null {
   const subject = text(v.subject, 300);
   return subject ? { subject, ...(typeof v.sure === "number" && v.sure >= 0 && v.sure <= 100 ? { sure: Math.round(v.sure) } : {}), motion: text(v.motion, 300), unclear: text(v.unclear, 400) } : null;
 }
-
-/** One entry per problem that was asked; no clear answer counts as not fixed. */
-export function readChecks(v: unknown, count: number): Check[] {
-  const list = Array.isArray(v) ? v : [];
-  return Array.from({ length: count }, (_, i) => {
-    const c = list.find((x) => Number(x?.n) === i + 1);
-    return { fixed: c?.fixed === true, seen: text(c?.seen, 300) };
-  });
+/** Letters, best first, to positions. Every drawing must appear exactly once. */
+export function readRanking(v: unknown, count: number): number[] | null {
+  if (!Array.isArray(v) || v.length !== count) return null;
+  const order = v.map((l) => ["A", "B", "C", "D"].indexOf(String(l).trim().toUpperCase()));
+  return order.every((i) => i >= 0 && i < count) && new Set(order).size === count ? order : null;
 }
 /** The writer's "CHANGED 1: ..." lines, in order; an empty string where it said nothing. */
 export function readChanges(before: string, count: number): string[] {
   const said = [...before.matchAll(/^\W*CHANGED\s*#?(\d+)\W*[:.)-]\W*(.+)$/gim)];
   return Array.from({ length: count }, (_, i) => text(said.find((m) => Number(m[1]) === i + 1)?.[2], 400));
 }
-/** The next round's work: ignored fixes first, then the most important new problems. */
-export function nextFixes(asked: Problem[], checks: Check[], problems: Problem[]): Problem[] {
-  const ignored = asked.flatMap((p, i) => (checks[i]?.fixed ? [] : [{ ...p, wrong: checks[i]?.seen || p.wrong, again: true }]));
-  return [...ignored, ...problems].slice(0, FIXES_PER_ROUND);
+/** Times of the frames to look at: evenly over one repeat of the movement (the writer's "// cycle: S"), around mid-loop. */
+export function cycleTimes(code: string): number[] {
+  const said = Number(/\/\/\s*cycle:\s*(\d*\.?\d+)/i.exec(code)?.[1]), cycle = said >= 0.2 && said <= LOOP_SECONDS ? said : LOOP_SECONDS;
+  return Array.from({ length: FRAMES_PER_CYCLE }, (_, i) => (LOOP_SECONDS - cycle) / 2 + (i * cycle) / FRAMES_PER_CYCLE);
 }
 
-export async function runGraphicsLoop<F>(steps: LoopSteps<F>, opts: { maxRounds?: number; maxCalls?: number; random?: () => number; wait?: (ms: number) => Promise<unknown> } = {}): Promise<LoopResult<F>> {
-  const maxRounds = Math.min(opts.maxRounds ?? MAX_ROUNDS, MAX_ROUNDS), maxCalls = opts.maxCalls ?? MAX_LOOP_CALLS, random = opts.random ?? Math.random;
+export async function runGraphicsLoop<F>(steps: LoopSteps<F>, opts: LoopOptions<F>): Promise<LoopResult<F>> {
+  const takes = Math.min(opts.takes ?? TAKES, TAKES), maxRounds = Math.min(opts.maxRounds ?? MAX_ROUNDS, MAX_ROUNDS), random = opts.random ?? Math.random;
   const wait = opts.wait ?? ((ms: number) => new Promise((done) => setTimeout(done, ms)));
-  const rounds: LoopRound<F>[] = [];
-  let pending: Problem[] = [];
-  let calls = 0, stopped: string | undefined, quotaGone = false;
-  /** One retry per step, unless the provider says the quota is gone. `keep` calls stay in reserve. */
-  async function ask<T>(what: string, step: () => Promise<Reply<T>>, note: (s: string) => void, keep: number): Promise<T | null> {
-    for (let attempt = 0; attempt < 2; attempt++) {
-      if (quotaGone) return null;
-      if (calls + 1 + keep > maxCalls) { note(`${what}: skipped, call limit reached`); return null; }
-      const r = await step(); calls += r.calls;
-      if (r.ok) return r.value;
-      note(`${what}: ${r.error}`);
-      if (r.stop) { quotaGone = true; stopped = r.error; }
-      // An immediate retry would only fail again and burn a call.
-      else if (r.busy && attempt === 0) await wait(BUSY_WAIT_MS);
+  const models = { writer: opts.writers, reviewer: opts.reviewers }, max = { writer: opts.maxWriterCalls ?? 10, reviewer: opts.maxReviewerCalls ?? 40 };
+  const out: LoopResult<F> = { firsts: [], ranking: [], rankedBecause: "", rounds: [], calls: { writer: 0, reviewer: 0 } };
+  const update = () => opts.onUpdate?.({ ...out, firsts: [...out.firsts], rounds: [...out.rounds] });
+  const finished = new Set<string>();
+
+  /** Tries a model again when that can help (longer pauses when it is busy), then the next model. */
+  async function ask<T>(kind: "writer" | "reviewer", what: string, notes: string[], step: (model: string) => Promise<Reply<T>>): Promise<{ value: T; by: string } | null> {
+    for (const model of models[kind]) {
+      for (let attempt = 0; attempt < 3 && !finished.has(model); attempt++) {
+        if (out.calls[kind] >= max[kind]) { notes.push(`${what}: ${kind} call limit reached`); return null; }
+        const r = await step(model); out.calls[kind] += r.calls;
+        if (r.ok) return { value: r.value, by: model };
+        notes.push(`${what} by ${model}: ${r.error}`);
+        if (r.stop) finished.add(model);
+        if (r.slow || (!r.busy && attempt === 1)) break;
+        if (r.busy && !r.stop && attempt < 2) await wait(BUSY_WAIT_MS * (attempt + 1));
+      }
     }
     return null;
   }
-
-  for (let n = 1; n <= maxRounds && !stopped; n++) {
-    const last = rounds[rounds.length - 1], notes: string[] = [];
-    const asked = pending;
-    const written = await ask("write", () => steps.write(last ? { code: last.code, ...(last.error ? { runError: last.error } : {}), ...(asked.length ? { problems: asked } : {}) } : {}), (s) => notes.push(s), 1);
-    if (!written) { stopped ??= `Round ${n} was not written. ${notes.join(" ")}`; break; }
-    const round: LoopRound<F> = { n, code: written.code, notes, ...(asked.length ? { asked, changes: written.changes } : {}) }; rounds.push(round);
-    const shown = await steps.render(written.code);
-    if ("error" in shown) round.error = shown.error;
-    else {
-      const frames = shown.frames; round.frames = frames;
-      steps.onRound?.([...rounds], calls);
-      if (steps.blind) round.blind = (await ask("blind check", () => steps.blind!(frames), (s) => notes.push(s), 1)) ?? undefined;
-      const seen = await ask("review", () => steps.review(frames, round.blind, asked), (s) => notes.push(s), 1);
-      if (seen) {
-        round.problems = seen.problems;
-        if (asked.length) round.checks = asked.map((_, i) => seen.checks?.[i] ?? { fixed: false, seen: "" });
-        pending = nextFixes(asked, round.checks ?? [], seen.problems);
-      } else stopped ??= `Round ${n} was not reviewed, so there was nothing to fix.`;
+  /** Writes and renders; code that does not run gets one repair with its error. */
+  async function make(name: string, notes: string[], input: WriteInput<F>): Promise<{ drawing: Drawing<F>; changes?: string[] } | null> {
+    const wrote = await ask("writer", `write ${name}`, notes, (m) => steps.write(input, m));
+    if (!wrote) return null;
+    const drawing: Drawing<F> = { name, code: wrote.value.code, by: wrote.by, notes };
+    let shown = await steps.render(drawing.code);
+    if ("error" in shown) {
+      notes.push(`${name} did not run: ${shown.error}`);
+      const error = shown.error, repaired = await ask("writer", `repair ${name}`, notes, (m) => steps.write({ code: drawing.code, runError: error }, m));
+      if (repaired) { drawing.code = repaired.value.code; drawing.by = repaired.by; shown = await steps.render(drawing.code); }
     }
-    steps.onRound?.([...rounds], calls);
-    if (round.problems && !pending.length) break;
+    if ("error" in shown) drawing.error = shown.error; else drawing.frames = shown.frames;
+    return { drawing, changes: wrote.value.changes };
   }
+  const look = async (d: Drawing<F>) => { d.blind = (await ask("reviewer", `blind check ${d.name}`, d.notes, (m) => steps.blind(d.frames!, m)))?.value; };
 
-  // Later is not better: the reviewer picks, without knowing which round is which.
-  const drawn = rounds.filter((r) => r.frames !== undefined);
-  if (drawn.length < 2) return { rounds, best: drawn[0]?.n ?? null, chosenBy: drawn.length ? "only round that ran" : "no round ran", calls, stopped };
-  const order = drawn.map((r) => ({ r, k: random() })).sort((a, b) => a.k - b.k).map((x) => x.r), notes: string[] = [];
-  const pick = await ask("compare", () => steps.compare(order.map((r) => r.frames!)), (s) => notes.push(s), 0);
-  const winner = pick && order[pick.best];
-  return winner
-    ? { rounds, best: winner.n, chosenBy: "reviewer, order hidden", why: pick.why, order: order.map((r) => r.n), calls, stopped }
-    : { rounds, best: drawn[0].n, chosenBy: `not compared, so the earliest round is kept. ${notes.join(" ")}`.trim(), order: order.map((r) => r.n), calls, stopped };
+  for (let take = 1; take <= takes; take++) {
+    const notes: string[] = [], made = await make(`first ${take}`, notes, { take });
+    if (!made) { out.stopped = notes.join(" "); break; }
+    out.firsts.push(made.drawing); update();
+    if (made.drawing.frames) { await look(made.drawing); update(); }
+  }
+  const drawn = out.firsts.filter((d) => d.frames);
+  if (!drawn.length) { out.stopped ??= "No first drawing ran."; return out; }
+  out.stopped = undefined;
+  out.first = out.final = drawn[0]; out.ranking = [drawn[0].name]; out.rankedBecause = "only one drawing ran";
+  if (drawn.length > 1) {
+    const shuffled = drawn.map((d) => ({ d, k: random() })).sort((a, b) => a.k - b.k).map((x) => x.d), notes: string[] = [];
+    const ranked = await ask("reviewer", "rank", notes, (m) => steps.rank(shuffled.map((d) => d.frames!), m));
+    if (!ranked) { out.ranking = []; out.rankedBecause = `not ranked, so the first drawing is kept. ${notes.join(" ")}`; out.stopped = "The drawings were not ranked."; update(); return out; }
+    out.ranking = ranked.value.order.map((i) => shuffled[i].name); out.rankedBecause = ranked.value.why;
+    out.first = out.final = shuffled[ranked.value.order[0]];
+  }
+  update();
+
+  let current = out.first!; const tried: Problem[] = [];
+  for (let n = 1; n <= maxRounds; n++) {
+    const round: FixRound<F> = { n, from: current.name, result: "not reviewed", good: [], problems: [], why: [], notes: [] };
+    const seen = await ask("reviewer", "review", round.notes, (m) => steps.review(current.frames!, { blind: current.blind, tried }, m));
+    if (!seen) { out.rounds.push(round); out.stopped = `Fix ${n}: the reviewer did not answer.`; break; }
+    round.reviewedBy = seen.by; round.good = seen.value.good; round.problems = seen.value.problems.slice(0, FIXES_PER_ROUND);
+    if (!round.problems.length) break;
+    out.rounds.push(round);
+    const made = await make(`fix ${n}`, round.notes, { code: current.code, good: round.good, problems: round.problems, frames: current.frames });
+    if (!made) { round.result = "not written"; out.stopped = `Fix ${n} was not written.`; break; }
+    round.drawing = made.drawing; round.changes = made.changes; update();
+    if (!made.drawing.frames) { round.result = "broken"; round.why = [made.drawing.error!]; tried.push(...round.problems); update(); continue; }
+    // Asked twice with the order swapped, so a habit of preferring one side cannot decide.
+    let better = true;
+    for (const newFirst of random() < 0.5 ? [true, false] : [false, true]) {
+      const pair = newFirst ? [made.drawing, current] : [current, made.drawing];
+      const vote = await ask("reviewer", "compare", round.notes, (m) => steps.compare(pair[0].frames!, pair[1].frames!, m));
+      if (!vote) { better = false; round.why = []; out.stopped = `Fix ${n} was not compared, so it was not used.`; break; }
+      const forNew = vote.value.better !== null && pair[vote.value.better] === made.drawing;
+      round.why.push(`${vote.value.better === null ? "same" : forNew ? "new" : "old"}${vote.value.clearly ? ", clearly" : ""}: ${vote.value.why}`);
+      if (!forNew || !vote.value.clearly) { better = false; break; }
+    }
+    if (out.stopped) break;
+    round.result = better ? "accepted" : "rejected";
+    if (better) { await look(made.drawing); current = out.final = made.drawing; } else tried.push(...round.problems);
+    update();
+  }
+  update();
+  return out;
 }

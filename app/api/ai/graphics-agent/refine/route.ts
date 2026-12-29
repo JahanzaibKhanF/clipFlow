@@ -1,6 +1,7 @@
 import { createProvider, selection, publicError, ProviderError } from '../../../../../src/server/ai/providers';
-import { isFreeModel, readChanges, readProblems } from '../../../../../src/utils/ai/graphicsLoop';
-import { MAX_CODE, MAX_IMAGE_B64, HELPERS_DESCRIPTION, CODE_RULES, CODE_FORMAT, CRAFT, WRITER_MAX_CHARS, WRITER_TIMEOUT_MS, extractCode, localOnly, writerSettings } from '../shared';
+import { noteDailyLimit, takeFreeSlot } from '../../../../../src/server/ai/geminiQuota';
+import { FIXES_PER_ROUND, readChanges, readGood, readProblems } from '../../../../../src/utils/ai/graphicsLoop';
+import { MAX_CODE, MAX_IMAGE_B64, HELPERS_DESCRIPTION, CODE_RULES, CODE_FORMAT, MAX_LOOK_IMAGES, WRITER_MAX_CHARS, extractCode, freeOnly, localOnly, writerSettings, writerTimeout } from '../shared';
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
@@ -22,15 +23,13 @@ Return ONLY compact JSON: {"critique":"<one or two sentences>","satisfied":<true
 ${HELPERS_DESCRIPTION} ${CODE_RULES} No prose outside the JSON object.`;
 // Used instead when a separate reviewer has looked at the frames (../review) or the code did not
 // run: the writer gets text only, and only writes code.
-const FIX_SYSTEM = `You wrote a Canvas 2D animation as one JavaScript function draw(ctx, t, w, h), looping every 3 seconds, on a 640 by 360 canvas. You will see the original request, your current code, and either numbered problems a reviewer saw in the rendered frames, or the error that stopped the code, or both.
+const FIX_SYSTEM = `You wrote a Canvas 2D animation as one JavaScript function draw(ctx, t, w, h), looping every 3 seconds, on a 640 by 360 canvas. You will see the original request, your current code, and either what a reviewer found GOOD plus at most two numbered problems, or the error that stopped the code. You may also get the rendered frames: 8 in time order over one repeat of the movement, then one full-size frame.
 
-Fix every one of them. You cannot see the picture, so work out from the coordinates in the code why each problem is visible, and redraw a part from scratch if adjusting it is not enough. A problem marked STILL NOT FIXED was sent to you before and your change had no visible effect: use a clearly different approach. Keep what was not criticised.
+This is a small, careful repair, not a new version. Solve only the numbered problems (or the error), completely enough that the difference is clearly visible. Everything listed as GOOD, and every part nobody criticised, must look and move exactly as before: copy that code unchanged, keep its numbers, colours and order, and do not rename, tidy or rewrite it. If one part must move, check every part attached to it. Before answering, work through the coordinates at two or three moments to make sure that parts still join and nothing new is broken.
 
 First write one line per numbered problem, saying concretely what you changed in the code:
 CHANGED 1: <what you changed>
-Then the complete improved source.
-
-${CRAFT}
+Then the complete source, changed and unchanged parts together.
 
 ${HELPERS_DESCRIPTION} ${CODE_RULES} ${CODE_FORMAT}`;
 // Diagnosed (docs/ai-audit/phase3-stage1-results.md follow-up): with the default
@@ -58,18 +57,17 @@ function debugImageInfo(image: unknown, imageWidth: unknown, imageHeight: unknow
 export async function POST(request: Request) {
   const blocked = localOnly(request); if (blocked) return blocked;
   const started = performance.now(); let apiCalls = 0;
-  let client: ReturnType<typeof createProvider> | undefined;
+  let client: ReturnType<typeof createProvider> | undefined, picked: ReturnType<typeof selection> | undefined;
   // Declared outside the try block so the catch block can still report dev-only image
   // diagnostics for a request that got far enough to parse these, even if it later failed.
   let image: unknown, imageWidth: unknown, imageHeight: unknown;
   try {
     const body = await request.text();
-    if (body.length > 420000) throw new ProviderError('input', 'Request too large.', 413);
+    if (body.length > MAX_LOOK_IMAGES * MAX_IMAGE_B64) throw new ProviderError('input', 'Request too large.', 413);
     const parsedBody = JSON.parse(body);
     const { prompt, code, model, provider, maxCalls } = parsedBody;
     const runError = typeof parsedBody.runError === 'string' ? parsedBody.runError.slice(0, 500) : '';
-    const problems = readProblems(parsedBody.problems) ?? [], textOnly = !!runError || problems.length > 0;
-    if (textOnly && !isFreeModel(model)) throw new ProviderError('model', 'The loop only uses free OpenRouter models (the name ends in :free).', 400);
+    const problems = (readProblems(parsedBody.problems) ?? []).slice(0, FIXES_PER_ROUND), good = readGood(parsedBody.good), textOnly = !!runError || problems.length > 0;
     image = parsedBody.image; imageWidth = parsedBody.imageWidth; imageHeight = parsedBody.imageHeight;
     if (typeof prompt !== 'string' || !prompt.trim() || prompt.length > 1000 || typeof model !== 'string' || model.length > 200) throw new ProviderError('input', 'Enter a prompt and select an available model.', 400);
     if (typeof code !== 'string' || !code.trim()) throw new ProviderError('input', 'Missing current code to refine.', 400);
@@ -78,16 +76,22 @@ export async function POST(request: Request) {
     if (!textOnly && (image as string).length > MAX_IMAGE_B64) throw new ProviderError('size', `Contact-sheet image exceeded the ${MAX_IMAGE_B64}-character limit.`, 413);
     const imageUrl = image as string; // narrowed const, safe to capture in the closure below
 
-    const signal = AbortSignal.any([request.signal, AbortSignal.timeout(textOnly ? WRITER_TIMEOUT_MS : 180000)]);
     const chosen = selection(model, provider);
+    const signal = AbortSignal.any([request.signal, AbortSignal.timeout(textOnly ? writerTimeout(chosen.provider) : 180000)]);
+    freeOnly(chosen.provider, chosen.model, textOnly); picked = chosen;
+    // Of the free writers, only Gemini also accepts pictures.
+    const frames: string[] = textOnly && chosen.provider === 'gemini' && Array.isArray(parsedBody.images) ? parsedBody.images.slice(0, MAX_LOOK_IMAGES) : [];
+    if (!frames.every((f) => typeof f === 'string' && f.startsWith('data:image/') && f.length <= MAX_IMAGE_B64)) throw new ProviderError('input', 'Unusable or oversized frames.', 400);
     client = createProvider(chosen.provider, signal);
     await client.validate(chosen.model);
 
+    const task = `Original request: ${prompt}\n\nCurrent code:\n${code}\n\n${[runError && `The code did not run. Error: ${runError}`, good.length && `GOOD, must stay as it is:\n${good.map((g) => `- ${g}`).join('\n')}`, problems.length && `Problems to solve:\n${problems.map((p, i) => `${i + 1}. ${p.part}: ${p.wrong} Fix: ${p.fix}`).join('\n')}`].filter(Boolean).join('\n\n')}`;
     const attempt = async () => {
+      await takeFreeSlot(chosen.provider, chosen.model, request.signal);
       apiCalls++;
       const response = client!.generate(textOnly ? {
         model: chosen.model, ...writerSettings(chosen.provider),
-        messages: [{ role: 'system', content: FIX_SYSTEM }, { role: 'user', content: `Original request: ${prompt}\n\nCurrent code:\n${code}\n\n${[runError && `The code did not run. Error: ${runError}`, problems.length && `Problems seen in the rendered frames, most important first:\n${problems.map((p, i) => `${i + 1}. ${p.again ? 'STILL NOT FIXED. ' : ''}${p.part}: ${p.wrong} Fix: ${p.fix}`).join('\n')}`].filter(Boolean).join('\n\n')}` }],
+        messages: [{ role: 'system', content: FIX_SYSTEM }, { role: 'user', content: frames.length ? [{ type: 'text', text: task }, ...frames.map((url) => ({ type: 'image_url' as const, image_url: { url } }))] : task }],
       } : {
         model: chosen.model,
         messages: [
@@ -142,6 +146,7 @@ export async function POST(request: Request) {
     }, { headers: { 'Cache-Control': 'no-store' } });
   } catch (error) {
     const safe = error instanceof SyntaxError ? new ProviderError('input', 'Invalid request JSON.', 400) : publicError(error);
+    if (picked) noteDailyLimit(picked.provider, picked.model, safe);
     const dev = process.env.NODE_ENV === 'development';
     const debugImage = debugImageInfo(image, imageWidth, imageHeight);
     return Response.json({

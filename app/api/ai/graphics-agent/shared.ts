@@ -1,9 +1,12 @@
 // Shared by both /api/ai/graphics-agent and /api/ai/graphics-agent/refine, so their
 // system prompts and limits stay in sync rather than drifting apart.
 import { ProviderError } from '../../../../src/server/ai/providers';
+import { isFreeModel } from '../../../../src/utils/ai/graphicsLoop';
 
 export const MAX_CODE = 60000;
 export const MAX_IMAGE_B64 = 300000;
+/** 8 frames over one repeat of the movement plus one full-size frame. */
+export const MAX_LOOK_IMAGES = 9;
 export const DEFAULT_MODEL = 'openrouter::nvidia/nemotron-3.5-super-vl:free';
 
 // Describes the generic (no subject-specific content) helper functions injected into the
@@ -16,10 +19,13 @@ export const CODE_RULES = 'Only use ctx, the helpers above, and plain JavaScript
 // What a writer gets. The first version forced JSON, asked for compact code, turned reasoning
 // off and allowed 12000 tokens and 180 s; drawings came back as ~1 KB of code. This is only for
 // the dev-only graphics experiment: the Director's own deadline is separate and unchanged.
-export const WRITER_TIMEOUT_MS = 300000, WRITER_MAX_CHARS = 100000;
+// Gemini may take longer. The extra minute covers waiting for a free per-minute slot.
+export const WRITER_MAX_CHARS = 100000, writerTimeout = (provider: string) => (provider === 'gemini' ? 600000 : 300000) + 61000;
 export const writerSettings = (provider: string) => provider === 'openrouter'
   // Reasoning is on but bounded: unbounded, three of three models thought for 5 minutes and wrote nothing.
   ? { maxTokens: 32000, reasoning: { max_tokens: 4000 }, requireParameters: false, stream: true }
+  // Thinking counts towards Gemini's output limit; its models allow 65536.
+  : provider === 'gemini' ? { maxTokens: 60000, reasoning: { effort: 'medium' as const }, stream: true }
   : { maxTokens: 12000, contextSize: 16384 };
 
 // GENERAL craft advice only: nothing here may name or describe a particular subject.
@@ -34,7 +40,12 @@ export const CRAFT = `Work like an illustrator and animator.
 8. Size: the subject is the star and should take up roughly half of the frame height, drawn in its own coordinate system so it can be placed and scaled as a whole. Keep the background simpler and lower in contrast.
 9. Remember that y grows downwards: check which parts are above and which are below.`;
 
-export const CODE_FORMAT = 'Write as much code as a good drawing needs; do not shorten it. You may define your own helper functions and constants next to draw. Put the complete source in ONE ```js code block.';
+export const CODE_FORMAT = 'Write as much code as a good drawing needs; do not shorten it. You may define your own helper functions and constants next to draw. Put the complete source in ONE ```js code block. Its first line must be the comment "// cycle: S", where S is how many seconds one full repeat of the subject\'s own main movement takes (3 if it repeats once per loop).';
+
+/** Gemini is approved for its free tier only, so a model that is not on the free list is refused before any call. */
+export function freeOnly(provider: string, model: string, strict = false) {
+  if ((strict || provider === 'gemini') && !isFreeModel(`${provider}::${model}`)) throw new ProviderError('model', 'Only free models may be used here: OpenRouter names ending in :free, or Gemini models on the free list.', 400);
+}
 
 /** The code from a reply: the last fenced block that has draw(), a {"code"} object, or bare code. */
 export function extractCode(raw: string): { code: string; before: string } {

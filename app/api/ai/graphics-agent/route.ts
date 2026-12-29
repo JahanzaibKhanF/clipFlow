@@ -1,5 +1,6 @@
 import { createProvider, selection, publicError, ProviderError } from '../../../../src/server/ai/providers';
-import { MAX_CODE, DEFAULT_MODEL, HELPERS_DESCRIPTION, CODE_RULES, CODE_FORMAT, CRAFT, WRITER_MAX_CHARS, WRITER_TIMEOUT_MS, extractCode, localOnly, writerSettings } from './shared';
+import { noteDailyLimit, takeFreeSlot } from '../../../../src/server/ai/geminiQuota';
+import { MAX_CODE, DEFAULT_MODEL, HELPERS_DESCRIPTION, CODE_RULES, CODE_FORMAT, CRAFT, WRITER_MAX_CHARS, extractCode, freeOnly, localOnly, writerSettings, writerTimeout } from './shared';
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
@@ -16,27 +17,36 @@ ${CRAFT}
 
 ${HELPERS_DESCRIPTION} ${CODE_RULES} ${CODE_FORMAT}`;
 
+// For several different first drawings of one request. General directions only.
+const TAKES = [
+  '',
+  'This is your second version. Make it clearly different from the obvious first idea: another way of simplifying the shapes, another colour mood and another setting, with an even clearer silhouette.',
+  'This is your third version. Make it clearly different again: more careful, natural proportions and construction, richer light and shadow, and a more expressive pose and movement.',
+];
+
 export async function POST(request: Request) {
   const blocked = localOnly(request); if (blocked) return blocked;
   const started = performance.now(); let apiCalls = 0;
-  let client: ReturnType<typeof createProvider> | undefined;
+  let client: ReturnType<typeof createProvider> | undefined, picked: ReturnType<typeof selection> | undefined;
   try {
     const body = await request.text();
     if (body.length > 4000) throw new ProviderError('input', 'Request too large.', 413);
-    const { prompt, model, provider, maxCalls } = JSON.parse(body);
+    const { prompt, model, provider, maxCalls, take } = JSON.parse(body);
     if (typeof prompt !== 'string' || !prompt.trim() || prompt.length > 1000 || typeof model !== 'string' || model.length > 200) throw new ProviderError('input', 'Enter a prompt and select an available model.', 400);
-    // One shared 5-minute budget covers both the first attempt and the automatic retry below —
+    // One shared budget covers both the first attempt and the automatic retry below —
     // this is one request, not two independent calls.
-    const signal = AbortSignal.any([request.signal, AbortSignal.timeout(WRITER_TIMEOUT_MS)]);
     const chosen = selection(model, provider);
+    const signal = AbortSignal.any([request.signal, AbortSignal.timeout(writerTimeout(chosen.provider))]);
+    freeOnly(chosen.provider, chosen.model); picked = chosen;
     client = createProvider(chosen.provider, signal);
     await client.validate(chosen.model);
 
     const attempt = async () => {
+      await takeFreeSlot(chosen.provider, chosen.model, request.signal);
       apiCalls++;
       const response = client!.generate({
         model: chosen.model,
-        messages: [{ role: 'system', content: SYSTEM }, { role: 'user', content: prompt }],
+        messages: [{ role: 'system', content: SYSTEM }, { role: 'user', content: [prompt, TAKES[Number(take) - 1]].filter(Boolean).join('\n\n') }],
         ...writerSettings(chosen.provider),
       });
       let raw = '';
@@ -72,6 +82,7 @@ export async function POST(request: Request) {
     }, { headers: { 'Cache-Control': 'no-store' } });
   } catch (error) {
     const safe = error instanceof SyntaxError ? new ProviderError('input', 'Invalid request JSON.', 400) : publicError(error);
+    if (picked) noteDailyLimit(picked.provider, picked.model, safe);
     return Response.json({
       error: safe.message, code: safe.code, apiCalls, totalMs: performance.now() - started,
       ...(process.env.NODE_ENV === 'development' && safe.debugUpstream ? { debugUpstream: safe.debugUpstream } : {}),
