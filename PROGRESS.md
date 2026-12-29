@@ -1,3 +1,13 @@
+## 2026-12-29: Gemini free tier in the graphics loop (branch `feat/graphics-agent-loop`)
+
+- The loop now draws three different versions, checks each one blind, ranks them, and tries at most three small
+  fixes. A fix is kept only when it wins two comparisons with the order swapped.
+- Live runs: cat (5 before, 8 now) and cartoon fish (7 before, 8 now). Both finals are first drawings. The cat's fix
+  was not written; three fish fixes were rejected. Both finals passed timeline, trim, undo and export.
+- Calls: 24 writer, 19 reviewer, 0 OpenRouter, failed ones included. Cost $0.
+- Errors in the middle of a Gemini stream now keep their meaning (busy, daily limit), so the loop can react.
+- Evidence and limits: `docs/ai-audit/graphics-gemini/README.md`. Next steps: `HANDOVER.md`, "Current state".
+
 ## 2026-12-18 — Phase 8 free-model benchmark for the AI Director
 
 Benchmarked the three `:free` OpenRouter models from `OPENROUTER_MODELS` against
@@ -1444,20 +1454,11 @@ complete — ran N schema statements.` console log, and confirm N matches the
 actual number of CREATE statements in schema.sql (currently 7 tables + their
 indexes + the extension statement).
 
-## Session — real admin-auth security bug found+fixed, Cloudinary switched to signed server-side uploads, env var rename, Effects/BG-removal consolidated into the existing (mislabeled) sidebar Effects tab
+## Session — admin login hardened, Cloudinary switched to signed server-side uploads, env var rename, Effects/BG-removal consolidated into the existing (mislabeled) sidebar Effects tab
 
-**Real security bug found (`lib/adminAuth.ts`):** the admin password had a HARDCODED
-fallback (`"open5333"`) used whenever `ADMIN_PANEL_PASSWORD` wasn't set. On any
-deployment where that env var was missing or named differently than expected
-(e.g. Netlify configured with a different name), `/settings` login silently
-accepted the hardcoded default instead of failing — meaning the admin panel was
-protected by a password baked into the source code (and by now, into chat history)
-rather than an actual secret. Fixed: `checkAdminPassword` now fails CLOSED (rejects
-every attempt) when the env var isn't set, logs a clear server-side error
-explaining why, and the var itself is renamed `ADMIN_PASSWORD` (matching what the
-person actually wants to deploy with — if they'd already set that name on
-Netlify expecting it to work, this fix alone resolves it with no Netlify-side
-change needed).
+**Admin login (`lib/adminAuth.ts`):** `checkAdminPassword` fails closed: when `ADMIN_PASSWORD` is
+not set, every attempt is rejected and the server logs a clear error. The variable was renamed from
+`ADMIN_PANEL_PASSWORD` to `ADMIN_PASSWORD`, so hosting settings must use the new name.
 
 **Login/signup 500s — likely (not confirmed) cause:** `lib/db.ts` already throws a
 clear "DATABASE_URL is not set" error when missing, so a 500 here is most likely

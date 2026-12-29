@@ -1,0 +1,312 @@
+[
+ {
+  "step": "/write",
+  "take": 1,
+  "model": "gemini::gemini-4-hydrogen",
+  "draw": 1,
+  "status": 200,
+  "apiCalls": 1,
+  "codeChars": 16025,
+  "seconds": 387.3,
+  "outputTokens": 7527
+ },
+ {
+  "step": "/review",
+  "mode": "blind",
+  "model": "gemini::gemini-3.5-flash-lite",
+  "draw": 1,
+  "status": 200,
+  "blind": {
+   "subject": "orange cartoon fish",
+   "sure": 100,
+   "motion": "the fish swims forward with its tail wagging and body swaying",
+   "unclear": "none"
+  },
+  "apiCalls": 1,
+  "seconds": 4.9,
+  "outputTokens": 33
+ },
+ {
+  "step": "/write",
+  "take": 2,
+  "model": "gemini::gemini-4-hydrogen",
+  "draw": 2,
+  "status": 200,
+  "apiCalls": 1,
+  "codeChars": 11927,
+  "seconds": 173.6,
+  "outputTokens": 5995
+ },
+ {
+  "step": "/review",
+  "mode": "blind",
+  "model": "gemini::gemini-3.5-flash-lite",
+  "draw": 2,
+  "status": 200,
+  "blind": {
+   "subject": "cartoon anglerfish",
+   "sure": 100,
+   "motion": "The anglerfish bobs up and down slightly with subtle pulsing of its body and tail fin, while the glowing lure sways gently.",
+   "unclear": "none"
+  },
+  "apiCalls": 1,
+  "seconds": 4,
+  "outputTokens": 52
+ },
+ {
+  "step": "/write",
+  "take": 3,
+  "model": "gemini::gemini-4-hydrogen",
+  "draw": 3,
+  "status": 200,
+  "apiCalls": 1,
+  "codeChars": 20754,
+  "seconds": 126.1,
+  "outputTokens": 9589
+ },
+ {
+  "step": "/review",
+  "mode": "blind",
+  "model": "gemini::gemini-3.5-flash-lite",
+  "draw": 3,
+  "status": 200,
+  "blind": {
+   "subject": "An orange clownfish with white vertical stripes",
+   "sure": 100,
+   "motion": "The fish's tail wags up and down and its body bobs slightly while bubbles rise upwards",
+   "unclear": "none"
+  },
+  "apiCalls": 1,
+  "seconds": 6.4,
+  "outputTokens": 46
+ },
+ {
+  "step": "/review",
+  "mode": "rank",
+  "model": "gemini::gemini-3.5-flash-lite",
+  "draw": 3,
+  "status": 200,
+  "order": [
+   1,
+   0,
+   2
+  ],
+  "why": "Drawing B features clean construction, vibrant colors, and smooth natural swimming motion, followed closely by the atmospheric anglerfish in A and the simpler goldfish in C.",
+  "apiCalls": 1,
+  "seconds": 10.2,
+  "outputTokens": 43
+ },
+ {
+  "step": "/review",
+  "mode": "review",
+  "model": "gemini::gemini-3.5-flash-lite",
+  "draw": 3,
+  "status": 200,
+  "problems": [
+   {
+    "part": "Bubbles",
+    "wrong": "The bubbles remain completely static across frames 1 to 8 instead of rising.",
+    "fix": "Animate the group of bubbles to shift upwards incrementally through frames 1 to 8."
+   }
+  ],
+  "good": [
+   "The clownfish character design, vibrant color palette, and the tail wagging animation."
+  ],
+  "apiCalls": 1,
+  "seconds": 8.7,
+  "outputTokens": 102
+ },
+ {
+  "step": "/refine",
+  "model": "gemini::gemini-4-hydrogen",
+  "draw": 4,
+  "status": 200,
+  "asked": [
+   {
+    "part": "Bubbles",
+    "wrong": "The bubbles remain completely static across frames 1 to 8 instead of rising.",
+    "fix": "Animate the group of bubbles to shift upwards incrementally through frames 1 to 8."
+   }
+  ],
+  "critique": "",
+  "satisfied": false,
+  "changes": [
+   "Passed `pSwim` and `wSwim` (1.5s cycle) to `drawBubbles` and grouped the bubbles with `i * 0.05` phase spacing instead of `i / 6` so the cluster visibly rises together from the mouth toward the surface across frames 1 to 8."
+  ],
+  "apiCalls": 1,
+  "codeChars": 20746,
+  "seconds": 167,
+  "outputTokens": 9661
+ },
+ {
+  "step": "/review",
+  "mode": "compare",
+  "model": "gemini::gemini-3.5-flash-lite",
+  "draw": 4,
+  "status": 200,
+  "verdict": {
+   "better": 1,
+   "clearly": true,
+   "why": "Drawing A has a jarring glitch where the background bubbles abruptly vanish halfway through, whereas Drawing B maintains consistent and stable bubble placement."
+  },
+  "apiCalls": 1,
+  "seconds": 10.8,
+  "outputTokens": 54
+ },
+ {
+  "step": "/review",
+  "mode": "review",
+  "model": "gemini::gemini-3.5-flash-lite",
+  "draw": 4,
+  "status": 502,
+  "error": "gemini request failed (HTTP 503). Check model and structured-output compatibility.",
+  "apiCalls": 1,
+  "debugUpstream": {
+   "message": "This model is currently experiencing high demand. Spikes in demand are usually temporary. Please try again later.",
+   "code": 503,
+   "reason": "This model is currently experiencing high demand. Spikes in demand are usually temporary. Please try again later."
+  }
+ },
+ {
+  "step": "/review",
+  "mode": "review",
+  "model": "gemini::gemini-3.5-flash-lite",
+  "draw": 4,
+  "status": 502,
+  "error": "gemini request failed (HTTP 503). Check model and structured-output compatibility.",
+  "apiCalls": 1,
+  "debugUpstream": {
+   "message": "This model is currently experiencing high demand. Spikes in demand are usually temporary. Please try again later.",
+   "code": 503,
+   "reason": "This model is currently experiencing high demand. Spikes in demand are usually temporary. Please try again later."
+  }
+ },
+ {
+  "step": "/review",
+  "mode": "review",
+  "model": "gemini::gemini-3.5-flash-lite",
+  "draw": 4,
+  "status": 200,
+  "problems": [
+   {
+    "part": "Pectoral fin",
+    "wrong": "The side pectoral fin remains completely static and frozen across frames 1 to 8 while the tail is actively wagging.",
+    "fix": "Animate the pectoral fin to gently paddle or rotate back and forth in sync with the fish's swimming motion across frames 1 to 8."
+   }
+  ],
+  "good": [
+   "The clownfish character design, orange and white striped color scheme, and underwater background with light rays",
+   "The wagging motion of the tail and overall art style"
+  ],
+  "apiCalls": 1,
+  "seconds": 7.1,
+  "outputTokens": 142
+ },
+ {
+  "step": "/refine",
+  "model": "gemini::gemini-4-hydrogen",
+  "draw": 5,
+  "status": 200,
+  "asked": [
+   {
+    "part": "Pectoral fin",
+    "wrong": "The side pectoral fin remains completely static and frozen across frames 1 to 8 while the tail is actively wagging.",
+    "fix": "Animate the pectoral fin to gently paddle or rotate back and forth in sync with the fish's swimming motion across frames 1 to 8."
+   }
+  ],
+  "critique": "",
+  "satisfied": false,
+  "changes": [
+   "Increased the pectoral fin's rotation amplitude in `drawPectoralFin` from `0.34` to `0.55` radians and added cosine-phased foreshortening (`sweepScaleX`, `sweepScaleY`) and tip flex (`flex`) so the fin visibly paddles back and forth in sync with the fish's swimming motion across frames 1 to 8."
+  ],
+  "apiCalls": 1,
+  "codeChars": 21002,
+  "seconds": 184.4,
+  "outputTokens": 9795
+ },
+ {
+  "step": "/review",
+  "mode": "compare",
+  "model": "gemini::gemini-3.5-flash-lite",
+  "draw": 5,
+  "status": 200,
+  "verdict": {
+   "better": null,
+   "clearly": false,
+   "why": "Both versions are identical animations featuring smooth movement and a well-constructed design."
+  },
+  "apiCalls": 1,
+  "seconds": 4.8,
+  "outputTokens": 32
+ },
+ {
+  "step": "/review",
+  "mode": "review",
+  "model": "gemini::gemini-3.5-flash-lite",
+  "draw": 5,
+  "status": 200,
+  "problems": [
+   {
+    "part": "Fish body",
+    "wrong": "The fish body remains completely static vertically across frames 1 to 8 without any bobbing motion.",
+    "fix": "Animate the entire fish body to gently bob up and down by 2-3 pixels in coordination with the tail wag across frames 1 to 8."
+   },
+   {
+    "part": "Dorsal fin",
+    "wrong": "The dorsal fin on top of the fish remains completely rigid and static across frames 1 to 8.",
+    "fix": "Animate the dorsal fin to subtly flex or tilt back and forth in sync with the tail movement across frames 1 to 8."
+   }
+  ],
+  "good": [
+   "The vibrant orange and white clownfish character design with clean outlines and expressive facial features",
+   "The smooth up-and-down wagging animation of the tail fin across frames 1 to 8",
+   "The underwater background with vertical light rays and ambient blue tones"
+  ],
+  "apiCalls": 1,
+  "seconds": 10.5,
+  "outputTokens": 237
+ },
+ {
+  "step": "/refine",
+  "model": "gemini::gemini-4-hydrogen",
+  "draw": 6,
+  "status": 200,
+  "asked": [
+   {
+    "part": "Fish body",
+    "wrong": "The fish body remains completely static vertically across frames 1 to 8 without any bobbing motion.",
+    "fix": "Animate the entire fish body to gently bob up and down by 2-3 pixels in coordination with the tail wag across frames 1 to 8."
+   },
+   {
+    "part": "Dorsal fin",
+    "wrong": "The dorsal fin on top of the fish remains completely rigid and static across frames 1 to 8.",
+    "fix": "Animate the dorsal fin to subtly flex or tilt back and forth in sync with the tail movement across frames 1 to 8."
+   }
+  ],
+  "critique": "",
+  "satisfied": false,
+  "changes": [
+   "Replaced the 1.5px double-frequency vertical term in `fishY` with a 3px swim-cycle bobbing motion (`Math.sin(wSwim - 0.3) * 3.0`) so the entire fish body gently bobs up and down in coordination with the tail wag.",
+   "Updated `drawDorsalFin` so the dorsal fin's tip points and fin rays smoothly tilt and flex horizontally and vertically (`flex = Math.sin(wSwim - 2.1)`) in sync with the tail movement while keeping its base anchored to the spine."
+  ],
+  "apiCalls": 1,
+  "codeChars": 20810,
+  "seconds": 100.3,
+  "outputTokens": 9746
+ },
+ {
+  "step": "/review",
+  "mode": "compare",
+  "model": "gemini::gemini-3.5-flash-lite",
+  "draw": 6,
+  "status": 200,
+  "verdict": {
+   "better": null,
+   "clearly": false,
+   "why": "Both animations are identical in visual quality, structure, and movement, making them equally good."
+  },
+  "apiCalls": 1,
+  "seconds": 12.5,
+  "outputTokens": 29
+ }
+]

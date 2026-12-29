@@ -1,8 +1,8 @@
 # ClipFlow: read this first
 
 Read PROGRESS.md first (newest entries, at the top), then HANDOVER.md.
-Both stop at 2026-12-18. For the graphics agent (Milestones 1-3) and everything later, use
-this file, `git log`, and the docs named in the branch map (`git show <branch>:<path>`).
+HANDOVER.md starts with "Current state": results, models, settings, open problems, next steps and setup.
+For details of other branches use `git log` and the docs named in the branch map (`git show <branch>:<path>`).
 
 ## Vision
 ClipFlow is a browser video editor (Next.js 14, TypeScript, Canvas compositor, WebCodecs export).
@@ -21,6 +21,8 @@ prompt-specific rules.
 
 ## Rules
 - Free models only. OpenRouter model IDs must end in `:free`. No paid fallback.
+- Gemini is approved for its free tier only: models that Google's pricing page marks free of charge, through the
+  allowlist in `src/utils/ai/geminiFree.ts`. Do not add an NVIDIA direct adapter (not available to the owner).
 - Never print keys or passwords. Keys live only in `.env.development.local`: do not open or print it.
 - Changes are additive and minimal. Do not replace the editor.
 - Do not weaken validation or the sandbox. Keep the 180 s Director deadline.
@@ -34,10 +36,11 @@ prompt-specific rules.
 | Branch | Commit | State | Reusable |
 | --- | --- | --- | --- |
 | `main` | 1a55d67 | Same as the live site. A push to main deploys it | Editor, AI Director, providers |
-| `feat/graphics-agent-m3` | e9e718e | Local; GitHub has bf60860. Works | Sandbox, canvas-code layer on the timeline, preview, export |
-| `feat/graphics-agent-loop` | from e9e718e | Current work starts here | |
-| `feat/graphics-agent-quality` | 4c56a3c | Local. Only the fish improved. DO NOT MERGE | See below |
-| `feat/scene-builder` | 0de738f | Local. Rejected: emoji-style pictures | See below |
+| `feat/graphics-agent-loop` | newest | Current base: Gemini, best of 3, accept or reject fixes | The whole loop |
+| `feat/ai-animate` | newest | From the loop branch: "AI Animate" panel inside the editor | Panel, job store, export fix |
+| `feat/graphics-agent-m3` | e9e718e | Works. Contained in the loop branch | Sandbox, canvas-code layer, preview, export |
+| `feat/graphics-agent-quality` | 4c56a3c | Only the fish improved. DO NOT MERGE | See below |
+| `feat/scene-builder` | 0de738f | Rejected: emoji-style pictures | See below |
 
 Reusable on `feat/graphics-agent-quality`:
 - `app/api/ai/graphics-agent/plan.ts`: plan schema, validation and geometry repair
@@ -58,6 +61,8 @@ Older branches (`feat/graphics-agent-m1`, `-m2`, `feat/phase3-*`, `feat/phase8-b
 Graphics agent (page: `/experiments/graphics-agent`)
 - `app/api/ai/graphics-agent/route.ts`: prompt to one `draw(ctx, t, w, h)` function, never run on the server
 - `app/api/ai/graphics-agent/refine/route.ts`: sends a contact sheet to a vision model, gets a critique and new code
+- `app/api/ai/graphics-agent/review/route.ts`: blind check, ranking, faults, comparison of two versions
+- `src/utils/ai/graphicsLoop.ts`: the loop itself: best of 3, fixes, accept or reject, next model when one is busy
 - `app/api/ai/graphics-agent/shared.ts`: limits, default model, helper description, `localOnly` guard
 - `app/experiments/graphics-agent/page.tsx`: generate, preview, up to 3 rounds, "Add to timeline"
 
@@ -84,15 +89,19 @@ Providers
 - `src/server/ai/providers.ts`: all providers, `:free` guard, safe errors (server only)
 
 ## Known facts
-- Image review works with `particle-ai/particle-1:free` as a separate reviewer (2026-12-29), but it is
-  often rate-limited (429). NVIDIA still returns 503 for images. The loop ran once for real: the critique
-  was accurate, the drawings stayed poor. See `docs/ai-audit/graphics-loop/README.md`.
-- A reviewer model must be listed in `OPENROUTER_MODELS` to appear on the page.
-- Best free model so far: `nvidia/nemotron-3.5-super-vl:free`. Its drawings vary a lot between runs.
-- Writers need room: reasoning on but bounded, code in a plain block, up to 5 min (`writerSettings` in
-  `graphics-agent/shared.ts`). Off gives blobs; unbounded gives timeouts. Other free writers are untested
-  (429s). See `docs/ai-audit/graphics-writers/README.md`.
-- The free tier stops with HTTP 429 `free-models-per-day`. Plan live calls and count them.
+- Best writers, in this order: `gemini-4-hydrogen`, `gemini-3.8-flash`, `gemini-3.6-flash`, `gemini-helium` (the
+  last two are untested live). Reviewer: `gemini-3.5-flash-lite`. Free limits per day and minute: 20 and 5 for
+  each writer, 500 and 15 for the reviewer. Quota ledger: `src/server/ai/geminiQuota.ts`.
+- Gemini settings: thinking `medium` for writers and `high` for the reviewer, 60,000 output tokens, streaming (without
+  it Node gives up after 300 s), 10 minutes. HTTP 503 "high demand" is common: wait, then use the next model.
+- Results of 2026-12-29: cat 5 to 8, fish 7 to 8 of 10. Both finals are first drawings; no live fix was accepted yet.
+  See `docs/ai-audit/graphics-gemini/README.md`.
+- The reviewer names subjects well but misjudges small movements ("static" for things that move).
+- OpenRouter: best free writer `nvidia/nemotron-3.5-super-vl:free`, reviewer `particle-ai/particle-1:free`, often
+  429. Writers need bounded reasoning, code in a plain block and 5 minutes (`writerSettings` in
+  `graphics-agent/shared.ts`). See `docs/ai-audit/graphics-writers/README.md`.
+- A model must be listed in `GEMINI_MODELS` or `OPENROUTER_MODELS` to appear on the page.
+- Plan live calls and count them, failed ones too. The free tiers stop with HTTP 429.
 - Valid code or JSON is not a good picture. Look at the rendered frames before judging.
 
 ## Tests
@@ -108,7 +117,6 @@ npm install --prefix /tmp/clipflow-test-tools playwright
 PLAYWRIGHT_MODULE=/tmp/clipflow-test-tools/node_modules/playwright/index.mjs \
 BASE_URL=http://localhost:3000 node tests/ai-generated-canvas.browser.mjs
 ```
-- `ONLY=core,portrait,errors,stacking,authoring` picks sections. `authoring` already fails on
-  e9e718e (ambiguous "16:9" click in the test).
+- `ONLY=core,portrait,errors,stacking,authoring` picks sections. All five pass. Run them side by side to save time.
 - `ai-live.mjs`, `ai-real-video.browser.mjs`, `ai-inference-bench.mjs` and `scripts/ai-*benchmark.mjs`
   make real model calls. Run them only on purpose.

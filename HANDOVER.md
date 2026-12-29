@@ -1,4 +1,140 @@
-# ClipFlow / VideoEditor — continuation handover
+# ClipFlow: project handover
+
+Last updated: **2026-12-29**. Start here, then read [CLAUDE.md](CLAUDE.md) (rules and key files) and the
+newest entry of [PROGRESS.md](PROGRESS.md). "Current state" below is up to date. The numbered sections after
+it were written on 2026-12-04 and still describe the editor and the AI Director correctly; where they differ
+from "Current state", this part wins.
+
+# Current state
+
+## What this is
+ClipFlow is a browser video editor (Next.js 14, TypeScript, Canvas compositor, WebCodecs export). The current
+work adds an AI agent that creates animated graphics by writing code: it plans, writes a Canvas 2D function,
+renders it in a sandbox, looks at the frames, fixes what is wrong, and hands over an editable timeline layer.
+It creates by code, not by generating pixels. No clipart, no fixed subjects, no prompt-specific rules.
+
+## What works
+- **Graphics loop** (`src/utils/ai/graphicsLoop.ts`): three different first drawings, a blind check of each
+  (the reviewer is not told the request), a ranking in random order, then at most three small fixes. A fix is
+  kept only if a comparison finds it clearly better twice, with the order swapped.
+- **Free Gemini models** as writer and reviewer, through an allowlist and a quota ledger
+  (`src/utils/ai/geminiFree.ts`, `src/server/ai/geminiQuota.ts`). OpenRouter `:free` models still work.
+- **Sandbox**: generated code runs in a Worker inside an opaque-origin iframe, without network or DOM.
+- **Timeline layer**: generated graphics can be moved, trimmed, resized, rotated, reordered, saved and exported.
+- **Tests**: unit tests without network, and browser tests of the real editor with fake replies.
+
+## What did not work, and why
+| Attempt | Result | Reason |
+| --- | --- | --- |
+| Reasoning off, forced JSON, "compact" code | Blobs | The writer had no room to plan |
+| Unlimited reasoning on free OpenRouter models | Timeouts, no drawing | They thought for 5 minutes and wrote nothing |
+| Rewriting a drawing from a critique | New faults replaced old ones | Nothing protected the good parts; now fixes are small and compared |
+| Gemini without streaming | Failed after 300 s | Node ends a request whose reply has not started; streaming fixed it |
+| `feat/graphics-agent-quality` | Only one subject improved | Not merged |
+| `feat/scene-builder` | Rejected | Ready-made pictures looked like emoji, not like created art |
+| NVIDIA directly | Not used | Not available in the owner's country |
+
+## Models and settings
+| Role | Model, in this order |
+| --- | --- |
+| Writer | `gemini-4-hydrogen`, `gemini-3.8-flash`, `gemini-3.6-flash`, `gemini-helium` |
+| Reviewer | `gemini-3.5-flash-lite`, then `particle-ai/particle-1:free` on OpenRouter |
+| OpenRouter writer | `nvidia/nemotron-3.5-super-vl:free` |
+
+- Gemini writer: thinking level `medium`, 60,000 output tokens, streaming, 10 minutes, code in a plain block.
+- OpenRouter writer: reasoning limited to 4,000 tokens, 32,000 output tokens, streaming, 5 minutes.
+- Reviewer: thinking level `high`, 9 pictures (8 frames over one repeat of the movement and one at 1280x720).
+- Free limits per day and per minute: the four writers 20 and 5 each, the reviewer 500 and 15. They reset at
+  midnight Pacific time. The ledger is `clipflow-gemini-quota.json` in the system's temporary folder. It counts per
+  machine: calls made on another computer the same day are not in it, but a daily-limit answer from Google is.
+- Google is sometimes busy (HTTP 503). The loop waits, then uses the next model.
+- Only models that Google's pricing page marks free of charge are on the allowlist. There is no paid fallback.
+
+## Results of 2026-12-29
+| Request | Before (nemotron) | Now, final drawing | Timeline and export |
+| --- | --- | --- | --- |
+| a cat running across the video | 5 of 10 | 8 of 10, `gemini-4-hydrogen` | Passed |
+| a cartoon of a fish | 7 of 10 | 8 of 10, `gemini-4-hydrogen` | Passed |
+
+Scores are the coding assistant's opinion from looking at the frames. Pictures, code, the exported video and all
+call logs: [docs/ai-audit/graphics-gemini](docs/ai-audit/graphics-gemini/README.md).
+
+## Unfinished parts
+- **The cat's fix was never written** (paws touch the ground, shadow follows the jump): Google was busy and the run
+  reached its limit of 10 writer calls.
+- **No live fix was accepted yet.** Three fish fixes were written and rejected. Accepting is covered by fake replies only.
+- Bird and car were not drawn with Gemini. `gemini-3.6-flash` and `gemini-helium` are untested live.
+
+## Open problems
+1. The reviewer misjudges small movements: it called moving bubbles and fins static. Fixes are therefore often pointless.
+2. Tails and limbs made of joined pieces show kinks. `feat/ai-animate` adds general advice against this.
+3. Exported videos keep small dark specks behind moving drawings. The cause is the software H.264 encoder, not the
+   drawing. `feat/ai-animate` reduces them by about 70%.
+4. One drawing takes 2 to 6 minutes, a full run 15 to 45 minutes, and Google is sometimes busy.
+5. Undo within 0.6 s of an edit also removes the step before. Fixed on `feat/ai-animate`.
+6. Each request was run once. The scores say nothing yet about how steady the results are.
+
+## Next steps, in this order
+1. Set up the new computer (below), run the unit tests, `tsc` and the browser tests.
+2. Continue on `feat/ai-animate`, which contains this branch: read `docs/ai-audit/ai-animate/README.md`
+   and try the "AI Animate" panel in the editor.
+3. Give the reviewer measured movement next to the pictures (which parts moved, and how far), so that it stops calling
+   moving parts static. `app/experiments/graphics-agent/measure.ts` on `feat/graphics-agent-quality` is a start.
+4. Repeat the cat with one fix until a fix is accepted or rejected live. Then the bird and the car.
+5. Decide about merging. Nothing is merged; a push to `main` deploys the live site.
+
+## Branches
+| Branch | Commit | State |
+| --- | --- | --- |
+| `main` | 1a55d67 | Live site |
+| `feat/graphics-agent-loop` | newest | Base of the current work |
+| `feat/ai-animate` | newest | AI Animate panel, built on the loop branch |
+| `feat/graphics-agent-m3` | e9e718e | Timeline layer. Contained in the loop branch |
+| `feat/graphics-agent-quality` | 4c56a3c | Experiment, do not merge. Useful parts are listed in CLAUDE.md |
+| `feat/scene-builder` | 0de738f | Rejected. Useful parts are listed in CLAUDE.md |
+| `feat/graphics-agent-m1`, `-m2` | a24633f, 71d65cd | History |
+| `feat/phase3-plan`, `feat/phase3-stage1`, `feat/phase8-benchmark` | 150d3f7, 865cb74, c55c46f | History |
+
+
+## Set up on a new computer (Ubuntu)
+1. Install Git, Node 24 (24.16.0 is what was used; 20.16 or later is needed), Google Chrome and ffmpeg.
+2. Get the code. A plain clone brings every pushed branch:
+   ```sh
+   git clone https://github.com/JahanzaibKhanF/clipFlow.git && cd clipFlow
+   git switch feat/graphics-agent-loop     # or the branch named in "Next steps"
+   npm ci
+   ```
+3. Create `.env.development.local` in the project folder. It is ignored by Git and must stay that way. Names:
+   - For the graphics agent: `GEMINI_API_KEY`, `GEMINI_MODELS`. Optional: `OPENROUTER_API_KEY`, `OPENROUTER_MODELS`.
+   - For accounts and saved projects: `DATABASE_URL`, `JWT_SECRET`, `ADMIN_PASSWORD`, `NEXT_PUBLIC_APP_URL`.
+   - For processed media: `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET`.
+   - `GEMINI_MODELS` is a comma-separated list, for example
+     `gemini-4-hydrogen,gemini-3.8-flash,gemini-3.6-flash,gemini-helium,gemini-3.5-flash-lite`.
+     `OPENROUTER_MODELS` may contain only names ending in `:free`.
+   - Bring the values over privately (password manager or a USB stick), never through Git, chat or email.
+4. Start it with `npm run dev` and open http://localhost:3000/editor. Guests can edit without a database.
+5. Not in Git: imported media, projects saved in the browser, `docs/ai-audit/artifacts/` (old raw test output,
+   8 MB, not needed), and Claude Code's own memory and settings.
+
+## Run and test
+```sh
+npx tsc --noEmit
+node --test tests/*.test.mjs                # no network, no model calls
+
+# Browser tests: a running dev server, Chrome, ffmpeg, and Playwright outside the repository
+npm install --prefix /tmp/clipflow-test-tools playwright
+export PLAYWRIGHT_MODULE=/tmp/clipflow-test-tools/node_modules/playwright/index.mjs BASE_URL=http://localhost:3000
+for s in core errors portrait stacking authoring; do ONLY=$s node tests/ai-generated-canvas.browser.mjs; done
+```
+- `docs/ai-audit/graphics-gemini/tools/` holds the scripts behind the evidence: `loop.mjs` (whole loop through
+  the page), `race.mjs` (one drawing per writer), `timeline.mjs` (Add to timeline, play, trim, undo, export,
+  compare) and `sheet.mjs`. `loop.mjs` and `race.mjs` make real model calls and count them.
+- Do not run `npm run build` while the dev server runs.
+- After switching branches, `tsc` errors only under `.next-dev/types` are leftovers of the dev server.
+
+---
+
+# Editor and AI Director (written 2026-12-04)
 
 Last reviewed: **2026-12-04**. Original workspace: `/home/jahanzaib/Documents/videoEditor`.
 This document is intended for a new computer and a new coding assistant, including

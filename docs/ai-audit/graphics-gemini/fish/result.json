@@ -1,0 +1,135 @@
+{
+  "calls": {
+    "writer": 6,
+    "reviewer": 12
+  },
+  "final": "first 3",
+  "first": "first 3",
+  "ranking": [
+    "first 3",
+    "first 2",
+    "first 1"
+  ],
+  "rankedBecause": "Drawing B features clean construction, vibrant colors, and smooth natural swimming motion, followed closely by the atmospheric anglerfish in A and the simpler goldfish in C.",
+  "firsts": [
+    {
+      "name": "first 1",
+      "by": "gemini::gemini-4-hydrogen",
+      "blind": {
+        "subject": "orange cartoon fish",
+        "sure": 100,
+        "motion": "the fish swims forward with its tail wagging and body swaying",
+        "unclear": "none"
+      },
+      "notes": []
+    },
+    {
+      "name": "first 2",
+      "by": "gemini::gemini-4-hydrogen",
+      "blind": {
+        "subject": "cartoon anglerfish",
+        "sure": 100,
+        "motion": "The anglerfish bobs up and down slightly with subtle pulsing of its body and tail fin, while the glowing lure sways gently.",
+        "unclear": "none"
+      },
+      "notes": []
+    },
+    {
+      "name": "first 3",
+      "by": "gemini::gemini-4-hydrogen",
+      "blind": {
+        "subject": "An orange clownfish with white vertical stripes",
+        "sure": 100,
+        "motion": "The fish's tail wags up and down and its body bobs slightly while bubbles rise upwards",
+        "unclear": "none"
+      },
+      "notes": []
+    }
+  ],
+  "fixes": [
+    {
+      "n": 1,
+      "from": "first 3",
+      "result": "rejected",
+      "good": [
+        "The clownfish character design, vibrant color palette, and the tail wagging animation."
+      ],
+      "problems": [
+        {
+          "part": "Bubbles",
+          "wrong": "The bubbles remain completely static across frames 1 to 8 instead of rising.",
+          "fix": "Animate the group of bubbles to shift upwards incrementally through frames 1 to 8."
+        }
+      ],
+      "why": [
+        "old, clearly: Drawing A has a jarring glitch where the background bubbles abruptly vanish halfway through, whereas Drawing B maintains consistent and stable bubble placement."
+      ],
+      "notes": [],
+      "reviewedBy": "gemini::gemini-3.5-flash-lite",
+      "changes": [
+        "Passed `pSwim` and `wSwim` (1.5s cycle) to `drawBubbles` and grouped the bubbles with `i * 0.05` phase spacing instead of `i / 6` so the cluster visibly rises together from the mouth toward the surface across frames 1 to 8."
+      ],
+      "writtenBy": "gemini::gemini-4-hydrogen"
+    },
+    {
+      "n": 2,
+      "from": "first 3",
+      "result": "rejected",
+      "good": [
+        "The clownfish character design, orange and white striped color scheme, and underwater background with light rays",
+        "The wagging motion of the tail and overall art style"
+      ],
+      "problems": [
+        {
+          "part": "Pectoral fin",
+          "wrong": "The side pectoral fin remains completely static and frozen across frames 1 to 8 while the tail is actively wagging.",
+          "fix": "Animate the pectoral fin to gently paddle or rotate back and forth in sync with the fish's swimming motion across frames 1 to 8."
+        }
+      ],
+      "why": [
+        "same: Both versions are identical animations featuring smooth movement and a well-constructed design."
+      ],
+      "notes": [
+        "review by gemini::gemini-3.5-flash-lite: gemini request failed (HTTP 503). Check model and structured-output compatibility. Reason: This model is currently experiencing high demand. Spikes in demand are usually temporary. Please try again later.",
+        "review by gemini::gemini-3.5-flash-lite: gemini request failed (HTTP 503). Check model and structured-output compatibility. Reason: This model is currently experiencing high demand. Spikes in demand are usually temporary. Please try again later."
+      ],
+      "reviewedBy": "gemini::gemini-3.5-flash-lite",
+      "changes": [
+        "Increased the pectoral fin's rotation amplitude in `drawPectoralFin` from `0.34` to `0.55` radians and added cosine-phased foreshortening (`sweepScaleX`, `sweepScaleY`) and tip flex (`flex`) so the fin visibly paddles back and forth in sync with the fish's swimming motion across frames 1 to 8."
+      ],
+      "writtenBy": "gemini::gemini-4-hydrogen"
+    },
+    {
+      "n": 3,
+      "from": "first 3",
+      "result": "rejected",
+      "good": [
+        "The vibrant orange and white clownfish character design with clean outlines and expressive facial features",
+        "The smooth up-and-down wagging animation of the tail fin across frames 1 to 8",
+        "The underwater background with vertical light rays and ambient blue tones"
+      ],
+      "problems": [
+        {
+          "part": "Fish body",
+          "wrong": "The fish body remains completely static vertically across frames 1 to 8 without any bobbing motion.",
+          "fix": "Animate the entire fish body to gently bob up and down by 2-3 pixels in coordination with the tail wag across frames 1 to 8."
+        },
+        {
+          "part": "Dorsal fin",
+          "wrong": "The dorsal fin on top of the fish remains completely rigid and static across frames 1 to 8.",
+          "fix": "Animate the dorsal fin to subtly flex or tilt back and forth in sync with the tail movement across frames 1 to 8."
+        }
+      ],
+      "why": [
+        "same: Both animations are identical in visual quality, structure, and movement, making them equally good."
+      ],
+      "notes": [],
+      "reviewedBy": "gemini::gemini-3.5-flash-lite",
+      "changes": [
+        "Replaced the 1.5px double-frequency vertical term in `fishY` with a 3px swim-cycle bobbing motion (`Math.sin(wSwim - 0.3) * 3.0`) so the entire fish body gently bobs up and down in coordination with the tail wag.",
+        "Updated `drawDorsalFin` so the dorsal fin's tip points and fin rays smoothly tilt and flex horizontally and vertically (`flex = Math.sin(wSwim - 2.1)`) in sync with the tail movement while keeping its base anchored to the spine."
+      ],
+      "writtenBy": "gemini::gemini-4-hydrogen"
+    }
+  ]
+}

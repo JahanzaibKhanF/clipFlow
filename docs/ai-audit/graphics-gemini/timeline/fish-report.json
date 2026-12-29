@@ -1,0 +1,48 @@
+{
+ "name": "fish",
+ "previewMoves": true,
+ "playMoves": true,
+ "trim": {
+  "before": "00:01 / 00:05 | ",
+  "after": "00:01 / 00:03 | ",
+  "undone": "00:01 / 00:05 | ",
+  "ok": true,
+  "redone": "00:01 / 00:03 | ",
+  "final": "00:01 / 00:05 | "
+ },
+ "export": {
+  "codec_name": "h264",
+  "width": 1280,
+  "height": 720,
+  "r_frame_rate": "30/1",
+  "nb_read_frames": "150",
+  "duration": "4.967000"
+ },
+ "compare": [
+  {
+   "previewFrame": 15,
+   "diffs": {
+    "14": 2.02,
+    "15": 1.09,
+    "16": 2.04
+   }
+  },
+  {
+   "previewFrame": 45,
+   "diffs": {
+    "44": 2.29,
+    "45": 1.13,
+    "46": 2.29
+   }
+  },
+  {
+   "previewFrame": 75,
+   "diffs": {
+    "74": 1.88,
+    "75": 1.07,
+    "76": 1.88
+   }
+  }
+ ],
+ "errors": []
+}
