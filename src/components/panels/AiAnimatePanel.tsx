@@ -5,7 +5,7 @@ import { v4 as uuidv4 } from "uuid";
 import { Sparkles } from "@/utils/icons";
 import { useAppDetailsContext } from "../../context/useAppContext";
 import { animateJob } from "../../utils/ai/animateBrowser";
-import type { AnimateDrawing, AnimateMode, AnimateStep } from "../../utils/ai/animateJob";
+import type { AnimateBackground, AnimateDrawing, AnimateMode, AnimateStep } from "../../utils/ai/animateJob";
 import { LOOP_SECONDS } from "../../utils/ai/graphicsLoop";
 import { AUTHOR_HEIGHT, AUTHOR_WIDTH, GeneratedCanvasSandbox } from "../../utils/ai/generatedCanvasSandbox";
 import { fitToComposition } from "../../utils/ai/generatedCanvasHandoff";
@@ -41,7 +41,7 @@ function Preview({ code, label }: { code: string; label: string }) {
     return () => { alive = false; sandbox.dispose(); };
   }, [code]);
   return <>
-    <canvas ref={canvasRef} width={AUTHOR_WIDTH} height={AUTHOR_HEIGHT} aria-label={label} role="img" className="w-full rounded-lg border border-studio-border bg-studio-void" />
+    <canvas ref={canvasRef} width={AUTHOR_WIDTH} height={AUTHOR_HEIGHT} aria-label={label} role="img" className="preview-stage w-full rounded-lg border border-studio-border" />
     {failed && <p role="alert" className="text-xs text-danger">This drawing stopped with an error.</p>}
   </>;
 }
@@ -50,7 +50,7 @@ function Preview({ code, label }: { code: string; label: string }) {
 export default function AiAnimatePanel() {
   const app = useAppDetailsContext();
   const job = useSyncExternalStore(animateJob.subscribe, animateJob.get, animateJob.get);
-  const [prompt, setPrompt] = useState(""), [mode, setMode] = useState<AnimateMode>("fast"), [seconds, setSeconds] = useState(6), [text, setText] = useState("");
+  const [prompt, setPrompt] = useState(""), [mode, setMode] = useState<AnimateMode>("fast"), [background, setBackground] = useState<AnimateBackground>("scene"), [seconds, setSeconds] = useState(6), [text, setText] = useState("");
   const [now, setNow] = useState(() => Date.now()), [added, setAdded] = useState("");
   useEffect(() => {
     if (!job.busy) return;
@@ -95,13 +95,20 @@ export default function AiAnimatePanel() {
           <Hint>The graphic stays as it is until you accept the new version.</Hint>
         </form>}
 
-        {!change && <form className="space-y-2.5" onSubmit={(e) => { e.preventDefault(); if (prompt.trim() && !job.busy) { setAdded(""); void animateJob.make(prompt.trim(), mode, seconds); } }}>
+        {!change && <form className="space-y-2.5" onSubmit={(e) => { e.preventDefault(); if (prompt.trim() && !job.busy) { setAdded(""); void animateJob.make(prompt.trim(), mode, seconds, background); } }}>
           <label htmlFor="animate-prompt" className="text-xs font-semibold text-ink-primary">What should be animated?</label>
           <textarea id="animate-prompt" className={`${field} min-h-[84px] resize-y`} maxLength={1000} disabled={job.busy} value={prompt} onChange={(e) => setPrompt(e.target.value)} placeholder="Describe the subject and how it moves" />
           <div className="flex items-center justify-between gap-2">
             <label htmlFor="animate-seconds" className="text-meta font-semibold text-ink-muted">Duration</label>
             <select id="animate-seconds" className="rounded-lg border border-studio-border bg-studio-raised px-2 py-1 text-xs text-ink-primary" disabled={job.busy} value={seconds} onChange={(e) => setSeconds(Number(e.target.value))}>
               {DURATIONS.map((s) => <option key={s} value={s}>{s} seconds</option>)}
+            </select>
+          </div>
+          <div className="flex items-center justify-between gap-2">
+            <label htmlFor="animate-background" className="text-meta font-semibold text-ink-muted">Background</label>
+            <select id="animate-background" className="rounded-lg border border-studio-border bg-studio-raised px-2 py-1 text-xs text-ink-primary" disabled={job.busy} value={background} onChange={(e) => setBackground(e.target.value as AnimateBackground)}>
+              <option value="scene">Scene</option>
+              <option value="none">None (over your video)</option>
             </select>
           </div>
           <Segmented<AnimateMode> value={mode} onChange={(m) => { if (!job.busy) setMode(m); }} options={[{ value: "fast", label: "Fast" }, { value: "best", label: "Best" }]} />

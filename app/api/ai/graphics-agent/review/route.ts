@@ -27,7 +27,7 @@ export async function POST(request: Request) {
   try {
     const body = await request.text();
     if (body.length > 12_000_000) throw new ProviderError('input', 'Request too large.', 413);
-    const { mode, reviewer, sets, prompt, blind, tried, change } = JSON.parse(body) as { mode: keyof typeof PROMPTS; reviewer: unknown; sets: string[][]; prompt?: unknown; blind?: Record<string, unknown>; tried?: unknown; change?: unknown };
+    const { mode, reviewer, sets, prompt, blind, tried, change, background } = JSON.parse(body) as { mode: keyof typeof PROMPTS; reviewer: unknown; sets: string[][]; prompt?: unknown; blind?: Record<string, unknown>; tried?: unknown; change?: unknown; background?: unknown };
     if (!Object.prototype.hasOwnProperty.call(PROMPTS, mode)) throw new ProviderError('input', 'Unknown review mode.', 400);
     const chosen = selection(typeof reviewer === 'string' ? reviewer : '');
     freeOnly(chosen.provider, chosen.model, true); picked = chosen;
@@ -40,7 +40,7 @@ export async function POST(request: Request) {
     const seen = mode === 'review' ? readBlind(blind ?? {}) : null, skip = mode === 'review' ? readProblems(tried) ?? [] : [];
     const parts: ({ type: 'text'; text: string } | { type: 'image_url'; image_url: { url: string } })[] = [
       // A blind check never carries the request, even if a caller sends it.
-      { type: 'text', text: PROMPTS[mode] + (mode === 'blind' ? '' : `\n\nRequest: ${prompt}`)
+      { type: 'text', text: PROMPTS[mode] + (background === 'none' ? '\n\nThe drawing is made to lie over a video, so it has no background on purpose. The plain grey behind it is not part of it; never count a missing background, ground or shadow as a problem.' : '') + (mode === 'blind' ? '' : `\n\nRequest: ${prompt}`)
         + (mode === 'change' ? `\n\nChange the user asked for: ${change}` : '')
         + (seen ? `\n\nBefore knowing the request, you described the same drawing as: ${JSON.stringify(seen)}` : '')
         + (skip.length ? `\n\nThese repairs were tried and did not make it better. Do not list them again; choose different problems:\n${skip.map((p) => `- ${p.part}: ${p.wrong}`).join('\n')}` : '') },

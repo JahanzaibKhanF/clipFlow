@@ -37,6 +37,9 @@ export interface PickedVideoConfig {
    * only because older cached callers/tests may not set it.
    */
   hardwareAcceleration?: "no-preference" | "prefer-hardware" | "prefer-software";
+  /** Drawn content, see `drawn` in pickVideoEncoderConfig: temporal layers where supported, and more keyframes. */
+  drawn?: boolean;
+  scalabilityMode?: "L1T2";
 }
 
 // AVC (H.264) level_idc values in hex, ascending — Baseline profile (0x42).
@@ -53,8 +56,16 @@ function estimateBitrate(width: number, height: number): number {
   return Math.round(Math.min(20_000_000, Math.max(2_500_000, width * height * 6)));
 }
 
+/**
+ * `drawn`: the project shows flat or still areas behind moving graphics. Chrome's software H.264
+ * encoder keeps copying blocks it thinks are unchanged, so small leftovers of a shape that moved
+ * away stay visible until the next keyframe. Bitrate, profile and latency mode do not change that;
+ * two temporal layers ("L1T2") and frequent keyframes do, at about the same size and speed. Fast camera footage at
+ * the bitrate limit gets slightly worse with it, so footage-only projects keep the plain setup.
+ * Measured in docs/ai-audit/ai-animate/README.md.
+ */
 export async function pickVideoEncoderConfig(
-  width: number, height: number, fps: number,
+  width: number, height: number, fps: number, drawn = false,
 ): Promise<PickedVideoConfig | null> {
   if (typeof VideoEncoder === "undefined") return null;
   const bitrate = estimateBitrate(width, height);
@@ -92,7 +103,10 @@ export async function pickVideoEncoderConfig(
       try {
         const support = await VideoEncoder.isConfigSupported({ codec, width, height, bitrate, framerate: fps, hardwareAcceleration });
         if (support.supported) {
-          return { codec, muxerCodec: "avc", width, height, bitrate, framerate: fps, hardwareAcceleration };
+          const picked: PickedVideoConfig = { codec, muxerCodec: "avc", width, height, bitrate, framerate: fps, hardwareAcceleration, drawn };
+          if (!drawn) return picked;
+          const layered = await VideoEncoder.isConfigSupported({ codec, width, height, bitrate, framerate: fps, hardwareAcceleration, scalabilityMode: "L1T2" }).catch(() => null);
+          return layered?.supported ? { ...picked, scalabilityMode: "L1T2" } : picked;
         }
       } catch {
         // Some browsers throw instead of returning {supported:false} for a

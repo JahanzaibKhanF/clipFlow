@@ -1,7 +1,7 @@
 // Shared by both /api/ai/graphics-agent and /api/ai/graphics-agent/refine, so their
 // system prompts and limits stay in sync rather than drifting apart.
 import { ProviderError } from '../../../../src/server/ai/providers';
-import { isFreeModel } from '../../../../src/utils/ai/graphicsLoop';
+import { FREE_WRITERS, isFreeModel } from '../../../../src/utils/ai/graphicsLoop';
 
 export const MAX_CODE = 60000;
 /** Longest "make it ..." request for an existing graphic. */
@@ -9,7 +9,7 @@ export const MAX_CHANGE = 500;
 export const MAX_IMAGE_B64 = 300000;
 /** 8 frames over one repeat of the movement plus one full-size frame. */
 export const MAX_LOOK_IMAGES = 9;
-export const DEFAULT_MODEL = 'openrouter::nvidia/nemotron-3.5-super-vl:free';
+export const DEFAULT_MODEL = FREE_WRITERS[0];
 
 // Describes the generic (no subject-specific content) helper functions injected into the
 // sandbox's global scope by app/experiments/graphics-agent/sandbox.ts — kept here as plain
@@ -34,13 +34,16 @@ export const writerSettings = (provider: string) => provider === 'openrouter'
 export const CRAFT = `Work like an illustrator and animator.
 1. Plan the form first: decide the viewpoint, the silhouette, the main masses and their proportions relative to each other, where parts join, and the key poses of the motion. Work out real coordinates for them.
 2. Silhouette: the subject must be recognisable from its outline alone. Get the features that identify it right before adding detail.
-3. Build organic forms from smooth curves (bezier or smooth paths) that flow into each other, not from boxes, loose ovals or stick lines. Parts must overlap where they join, with no gaps.
-4. Things that bend have joints: draw them as connected segments, compute each joint position from the one before it, and give near and far parts different phases and slightly different tones.
+3. Build organic forms from smooth curves (bezier or smooth paths) that flow into each other, not from boxes, loose ovals or stick lines. Parts must overlap where they join, with no gaps. Every long tapering part (tail, limb, neck, stem and the like) is ONE smooth shape: take points along its curved centre line, step out to both sides by a width that shrinks evenly towards the tip, and fill that single outline. Never build it from a row of capsules, circles or segments whose joints show. Draw bands or patterns on top of it, following the same curve.
+4. Things that bend have joints: compute each joint position from the one before it, then draw one continuous outline through the joints, rounded at the bends and as wide at each joint on both sides of it. Give near and far parts different phases and slightly different tones.
 5. Motion: give the pose itself a cycle that fits the kind of movement, with weight and follow-through, instead of sliding a fixed picture. Repeat the cycle a whole number of times per loop.
 6. Contact: whatever rests on or pushes against a surface must touch it. Derive its position from the surface and add a soft contact shadow.
 7. Light: choose one light direction, then add a lighter and a darker tone or gradient to the main forms, and small highlights where they help.
 8. Size: the subject is the star and should take up roughly half of the frame height, drawn in its own coordinate system so it can be placed and scaled as a whole. Keep the background simpler and lower in contrast.
 9. Remember that y grows downwards: check which parts are above and which are below.`;
+
+/** For a graphic that will lie over the user's own video. */
+export const NO_BACKGROUND = 'IMPORTANT, this overrides anything above about backgrounds and settings: draw ONLY the subject and what belongs directly to it. The rest of the canvas must stay fully transparent, because the graphic is placed over a video: no sky, ground, scenery, backdrop, frame, vignette or fill over the whole canvas, and no shadow on a floor that is not there. Do not clear or paint the canvas first. The subject must stand out on both dark and light pictures, for example with a thin darker contour and a light rim.';
 
 export const CODE_FORMAT = 'Write as much code as a good drawing needs; do not shorten it. You may define your own helper functions and constants next to draw. Put the complete source in ONE ```js code block. Its first line must be the comment "// cycle: S", where S is how many seconds one full repeat of the subject\'s own main movement takes (3 if it repeats once per loop).';
 

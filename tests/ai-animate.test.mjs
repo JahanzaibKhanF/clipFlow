@@ -138,3 +138,23 @@ test('routes: a change request reaches the model with the code; the check gets b
     assert.equal(sent.length, 2, 'refused requests never reach the provider');
   } finally { globalThis.fetch = realFetch; for (const k in old) { if (old[k] === undefined) delete process.env[k]; else process.env[k] = old[k]; } }
 });
+
+test('transparent background: asked for everywhere; a painted backdrop goes back once, then is kept and reported', async () => {
+  const draw = (filled) => async (code) => ({ frames: { look: [code], thumb: code, filled: filled(code) } });
+  const good = setup({ render: draw((c) => c === 'c1') }); await good.job.make('x', 'fast', 3, 'none');
+  assert.deepEqual(good.steps(), ['write', 'refine', 'blind']); assert.match(good.calls[1].body.runError, /must stay transparent/); assert.ok(good.calls.every((c) => c.path === '/refine' || c.body.background === 'none'));
+  assert.equal(good.job.get().drawings[0].code, 'c2'); assert.equal(good.job.get().notice, '');
+  const stubborn = setup({ render: draw(() => true) }); await stubborn.job.make('x', 'fast', 3, 'none');
+  assert.equal(stubborn.job.get().drawings.length, 1); assert.match(stubborn.job.get().notice, /drew a background/);
+  const scene = setup({ render: draw(() => true) }); await scene.job.make('x', 'fast', 3); assert.deepEqual(scene.steps(), ['write', 'blind']); assert.equal(scene.calls[0].body.background, 'scene');
+});
+
+test('export: temporal layers only for drawn projects and only where the encoder has them; footage stays as it was', async () => {
+  const { pickVideoEncoderConfig } = await import(await mod('src/utils/videoCodecSelect.ts')), old = globalThis.VideoEncoder; let layers = true;
+  globalThis.VideoEncoder = { isConfigSupported: async (c) => ({ supported: c.hardwareAcceleration === 'prefer-software' && (!c.scalabilityMode || layers) }) };
+  try {
+    const footage = await pickVideoEncoderConfig(1280, 720, 30), drawn = await pickVideoEncoderConfig(1280, 720, 30, true); layers = false; const without = await pickVideoEncoderConfig(1280, 720, 30, true);
+    assert.equal(footage.scalabilityMode, undefined); assert.ok(!footage.drawn); assert.equal(drawn.scalabilityMode, 'L1T2'); assert.equal(drawn.bitrate, footage.bitrate); assert.equal(drawn.codec, footage.codec);
+    assert.equal(without.scalabilityMode, undefined); assert.equal(without.hardwareAcceleration, 'prefer-software');
+  } finally { globalThis.VideoEncoder = old; }
+});

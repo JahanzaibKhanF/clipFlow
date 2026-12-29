@@ -75,9 +75,9 @@ export interface WebCodecsRenderParams {
  * picked config so the caller never has to re-decide (and risk disagreeing
  * with what was actually verified) — this is what fixed the AVC-level bug.
  */
-export async function pickSupportedWebCodecsConfig(width: number, height: number, fps: number): Promise<PickedVideoConfig | null> {
+export async function pickSupportedWebCodecsConfig(width: number, height: number, fps: number, drawn = false): Promise<PickedVideoConfig | null> {
   if (typeof window === "undefined") return null;
-  return pickVideoEncoderConfig(width, height, fps);
+  return pickVideoEncoderConfig(width, height, fps, drawn);
 }
 
 export async function renderWithWebCodecs(params: WebCodecsRenderParams): Promise<Blob> {
@@ -165,6 +165,9 @@ export async function renderWithWebCodecs(params: WebCodecsRenderParams): Promis
     throw new Error(`Encode worker failed to start: ${(err as Error)?.message ?? String(err)}`);
   }
   const totalFrames = Math.max(1, Math.ceil(totalDuration * fps));
+  // Normally one keyframe every ~2 s. Drawn content gets more, so leftovers cannot pile up: they cost
+  // almost nothing there, but footage under it needs the bits.
+  const keyFrameEvery = Math.max(1, Math.round(fps * (!videoConfig.drawn ? 2 : clips.length ? 1 / 2 : 1 / 3)));
 
   // If we have a save-file handle, open its writable stream NOW (before
   // "init" is posted below) and keep it HERE on the main thread — see the
@@ -281,6 +284,7 @@ export async function renderWithWebCodecs(params: WebCodecsRenderParams): Promis
     // hardwareAcceleration hint that was verified, not a default that
     // could silently re-enable the crash-prone hardware path.
     hardwareAcceleration: videoConfig.hardwareAcceleration ?? "no-preference",
+    scalabilityMode: videoConfig.scalabilityMode,
     hasAudio: !!mixedAudio,
     audioSampleRate: mixedAudio?.sampleRate ?? 44100,
     audioChannels: mixedAudio?.numberOfChannels ?? 2,
@@ -401,7 +405,7 @@ export async function renderWithWebCodecs(params: WebCodecsRenderParams): Promis
       } catch (err) {
         throw new Error(`Failed to create VideoFrame at frame ${i}: ${(err as Error)?.message ?? String(err)}`);
       }
-      const keyFrame = i % (fps * 2) === 0; // one keyframe every ~2s
+      const keyFrame = i % keyFrameEvery === 0;
       try {
         worker.postMessage({ type: "frame", frame, keyFrame }, [frame]);
       } catch (err) {

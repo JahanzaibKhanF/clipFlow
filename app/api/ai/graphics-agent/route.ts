@@ -1,6 +1,6 @@
 import { createProvider, selection, publicError, ProviderError } from '../../../../src/server/ai/providers';
 import { noteDailyLimit, takeFreeSlot } from '../../../../src/server/ai/geminiQuota';
-import { MAX_CODE, DEFAULT_MODEL, HELPERS_DESCRIPTION, CODE_RULES, CODE_FORMAT, CRAFT, WRITER_MAX_CHARS, extractCode, freeOnly, localOnly, writerSettings, writerTimeout } from './shared';
+import { MAX_CODE, DEFAULT_MODEL, NO_BACKGROUND, HELPERS_DESCRIPTION, CODE_RULES, CODE_FORMAT, CRAFT, WRITER_MAX_CHARS, extractCode, freeOnly, localOnly, writerSettings, writerTimeout } from './shared';
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
@@ -31,7 +31,7 @@ export async function POST(request: Request) {
   try {
     const body = await request.text();
     if (body.length > 4000) throw new ProviderError('input', 'Request too large.', 413);
-    const { prompt, model, provider, maxCalls, take } = JSON.parse(body);
+    const { prompt, model, provider, maxCalls, take, background } = JSON.parse(body);
     if (typeof prompt !== 'string' || !prompt.trim() || prompt.length > 1000 || typeof model !== 'string' || model.length > 200) throw new ProviderError('input', 'Enter a prompt and select an available model.', 400);
     // One shared budget covers both the first attempt and the automatic retry below —
     // this is one request, not two independent calls.
@@ -46,7 +46,7 @@ export async function POST(request: Request) {
       apiCalls++;
       const response = client!.generate({
         model: chosen.model,
-        messages: [{ role: 'system', content: SYSTEM }, { role: 'user', content: [prompt, TAKES[Number(take) - 1]].filter(Boolean).join('\n\n') }],
+        messages: [{ role: 'system', content: SYSTEM }, { role: 'user', content: [prompt, TAKES[Number(take) - 1], background === 'none' && NO_BACKGROUND].filter(Boolean).join('\n\n') }],
         ...writerSettings(chosen.provider),
       });
       let raw = '';

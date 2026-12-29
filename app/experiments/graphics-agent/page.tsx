@@ -67,7 +67,8 @@ export default function GraphicsAgentExperiment() {
       const data = await r.json() as { models: { name: string }[] };
       const names = data.models.map((m) => m.name);
       setModels(names);
-      setModel((old) => names.includes(old) ? old : names.find((n) => n === 'openrouter::nvidia/nemotron-3.5-super-vl:free') ?? names[0] ?? '');
+      setModel((old) => names.includes(old) ? old : FREE_WRITERS.find((n) => names.includes(n)) ?? names.find((n) => n === 'openrouter::nvidia/nemotron-3.5-super-vl:free') ?? names[0] ?? '');
+      setReviewer((old) => old || (FREE_WRITERS.some((n) => names.includes(n)) ? FREE_REVIEWERS.find((n) => names.includes(n)) ?? '' : ''));
     } catch (e) { setError((e as Error).message); }
   }
   useEffect(() => { void refresh(); }, []);

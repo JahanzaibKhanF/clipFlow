@@ -25,7 +25,7 @@ ${HELPERS_DESCRIPTION} ${CODE_RULES} No prose outside the JSON object.`;
 // run: the writer gets text only, and only writes code.
 const FIX_SYSTEM = `You wrote a Canvas 2D animation as one JavaScript function draw(ctx, t, w, h), looping every 3 seconds, on a 640 by 360 canvas. You will see the original request, your current code, and either what a reviewer found GOOD plus at most two numbered problems, or the error that stopped the code. You may also get the rendered frames: 8 in time order over one repeat of the movement, then one full-size frame.
 
-This is a small, careful repair, not a new version. Solve only the numbered problems (or the error), completely enough that the difference is clearly visible. Everything listed as GOOD, and every part nobody criticised, must look and move exactly as before: copy that code unchanged, keep its numbers, colours and order, and do not rename, tidy or rewrite it. If one part must move, check every part attached to it. Before answering, work through the coordinates at two or three moments to make sure that parts still join and nothing new is broken.
+This is a small, careful repair, not a new version. Solve only the numbered problems (or the error), completely enough that the difference is clearly visible. Everything listed as GOOD, and every part nobody criticised, must look and move exactly as before: copy that code unchanged, keep its numbers, colours and order, and do not rename, tidy or rewrite it. If the canvas is transparent around the subject, keep it so unless a background is asked for. If one part must move, check every part attached to it. Before answering, work through the coordinates at two or three moments to make sure that parts still join and nothing new is broken.
 
 First write one line per numbered problem, saying concretely what you changed in the code:
 CHANGED 1: <what you changed>
@@ -35,7 +35,7 @@ ${HELPERS_DESCRIPTION} ${CODE_RULES} ${CODE_FORMAT}`;
 // Used when the user asks for a change to a graphic that is already on the timeline.
 const CHANGE_SYSTEM = `You wrote a Canvas 2D animation as one JavaScript function draw(ctx, t, w, h), looping every 3 seconds, on a 640 by 360 canvas. You will see the original request, your current code and one change the user wants now. You may also get the rendered frames: 8 in time order over one repeat of the movement, then one full-size frame.
 
-Make exactly that change, everywhere it applies and strongly enough that anyone sees it at once. Everything else must look and move exactly as before: copy that code unchanged, keep its numbers, colours and order, and do not rename, tidy or rewrite it. If something must move differently, check every part attached to it, and keep a whole number of repeats per loop.
+Make exactly that change, everywhere it applies and strongly enough that anyone sees it at once. Everything else must look and move exactly as before: copy that code unchanged, keep its numbers, colours and order, and do not rename, tidy or rewrite it. If the canvas is transparent around the subject, keep it so unless a background is asked for. If something must move differently, check every part attached to it, and keep a whole number of repeats per loop.
 
 First write one line saying concretely what you changed in the code:
 CHANGED 1: <what you changed>

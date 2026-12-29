@@ -10,11 +10,16 @@ async function render(code: string): Promise<{ frames: AnimateFrames } | { error
   try {
     const loaded = await sandbox.load(code);
     if (!loaded.ok) return { error: loaded.error };
-    const look: string[] = []; let thumb = "";
+    const look: string[] = []; let thumb = "", filled = true;
     for (const [t, scale] of [...cycleTimes(code).map((time) => [time, 1]), [LOOP_SECONDS / 2, 2]]) {
       const canvas = Object.assign(document.createElement("canvas"), { width: AUTHOR_WIDTH * scale, height: AUTHOR_HEIGHT * scale }), ctx = canvas.getContext("2d")!;
       const r = await sandbox.render(t, canvas.width, canvas.height);
       if (!r.ok) return { error: r.error };
+      // Filled: all four corners are painted in every frame.
+      if (r.bmp) {
+        ctx.drawImage(r.bmp, 0, 0); const { width: w, height: h } = canvas;
+        filled &&= [[2, 2], [w - 3, 2], [2, h - 3], [w - 3, h - 3]].every(([x, y]) => ctx.getImageData(x, y, 1, 1).data[3] > 25);
+      }
       // Graphics may be transparent; the reviewer needs a plain backdrop.
       ctx.fillStyle = "#dfe3e8"; ctx.fillRect(0, 0, canvas.width, canvas.height);
       if (r.bmp) { ctx.drawImage(r.bmp, 0, 0); r.bmp.close(); }
@@ -26,7 +31,7 @@ async function render(code: string): Promise<{ frames: AnimateFrames } | { error
         small.getContext("2d")!.drawImage(canvas, 0, 0, 240, 135); thumb = small.toDataURL("image/jpeg", 0.8);
       }
     }
-    return { frames: { look, thumb } };
+    return { frames: { look, thumb, filled } };
   } finally { sandbox.dispose(); }
 }
 

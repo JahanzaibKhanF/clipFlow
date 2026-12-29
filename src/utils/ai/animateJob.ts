@@ -5,8 +5,10 @@
  */
 import { FREE_REVIEWERS, FREE_WRITERS, isFreeModel, runGraphicsLoop, type Blind, type Drawing, type LoopResult, type Problem, type Reply } from "./graphicsLoop";
 
-/** `look`: 8 frames over one repeat of the movement plus one full-size frame. `thumb`: one small picture. */
-export type AnimateFrames = { look: string[]; thumb: string };
+/** `look`: 8 frames over one repeat of the movement plus one full-size frame. `thumb`: one small picture. `filled`: nothing around the subject is transparent. */
+export type AnimateFrames = { look: string[]; thumb: string; filled?: boolean };
+/** `none`: only the subject, to lie over the user's own video. */
+export type AnimateBackground = "scene" | "none";
 export type AnimateDrawing = { id: string; name: string; prompt: string; code: string; thumb: string; seconds: number; said?: string };
 export type AnimateMode = "fast" | "best";
 export type AnimateStep = "draw" | "look" | "fix";
@@ -99,9 +101,18 @@ export function createAnimateJob(ports: AnimatePorts) {
     /** Only the new version is dropped from view; it stays in the list of drawings. */
     closeChange: () => set({ change: undefined }),
 
-    make: (prompt: string, mode: AnimateMode, seconds: number) => run("make", async ({ models, signal, ask, trouble }) => {
+    make: (prompt: string, mode: AnimateMode, seconds: number, background: AnimateBackground = "scene") => run("make", async ({ models, signal, ask, trouble }) => {
       const id = `${now()}-${++runs}`, before = state.drawings, takes = mode === "best" ? 3 : 1;
       chosen = false;
+      // A drawing that paints a backdrop although none was asked for gets one repair; after that it is kept as it is.
+      let sentBack = false, stillFilled = false;
+      const renderFor = async (source: string) => {
+        const shown = await render(source);
+        if (background !== "none" || "error" in shown || !shown.frames.filled) return shown;
+        if (sentBack) { stillFilled = true; return shown; }
+        sentBack = true;
+        return { error: "The canvas must stay transparent around the subject, but the code paints a background over all of it. Remove everything that is not the subject." };
+      };
       const show = (r: LoopResult<AnimateFrames>) => {
         if (signal.aborted) return;
         const done = [...r.firsts, ...r.rounds.flatMap((f) => (f.drawing ? [f.drawing] : []))].filter((d) => d.frames);
@@ -114,18 +125,20 @@ export function createAnimateJob(ports: AnimatePorts) {
       const result = await until(signal, runGraphicsLoop<AnimateFrames>({
         write: ({ take, problems, runError, ...rest }, model) => {
           set(take ? { step: "draw", label: `Planning and drawing${takes > 1 ? ` version ${take} of ${takes}` : ""}…` } : { step: "fix", label: runError ? "Repairing the code…" : "Fixing what looked wrong…" });
-          return take ? ask("", model, { prompt, take }, code) : ask("/refine", model, { prompt, code: rest.code, good: rest.good, problems, runError, images: rest.frames?.look }, code);
+          if (take || problems) sentBack = false;
+          return take ? ask("", model, { prompt, take, background }, code) : ask("/refine", model, { prompt, code: rest.code, good: rest.good, problems, runError, images: rest.frames?.look }, code);
         },
-        render,
-        blind: (f, model) => { set({ step: "look", label: "Looking at the drawing…" }); return ask("/review", model, { mode: "blind", prompt, sets: [f.look] }, (d) => d.blind as Blind); },
-        rank: (list, model) => { set({ step: "look", label: "Choosing the best drawing…" }); return ask("/review", model, { mode: "rank", prompt, sets: list.map((f) => f.look) }, (d) => ({ order: d.order as number[], why: d.why as string })); },
-        review: (f, { blind, tried }, model) => { set({ step: "look", label: "Looking for problems…" }); return ask("/review", model, { mode: "review", prompt, sets: [f.look], blind, tried }, (d) => ({ good: d.good as string[], problems: d.problems as Problem[] })); },
-        compare: (a, b, model) => { set({ step: "look", label: "Comparing old and new…" }); return ask("/review", model, { mode: "compare", prompt, sets: [a.look, b.look] }, (d) => d.verdict as { better: 0 | 1 | null; clearly: boolean; why: string }); },
+        render: renderFor,
+        blind: (f, model) => { set({ step: "look", label: "Looking at the drawing…" }); return ask("/review", model, { mode: "blind", prompt, background, sets: [f.look] }, (d) => d.blind as Blind); },
+        rank: (list, model) => { set({ step: "look", label: "Choosing the best drawing…" }); return ask("/review", model, { mode: "rank", prompt, background, sets: list.map((f) => f.look) }, (d) => ({ order: d.order as number[], why: d.why as string })); },
+        review: (f, { blind, tried }, model) => { set({ step: "look", label: "Looking for problems…" }); return ask("/review", model, { mode: "review", prompt, background, sets: [f.look], blind, tried }, (d) => ({ good: d.good as string[], problems: d.problems as Problem[] })); },
+        compare: (a, b, model) => { set({ step: "look", label: "Comparing old and new…" }); return ask("/review", model, { mode: "compare", prompt, background, sets: [a.look, b.look] }, (d) => d.verdict as { better: 0 | 1 | null; clearly: boolean; why: string }); },
       }, { ...options(models, signal), takes, maxRounds: mode === "best" ? undefined : 0, onUpdate: show }));
       if (!result || signal.aborted) return;
       show(result);
       if (!result.final) set({ error: result.firsts.length ? ERRORS.code : ERRORS[trouble()] });
       else if (result.stopped) set({ notice: `Stopped early, your drawings are kept. ${ERRORS[trouble()]}` });
+      else if (stillFilled) set({ notice: "The AI drew a background although none was asked for. Try again if you need it transparent." });
       else if (mode === "fast" && !result.final.blind) set({ notice: "This drawing could not be checked by the reviewer." });
     }),
 

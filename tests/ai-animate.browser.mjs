@@ -1,6 +1,6 @@
 // AI Animate in the real editor: real Chrome, real sandbox. Model replies and the account are fake.
 //   PLAYWRIGHT_MODULE=.../playwright/index.mjs BASE_URL=http://localhost:3000 node tests/ai-animate.browser.mjs
-// ONLY=flow,change,errors,mobile picks sections.
+// ONLY=flow,change,errors,mobile,transparent,specks picks sections.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { mkdir } from 'node:fs/promises';
@@ -26,6 +26,8 @@ async function open({ device = { viewport: { width: 1440, height: 1000 } }, stor
   const context = await browser.newContext({ ...device, acceptDownloads: true }), page = await context.newPage(); page.setDefaultTimeout(30000);
   const ai = { delay: 150, calls: [], reply: () => undefined }, errors = []; let written = 0;
   page.on('pageerror', (e) => errors.push(e.message));
+  // OLD_ENCODER=1: export the way it was before (no temporal layers, a keyframe every 2 s), to see what the specks test measures.
+  if (process.env.OLD_ENCODER) await page.addInitScript(() => { const real = VideoEncoder.isConfigSupported.bind(VideoEncoder); VideoEncoder.isConfigSupported = (c) => (c.scalabilityMode ? Promise.resolve({ supported: false }) : real(c)); const post = Worker.prototype.postMessage; let n = 0; Worker.prototype.postMessage = function (m, t) { if (m?.type === 'frame') m.keyFrame = n++ % 60 === 0; return post.call(this, m, t); }; });
   await page.route('**/api/auth/me', (r) => r.fulfill({ json: { user: { id: 'u', email: 'test@example.com', displayName: 'Test' } } }));
   await page.route(/\/api\/projects(\/p1)?$/, (r) => {
     const m = r.request().method(); if (m !== 'GET') { const p = r.request().postDataJSON(); store.ratio = p.aspectRatio ?? store.ratio; store.json = p.projectJson ?? store.json; }
@@ -51,6 +53,13 @@ const shows = (page, rgb, what) => until(async () => { const c = await colour(pa
 const row = (page) => page.locator('.video-generated-canvas');
 async function drag(page, x, y, dx, dy) { await page.mouse.move(x, y); await page.mouse.down(); await page.mouse.move(x + dx / 2, y + dy / 2, { steps: 5 }); await page.mouse.move(x + dx, y + dy, { steps: 5 }); await page.mouse.up(); }
 async function make(page, prompt, mode) { await page.getByLabel('What should be animated?').fill(prompt); await page.getByRole('tab', { name: mode }).click(); await page.getByRole('button', { name: 'Create animation' }).click(); }
+// A gradient with a striped shape swinging through it: what the encoder used to leave specks behind.
+const SWING = `// cycle: 1
+function draw(ctx,t,w,h){const g=ctx.createLinearGradient(0,0,0,h);g.addColorStop(0,'#6b92a3');g.addColorStop(.7,'#cfccc4');g.addColorStop(1,'#4c6034');ctx.fillStyle=g;ctx.fillRect(0,0,w,h);
+const x=160+110*t,y=170+30*Math.sin(t*Math.PI*4);ctx.lineCap='round';for(let i=0;i<9;i++){const a=Math.sin(t*Math.PI*4+i*.5)*.8;ctx.strokeStyle=i%2?'#8f3d10':'#dc7428';ctx.lineWidth=20-i;ctx.beginPath();ctx.moveTo(x-i*14,y+a*i*7);ctx.lineTo(x-i*14-14,y+a*(i+1)*7);ctx.stroke();}
+ctx.fillStyle='#dc7428';ctx.beginPath();ctx.ellipse(x+45,y,60,34,0,0,7);ctx.fill();for(let i=0;i<4;i++){const a=Math.sin(t*Math.PI*4+i*1.6)*.9;ctx.strokeStyle=i%2?'#b4511a':'#f4e4cc';ctx.lineWidth=13;ctx.beginPath();ctx.moveTo(x+10+i*22,y+20);ctx.lineTo(x+10+i*22+a*45,y+75);ctx.stroke();}}`;
+const BALL = "// cycle: 1\nfunction draw(ctx,t,w,h){ctx.fillStyle='rgb(250,120,20)';ctx.beginPath();ctx.arc(320,180,90,0,7);ctx.fill();}";
+async function exportFile(page, name) { const wait = page.waitForEvent('download', { timeout: 90000 }); await page.getByRole('button', { name: 'Export', exact: true }).click(); const file = `${out}/${name}.mp4`; await (await wait).saveAs(file); return file; }
 const section = (name, run) => (!only || only.includes(name) ? run().then(() => console.log('ok', name)) : undefined);
 try {
   await Promise.all([section('flow', async () => {
@@ -127,5 +136,34 @@ try {
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'no sideways scrolling'); const add = page.getByRole('button', { name: 'Add to timeline' }); await add.scrollIntoViewIfNeeded();
     const b = await add.boundingBox(); assert.ok(b.x >= 0 && b.x + b.width <= 390); await add.click(); await until(async () => near(await colour(page), COLORS[0]) || (await colour(page)), 'on the timeline'); await page.screenshot({ path: `${out}/mobile-added.png` });
     assert.deepEqual(errors, []); await page.context().close();
+  }), section('transparent', async () => {
+    const { page, ai, errors } = await open(); await page.getByTitle('Shapes', { exact: true }).click(); await page.getByRole('button', { name: 'Solid' }).click(); await page.getByTitle('AI Animate', { exact: true }).click();
+    // The first answer paints a backdrop: it goes back once and comes back transparent.
+    ai.reply = (p, body) => (p === '/refine' ? { json: { code: BALL, changes: [], apiCalls: 1 } } : undefined); await page.getByLabel('Background').selectOption('none'); await make(page, 'a ball', 'Fast'); await page.getByText('The reviewer sees').waitFor();
+    assert.equal(ai.calls[0].body.background, 'none'); assert.match(ai.calls[1].body.runError, /must stay transparent/); assert.equal(ai.calls[2].body.background, 'none'); assert.equal(ai.calls.length, 3);
+    await page.getByRole('button', { name: 'Add to timeline' }).click(); const under = '17,24,39', ball = '250,120,20';
+    await until(async () => near(await colour(page, 640, 360), ball) || (await colour(page, 640, 360)), 'the subject is visible'); assert.ok(near(await colour(page, 40, 40), under), `what lies under it shows through, not ${await colour(page, 40, 40)}`);
+    await page.screenshot({ path: `${out}/transparent.png` }); const file = await exportFile(page, 'transparent');
+    const at = (x, y) => [...execFileSync('ffmpeg', ['-v', 'error', '-ss', '1', '-i', file, '-frames:v', '1', '-vf', `crop=2:2:${x}:${y}`, '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-']).subarray(0, 3)].join();
+    assert.ok(near(at(640, 360), ball) && near(at(40, 40), under), `exported: ${at(640, 360)} and ${at(40, 40)}`);
+    await page.keyboard.press('Escape'); await page.locator('.fixed.inset-0').getByRole('button').first().click({ timeout: 3000 }).catch(() => {});
+    // Asked twice, it still paints a backdrop: kept, and the user is told.
+    ai.reply = () => undefined; await make(page, 'a ball', 'Fast'); await page.getByText('The AI drew a background although none was asked for.').waitFor(); assert.equal(await page.getByRole('radio').count(), 2);
+    assert.deepEqual(errors, []); await page.context().close();
+  }), section('specks', async () => {
+    // Exported frames against the same frames before encoding. A speck is a clear error where the picture itself is smooth.
+    const { page, ai } = await open(); ai.reply = (p) => (p === '' ? { json: { code: SWING, apiCalls: 1 } } : undefined); await page.getByTitle('AI Animate', { exact: true }).click(); await page.getByLabel('Duration').selectOption('3'); await make(page, 'x', 'Fast');
+    await page.getByText('The reviewer sees').waitFor(); await page.getByRole('button', { name: 'Add to timeline' }).click(); await row(page).waitFor(); const started = Date.now(), file = await exportFile(page, 'specks'), took = Date.now() - started, counts = [];
+    for (const f of [14, 29, 44, 59, 74, 89]) {
+      const png = execFileSync('ffmpeg', ['-v', 'error', '-i', file, '-vf', `select=eq(n\\,${f})`, '-frames:v', '1', '-f', 'image2pipe', '-c:v', 'png', '-'], { maxBuffer: 1 << 25 }).toString('base64');
+      counts.push(await page.evaluate(async ([png, code, t]) => {
+        const W = 1280, H = 720, px = (paint) => { const c = Object.assign(document.createElement('canvas'), { width: W, height: H }), x = c.getContext('2d'); paint(x); return x.getImageData(0, 0, W, H).data; }, img = new Image(); img.src = 'data:image/png;base64,' + png; await img.decode();
+        const got = px((x) => x.drawImage(img, 0, 0)), want = px((x) => { x.scale(2, 2); new Function(code + ';return draw')()(x, t, 640, 360); }), far = (a, b, i, j) => Math.max(Math.abs(a[i] - b[j]), Math.abs(a[i + 1] - b[j + 1]), Math.abs(a[i + 2] - b[j + 2]));
+        let n = 0; for (let y = 16; y < H - 16; y++) for (let x = 16; x < W - 16; x++) { const i = (y * W + x) * 4; if (far(got, want, i, i) <= 18) continue; let smooth = true; for (let a = -16; a <= 16 && smooth; a += 4) for (let b = -16; b <= 16; b += 4) if (far(want, want, i, ((y + a) * W + x + b) * 4) > 18) { smooth = false; break; } if (smooth) n++; } return n;
+      }, [png, SWING, f / 30]));
+    }
+    const kb = Math.round(Number(execFileSync('ffprobe', ['-v', 'error', '-show_entries', 'format=size', '-of', 'csv=p=0', file])) / 1024); console.log(`specks per frame ${counts.join(', ')}; ${kb} KB, ${took} ms`);
+    // Measured 2026-12-29: about 30 now, 87 to 103 with the old settings.
+    assert.ok(counts.reduce((a, b) => a + b) <= (Number(process.env.MAX_SPECKS) || 50), `specks left behind: ${counts}`); await page.context().close();
   })]);
 } finally { await browser.close(); }
