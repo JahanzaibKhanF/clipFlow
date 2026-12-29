@@ -1,12 +1,33 @@
 ## 2026-12-29: AI Animate, less waiting (branch `feat/ai-animate`)
 
-- Fast thinks less, and a free backup is asked as well when a model stays silent for 30 s; the first finished drawing
-  wins. Best makes its three drawings at the same time and shows them side by side; the AI only suggests.
+- A free backup is asked as well when a model stays silent (30 s, or 60 s with normal thinking); the first finished
+  drawing wins. Best makes its three drawings at the same time and shows them side by side; the AI only suggests.
 - Live progress (waiting, thinking, writing, lines), an estimate and a rough preview of the unfinished code.
 - The last 20 drawings stay in the browser (IndexedDB), for guests too, with delete and undo. No model names outside "Details".
 - Fixed: the paused preview stayed black after importing a video (`CanvasEngine` redrew only when "paused", not "idle").
-- One live run: 79 s until the drawing, but a simple one (about 5 of 10) from the second backup. Whether less thinking keeps the
-  quality of the main model is not proven yet. 6 writer calls (4 gave nothing), 1 reviewer call, cost $0.
+- One live run: 79 s until the drawing, but a simple one (about 5 of 10) from the second backup. 6 writer calls (4 gave nothing), 1 reviewer call, cost $0.
+
+- **Quality before speed (changed after that run):** the main AI `gemini-4-hydrogen` always keeps the normal thinking (`medium`)
+  that made the 8 of 10 cat. Only backups think less, and only in Fast and "Change". Less thinking for the main AI
+  needs proof first. Fast with the main AI therefore takes about as long as before (100 to 387 s measured). This rule is tested with
+  fake replies, not live.
+
+### Next test (not run yet)
+Run it after the daily limit has reset, about 13:00 Pakistan time. At most 12 writer calls, failed ones included.
+1. The same 3 prompts with `gemini-4-hydrogen`, normal (`medium`) against reduced (`low`) thinking: 6 calls. Suggested, because older
+   results exist: "a cat running across the video", "a cartoon of a fish", and "a butterfly flapping its wings".
+   Use `docs/ai-audit/ai-animate/tools/stream.mjs`. Compare the time and, from the rendered frames, the quality.
+   Reduced thinking for the main AI is allowed only if it is just as good (`effortFor` in `src/utils/ai/animateJob.ts`).
+2. Best with its three drawings in parallel: 3 calls, more if a fix is tried.
+3. "Change" on one drawing: 1 call. The rest is a reserve for busy answers.
+
+### After that, in this order
+1. Full bug check: accounts, sign-in, save, reload, database, media
+2. Lighter storage for exported videos
+3. One-prompt assistant with a Simple view and a new design
+4. Photo and video upload
+5. 3D with Three.js
+6. Live site with login and limits
 
 ## 2026-12-29: AI Animate inside the editor (branch `feat/ai-animate`)
 

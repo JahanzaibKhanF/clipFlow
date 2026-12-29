@@ -1,7 +1,8 @@
 /** Honest time estimates for a drawing that is being written, from how long earlier ones took in this browser. */
-export type WriteTime = { effort: "low" | "medium"; seconds: number; lines: number };
+export type Effort = "low" | "medium";
+export type WriteTime = { effort: Effort; seconds: number; lines: number };
 export type WriteStage = "waiting" | "thinking" | "writing";
-export type WriteProgress = { name: string; stage: WriteStage; lines: number; /** The reply so far, for the rough preview. */ reply: string; startedAt: number; writingSince?: number };
+export type WriteProgress = { name: string; /** How long its model may think. */ effort: Effort; stage: WriteStage; lines: number; /** The reply so far, for the rough preview. */ reply: string; startedAt: number; writingSince?: number };
 
 /** First guesses from the few runs of 2026-12-29 (docs/ai-audit/ai-animate/README.md), until this browser has its own. */
 export const USUAL: Record<WriteTime["effort"], { seconds: number; lines: number }> = { low: { seconds: 90, lines: 450 }, medium: { seconds: 200, lines: 500 } };
@@ -11,8 +12,8 @@ export function usual(effort: WriteTime["effort"], times: WriteTime[]) {
   return own.length ? { seconds: median(own.map((t) => t.seconds)), lines: median(own.map((t) => t.lines)) } : USUAL[effort];
 }
 /** Seconds left, or null when it already takes longer than usual and any number would be invented. */
-export function secondsLeft(p: WriteProgress, effort: WriteTime["effort"], times: WriteTime[], now: number): number | null {
-  const typical = usual(effort, times), wrote = p.writingSince ? (now - p.writingSince) / 1000 : 0;
+export function secondsLeft(p: WriteProgress, times: WriteTime[], now: number): number | null {
+  const typical = usual(p.effort, times), wrote = p.writingSince ? (now - p.writingSince) / 1000 : 0;
   // While it writes, its own speed says more than any average.
   const left = p.lines >= 30 && wrote >= 4 ? ((typical.lines - p.lines) * wrote) / p.lines : typical.seconds - (now - p.startedAt) / 1000;
   return left >= 3 ? left : null;

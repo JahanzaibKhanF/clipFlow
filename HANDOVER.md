@@ -1,7 +1,8 @@
 # ClipFlow: project handover
 
 Last updated: **2026-12-29**. Start here, then read [CLAUDE.md](CLAUDE.md) (rules and key files) and the
-newest entry of [PROGRESS.md](PROGRESS.md). "Current state" below is up to date. The numbered sections after
+newest entry of [PROGRESS.md](PROGRESS.md). **A new session starts on the branch `feat/ai-animate`**; it contains
+`feat/graphics-agent-loop` and all work so far. "Current state" below is up to date. The numbered sections after
 it were written on 2026-12-04 and still describe the editor and the AI Director correctly; where they differ
 from "Current state", this part wins.
 
@@ -43,7 +44,7 @@ It creates by code, not by generating pixels. No clipart, no fixed subjects, no 
 | Reviewer | `gemini-3.5-flash-lite`, then `particle-ai/particle-1:free` on OpenRouter |
 | OpenRouter writer | `nvidia/nemotron-3.5-super-vl:free` |
 
-- Gemini writer: thinking level `medium`, 60,000 output tokens, streaming, 10 minutes, code in a plain block.
+- Gemini writer: thinking level `medium` (in AI Animate, backups use `low` in Fast and "Change"; the main AI never does), 60,000 output tokens, streaming, 10 minutes, code in a plain block.
 - OpenRouter writer: reasoning limited to 4,000 tokens, 32,000 output tokens, streaming, 5 minutes.
 - Reviewer: thinking level `high`, 9 pictures (8 frames over one repeat of the movement and one at 1280x720).
 - Free limits per day and per minute: the four writers 20 and 5 each, the reviewer 500 and 15. They reset at
@@ -75,24 +76,31 @@ call logs: [docs/ai-audit/graphics-gemini](docs/ai-audit/graphics-gemini/README.
 3. Exported videos keep small dark specks behind moving drawings. The cause is the software H.264 encoder, not the
    drawing. This branch reduces them by about 70%.
 4. Google is often busy. AI Animate then uses a backup, whose drawings can be simpler (79 s in the only run so far).
-5. Fast now thinks less. Its quality with the main model is not measured yet: compare the cat with `low` and `medium` on
-   `gemini-4-hydrogen` (`docs/ai-audit/ai-animate/tools/stream.mjs`).
+5. Not tested live yet: Best with parallel drawings, "Change" after the last update, and whether the main AI is just as
+   good with less thinking. Until that is proven it keeps `medium`.
 6. Each request was run once. The scores say nothing yet about how steady the results are.
 
 ## Next steps, in this order
-1. Set up the new computer (below), run the unit tests, `tsc` and the browser tests.
-2. Read `docs/ai-audit/ai-animate/README.md` and try the "AI Animate" panel in the editor.
-3. Give the reviewer measured movement next to the pictures (which parts moved, and how far), so that it stops calling
-   moving parts static. `app/experiments/graphics-agent/measure.ts` on `feat/graphics-agent-quality` is a start.
-4. Repeat the cat with one fix until a fix is accepted or rejected live. Then the bird and the car.
-5. Decide about merging. Nothing is merged; a push to `main` deploys the live site.
+1. On a new computer: set it up (below), stay on `feat/ai-animate`, run the unit tests, `tsc` and the browser tests.
+2. Run the "Next test" at the top of [PROGRESS.md](PROGRESS.md): normal against reduced thinking, then Best and "Change".
+   At most 12 writer calls, after the daily limit has reset (about 13:00 Pakistan time).
+3. Full bug check: accounts, sign-in, save, reload, database, media.
+4. Lighter storage for exported videos.
+5. One-prompt assistant with a Simple view and a new design.
+6. Photo and video upload.
+7. 3D with Three.js.
+8. Live site with login and limits.
+
+Smaller ideas for the drawing loop: give the reviewer measured movement next to the pictures
+(`app/experiments/graphics-agent/measure.ts` on `feat/graphics-agent-quality` is a start), and repeat the cat until a fix is
+accepted or rejected live. Nothing is merged; a push to `main` deploys the live site.
 
 ## Branches
 | Branch | Commit | State |
 | --- | --- | --- |
 | `main` | 1a55d67 | Live site |
 | `feat/graphics-agent-loop` | newest | Base of the current work |
-| `feat/ai-animate` | newest | AI Animate panel, built on the loop branch |
+| `feat/ai-animate` | newest | **Start here.** AI Animate panel, built on the loop branch |
 | `feat/graphics-agent-m3` | e9e718e | Timeline layer. Contained in the loop branch |
 | `feat/graphics-agent-quality` | 4c56a3c | Experiment, do not merge. Useful parts are listed in CLAUDE.md |
 | `feat/scene-builder` | 0de738f | Rejected. Useful parts are listed in CLAUDE.md |

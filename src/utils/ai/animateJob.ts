@@ -3,7 +3,7 @@
  * lives outside React, so it goes on while the user edits or opens another panel. No network or
  * DOM code here: both are passed in, so the rules can be tested with fake replies.
  */
-import { sayLeft, sayUsual, secondsLeft, usual, type WriteProgress, type WriteTime } from "./animateTimes";
+import { sayLeft, sayUsual, secondsLeft, usual, type Effort, type WriteProgress, type WriteTime } from "./animateTimes";
 import { FREE_REVIEWERS, FREE_WRITERS, isFreeModel, runGraphicsLoop, type Blind, type Drawing, type LoopResult, type Problem, type Reply } from "./graphicsLoop";
 
 /** `look`: 8 frames over one repeat of the movement plus one full-size frame. `thumb`: one small picture. `filled`: nothing around the subject is transparent. */
@@ -54,6 +54,11 @@ export const MAX_KEPT = 20;
  * may still deliver, and its call is already spent.
  */
 export const START_WITHIN_MS = 30000, SILENT_MS = 60000;
+/**
+ * Quality before speed: the main AI always thinks as much as it did for the best drawings so far. Only a
+ * backup thinks less, and only where somebody has already waited for the main AI (Fast, a change, a repair).
+ */
+export const effortFor = (model: string, hurry: boolean): Effort => (hurry && model !== FREE_WRITERS[0] ? "low" : "medium");
 /** A model that was busy is asked last for this long. */
 const RESTING_MS = 5 * 60000;
 const short = (model: string) => model.split("::")[1]?.split("/").pop()?.replace(":free", "") ?? model;
@@ -98,9 +103,9 @@ export function createAnimateJob(ports: AnimatePorts) {
       // Several drawings can be written at once, so each one remembers its own trouble.
       const what = job.name, writer = path !== "/review", failed = lastFailed.get(what); lastFailed.delete(what);
       if (failed && failed.model !== model) set({ notice: `The main AI ${failed.trouble === "daily" ? "has used up today's free limit" : failed.trouble === "busy" ? "is busy" : "did not answer"}, using a backup.` });
-      const others = racing.get(what) ?? [], stop = new AbortController(), askedAt = now();
-      const me: Racer = { model, stop, askedAt, heardAt: askedAt, counted: false, progress: { name: what, stage: "waiting", lines: 0, reply: "", startedAt: others[0]?.askedAt ?? askedAt }, result: Promise.resolve(null as never) };
-      const patience = job.slow ? 2 : 1, racers = [...others, me]; racing.set(what, racers); let shownAt = 0;
+      const others = racing.get(what) ?? [], stop = new AbortController(), askedAt = now(), effort = effortFor(model, !!job.hurry);
+      const me: Racer = { model, stop, askedAt, heardAt: askedAt, counted: false, progress: { name: what, effort, stage: "waiting", lines: 0, reply: "", startedAt: others[0]?.askedAt ?? askedAt }, result: Promise.resolve(null as never) };
+      const patience = effort === "medium" ? 2 : 1, racers = [...others, me]; racing.set(what, racers); let shownAt = 0;
       const show = () => {
         // The one that has come furthest is shown.
         const front = [...racers].sort((a, b) => b.progress.lines - a.progress.lines || STAGE.indexOf(b.progress.stage) - STAGE.indexOf(a.progress.stage))[0];
@@ -116,7 +121,7 @@ export function createAnimateJob(ports: AnimatePorts) {
         const latest = racing.get(what)?.at(-1);
         if (p.stage !== before || now() - shownAt > 300) (latest?.show ?? show)();
       };
-      me.result = ports.post(path, { ...body, [writer ? "model" : "reviewer"]: model, maxCalls: 1 }, AbortSignal.any([signal, stop.signal]), writer ? onEvent : undefined)
+      me.result = ports.post(path, { ...body, ...(writer ? { model, effort } : { reviewer: model }), maxCalls: 1 }, AbortSignal.any([signal, stop.signal]), writer ? onEvent : undefined)
         .then((r) => ({ racer: me, status: r.status, data: r.data ?? {} }), () => ({ racer: me, status: 0, data: { apiCalls: 0 } }));
       const note = (r: Racer, result: string, data: any = {}) => {
         const { queueMs, startMs, thinkMs, writeMs, thoughtTokens } = { ...data, ...data.diagnostics };
@@ -140,7 +145,7 @@ export function createAnimateJob(ports: AnimatePorts) {
         const { racer: r, status, data } = first, calls = r.counted ? 0 : typeof data.apiCalls === "number" ? data.apiCalls : 1; r.counted = true;
         if (status === 200) {
           note(r, "ok", data);
-          if (writer && job.effort && r.progress.lines) { times = [{ effort: job.effort, seconds: Math.round((now() - r.askedAt) / 1000), lines: r.progress.lines }, ...times].slice(0, 20); try { ports.saveTimes?.(times); } catch { /* estimates only */ } }
+          if (writer && job.timed && r.progress.lines) { times = [{ effort: r.progress.effort, seconds: Math.round((now() - r.askedAt) / 1000), lines: r.progress.lines }, ...times].slice(0, 20); try { ports.saveTimes?.(times); } catch { /* estimates only */ } }
           if (writer) byBackup ||= r.model !== FREE_WRITERS[0];
           finish(r); return { ok: true, value: pick(data), calls, by: r.model };
         }
@@ -202,13 +207,12 @@ export function createAnimateJob(ports: AnimatePorts) {
       ports.save?.(d, MAX_KEPT).catch(notSaved);
     },
     /** What to tell somebody who is about to press the button, and somebody who waits. */
-    usual: (mode: AnimateMode) => { const effort = mode === "fast" ? "low" : "medium"; return `${times.some((t) => t.effort === effort) ? "usually" : "about"} ${sayUsual(usual(effort, times).seconds)}, longer when the free AI is busy`; },
-    left: (p: WriteProgress, at: number) => sayLeft(secondsLeft(p, state.kind === "make" && state.mode === "best" ? "medium" : "low", times, at), p.stage),
+    usual: () => `${times.some((t) => t.effort === "medium") ? "usually" : "about"} ${sayUsual(usual("medium", times).seconds)}, longer when the free AI is busy`,
+    left: (p: WriteProgress, at: number) => sayLeft(secondsLeft(p, times, at), p.stage),
 
     make: (prompt: string, mode: AnimateMode, seconds: number, background: AnimateBackground = "scene") => run("make", async ({ models, signal, ask, trouble }) => {
       const id = `${now()}-${++runs}`, takes = mode === "best" ? 3 : 1, setup = options(models, signal), last = setup.writers[setup.writers.length - 1];
-      // People wait for Fast, so it thinks less. Best may take its time, but draws its versions side by side.
-      const effort = mode === "fast" ? "low" : "medium", as = (name = "") => ({ name: name.replace("first", "Drawing").replace("fix", "Fix"), last, slow: effort === "medium" });
+      const as = (name = "") => ({ name: name.replace("first", "Drawing").replace("fix", "Fix"), last, hurry: mode === "fast" });
       chosen = false; set({ mode, run: id });
       // A drawing that paints a backdrop although none was asked for gets one repair; after that it is kept as it is.
       const sentBack = new Set<string>(), stillFilled = new Set<string>();
@@ -231,7 +235,7 @@ export function createAnimateJob(ports: AnimatePorts) {
       const result = await until(signal, runGraphicsLoop<AnimateFrames>({
         write: ({ name, take, problems, runError, ...rest }, model) => {
           set(take ? { step: "draw", label: takes > 1 ? "Drawing three versions…" : "Drawing…" } : { step: "fix", label: runError ? "Repairing the code…" : "Fixing what looked wrong…" });
-          return take ? ask("", model, { prompt, take, background, effort }, code, { ...as(name), effort }) : ask("/refine", model, { prompt, code: rest.code, good: rest.good, problems, runError, images: rest.frames?.look, effort }, code, as(name));
+          return take ? ask("", model, { prompt, take, background }, code, { ...as(name), timed: true }) : ask("/refine", model, { prompt, code: rest.code, good: rest.good, problems, runError, images: rest.frames?.look }, code, as(name));
         },
         render: renderFor,
         blind: (f, model) => { set({ step: "look", label: "Looking at the drawing…" }); return ask("/review", model, { mode: "blind", prompt, background, sets: [f.look] }, (d) => d.blind as Blind, as("AI check")); },
@@ -251,14 +255,14 @@ export function createAnimateJob(ports: AnimatePorts) {
       const prompt = layer.prompt?.trim() || "an animation", old = await until(signal, ports.render(layer.code));
       if (!old || signal.aborted) return;
       if ("error" in old) { set({ error: "This graphic does not run, so it cannot be changed." }); return; }
-      const setup = options(models, signal), job = { name: "New version", last: setup.writers[setup.writers.length - 1] };
+      const setup = options(models, signal), job = { name: "New version", hurry: true, last: setup.writers[setup.writers.length - 1] };
       const change: AnimateChange = { layerId: layer.id, oldCode: layer.code, oldThumb: old.frames.thumb, text };
       set({ change });
       let verdict = "";
       const result = await until(signal, runGraphicsLoop<AnimateFrames>({
         write: ({ runError, code: broken }, model) => {
           set({ step: "fix", label: runError ? "Repairing the code…" : "Changing the drawing…" });
-          return ask("/refine", model, runError ? { prompt: `${prompt}. ${text}`.slice(0, 1000), code: broken, runError, effort: "low" } : { prompt, code: layer.code, change: text, images: old.frames.look, effort: "low" }, code, { ...job, effort: "low" });
+          return ask("/refine", model, runError ? { prompt: `${prompt}. ${text}`.slice(0, 1000), code: broken, runError } : { prompt, code: layer.code, change: text, images: old.frames.look }, code, job);
         },
         render,
         blind: (f, model) => {
@@ -280,9 +284,9 @@ export function createAnimateJob(ports: AnimatePorts) {
     }),
   };
 }
-/** `last`: there is no other writer after this one. `effort`: this call counts for the time estimates. */
+/** `last`: there is no other writer after this one. `timed`: this call counts for the time estimates. `hurry`: see `effortFor`. */
 type Racer = { model: string; stop: AbortController; askedAt: number; heardAt: number; counted: boolean; progress: WriteProgress; show?: () => void; result: Promise<{ racer: Racer; status: number; data: any }> };
 const STAGE = ["waiting", "thinking", "writing"];
-type Asked = { name: string; /** It may think for longer, so it may also be silent for longer. */ slow?: boolean; last?: string; effort?: WriteTime["effort"] };
+type Asked = { name: string; hurry?: boolean; last?: string; timed?: boolean };
 type Ask = <T>(path: string, model: string, body: object, pick: (data: any) => T, job: Asked) => Promise<Reply<T>>;
 export type AnimateJob = ReturnType<typeof createAnimateJob>;

@@ -197,7 +197,7 @@ export default function AiAnimatePanel() {
             </select>
           </div>
           <Segmented<AnimateMode> value={mode} onChange={(m) => { if (!job.busy) setMode(m); }} options={[{ value: "fast", label: "Fast" }, { value: "best", label: "Best" }]} />
-          <Hint>{mode === "fast" ? `One drawing, ${animateJob.usual("fast")}.` : `Three drawings at the same time, ${animateJob.usual("best")}. You choose; the AI goes on improving its favourite until you press Cancel.`} The movement repeats every {LOOP_SECONDS} seconds.</Hint>
+          <Hint>{mode === "fast" ? `One drawing, ${animateJob.usual()}.` : `Three drawings at the same time, ${animateJob.usual()}. You choose; the AI goes on improving its favourite until you press Cancel.`} The movement repeats every {LOOP_SECONDS} seconds.</Hint>
           {!job.busy && <Button type="submit" variant="primary" className="w-full" icon={<Sparkles size={14} />} disabled={!prompt.trim()}>Create animation</Button>}
         </form>}
 

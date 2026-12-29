@@ -54,7 +54,7 @@ test('Fast is one drawing and one check; Best is three drawings, a ranking and a
   assert.equal(s.best, undefined, 'one drawing needs no suggestion'); assert.equal(s.picked, s.drawings[0].id); assert.equal(s.drawings[0].seconds, 6); assert.equal(s.drawings[0].said, 'sees c1');
   const best = setup(); await best.job.make('x', 'best', 3);
   assert.deepEqual(best.steps(), ['write', 'write', 'write', 'blind', 'blind', 'blind', 'rank', 'review'], 'the three are made at the same time');
-  assert.deepEqual([fast, best].map((x) => x.calls[0].body.effort), ['low', 'medium'], 'Fast thinks less');
+  assert.deepEqual([fast, best].map((x) => x.calls[0].body.effort), ['medium', 'medium'], 'the main AI never thinks less');
   const b = best.job.get(); assert.equal(b.drawings.length, 3); assert.equal(b.drawings.find((d) => d.id === b.picked).name, 'Drawing 1', 'the suggestion of the AI is not selected for the user'); assert.ok(b.drawings.every((d) => d.run === b.run)); assert.equal(b.drawings.find((d) => d.id === b.best).code, 'c3');
   assert.ok(best.calls.every((c) => isFreeModel(c.model) && c.body.maxCalls === 1));
 });
@@ -82,6 +82,15 @@ test('clear errors: no key, daily limit, busy, broken code, server gone', async 
   assert.equal(troubleOf(502, { error: 'x', debugUpstream: { reason: 'Daily free limit reached (perDay)' } }), 'daily'); assert.equal(troubleOf(502, { code: 'stopped' }), 'slow');
 });
 
+test('only a backup thinks less, and only when somebody waits for one drawing', async () => {
+  const main = FREE_WRITERS[0], over = (p, b) => (p !== '/review' && b.model === main ? BUSY : undefined);
+  for (const [mode, backup] of [['fast', 'low'], ['best', 'medium']]) {
+    const s = setup({ over }); await s.job.make('x', mode, 3); const writers = s.calls.filter((c) => c.path !== '/review');
+    assert.ok(writers.some((c) => c.model !== main)); for (const c of writers) assert.equal(c.body.effort, c.model === main ? 'medium' : backup, mode + ' ' + c.model);
+    assert.ok(s.calls.every((c) => c.path !== '/review' || !('effort' in c.body)));
+  }
+  const s = setup({ over }); await s.job.change({ id: 'l', code: 'c', prompt: 'x', seconds: 3 }, 'blue'); assert.deepEqual(s.calls.filter((c) => c.path === '/refine').slice(0, 2).map((c) => c.body.effort), ['medium', 'low']);
+});
 test('finished drawings are never lost: writer stops, reviewer fails, a new run, a reload', async () => {
   let writes = 0;
   const stops = setup({ over: (p) => (p === '' && ++writes > 1 ? DAILY : undefined) }); await stops.job.make('x', 'best', 3);
@@ -107,10 +116,10 @@ test('20 drawings are kept; a deleted one stays away, also while its run goes on
 test('progress: stages and lines come from the stream; its own speed gives the estimate; nothing is invented', async () => {
   const seen = []; let at = 0; const s = setup({ over: (p, b, n, signal, onEvent) => { if (p !== '') return; onEvent({ type: 'sent' }); onEvent({ type: 'thinking', chars: 40 }); onEvent({ type: 'text', text: 'Plan\n```js\n' }); onEvent({ type: 'text', text: 'a;\n'.repeat(50) }); } });
   s.job.subscribe(() => { const w = s.job.get().writing[0]; if (w) seen.push(w.stage); }); await s.job.make('x', 'fast', 3);
-  assert.deepEqual([...new Set(seen)], ['waiting', 'thinking', 'writing']); assert.deepEqual(s.job.get().writing, []); assert.equal(s.times()[0].effort, 'low'); assert.equal(s.job.get().details[0].lines, 53);
-  const p = { name: 'x', stage: 'writing', lines: 100, reply: '', startedAt: 0, writingSince: 60000 }, times = [{ effort: 'low', seconds: 90, lines: 400 }];
-  assert.equal(secondsLeft(p, 'low', times, 70000), 30); assert.equal(sayLeft(30, 'writing'), 'About 30 seconds left');
-  assert.equal(secondsLeft({ ...p, stage: 'thinking', lines: 0, writingSince: undefined }, 'low', times, 10000), 80); assert.equal(secondsLeft({ ...p, lines: 0, writingSince: undefined }, 'low', times, 200000), null);
+  assert.deepEqual([...new Set(seen)], ['waiting', 'thinking', 'writing']); assert.deepEqual(s.job.get().writing, []); assert.equal(s.times()[0].effort, 'medium'); assert.equal(s.job.get().details[0].lines, 53);
+  const p = { name: 'x', effort: 'low', stage: 'writing', lines: 100, reply: '', startedAt: 0, writingSince: 60000 }, times = [{ effort: 'low', seconds: 90, lines: 400 }];
+  assert.equal(secondsLeft(p, times, 70000), 30); assert.equal(sayLeft(30, 'writing'), 'About 30 seconds left');
+  assert.equal(secondsLeft({ ...p, stage: 'thinking', lines: 0, writingSince: undefined }, times, 10000), 80); assert.equal(secondsLeft({ ...p, lines: 0, writingSince: undefined }, times, 200000), null);
   assert.equal(sayLeft(null, 'thinking'), 'Taking longer than usual'); assert.deepEqual(usual('medium', times), USUAL.medium);
 });
 
@@ -191,7 +200,7 @@ test('routes: a change request reaches the model with the code; the check gets b
 test('transparent background: asked for everywhere; a painted backdrop goes back once, then is kept and reported', async () => {
   const draw = (filled) => async (code) => ({ frames: { look: [code], thumb: code, filled: filled(code) } });
   const good = setup({ render: draw((c) => c === 'c1') }); await good.job.make('x', 'fast', 3, 'none');
-  assert.deepEqual(good.steps(), ['write', 'refine', 'blind']); assert.equal(good.calls[1].body.effort, 'low'); assert.match(good.calls[1].body.runError, /must stay transparent/); assert.ok(good.calls.every((c) => c.path === '/refine' || c.body.background === 'none'));
+  assert.deepEqual(good.steps(), ['write', 'refine', 'blind']); assert.equal(good.calls[1].body.effort, 'medium'); assert.match(good.calls[1].body.runError, /must stay transparent/); assert.ok(good.calls.every((c) => c.path === '/refine' || c.body.background === 'none'));
   assert.equal(good.job.get().drawings[0].code, 'c2'); assert.equal(good.job.get().notice, '');
   const stubborn = setup({ render: draw(() => true) }); await stubborn.job.make('x', 'fast', 3, 'none');
   assert.equal(stubborn.job.get().drawings.length, 1); assert.match(stubborn.job.get().notice, /drew a background/);

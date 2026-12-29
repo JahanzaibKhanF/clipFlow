@@ -98,6 +98,8 @@ Providers
 - Best writers, in this order: `gemini-4-hydrogen`, `gemini-3.8-flash`, `gemini-3.6-flash`, `gemini-helium` (the
   last two are untested live). Reviewer: `gemini-3.5-flash-lite`. Free limits per day and minute: 20 and 5 for
   each writer, 500 and 15 for the reviewer. Quota ledger: `src/server/ai/geminiQuota.ts`.
+- AI Animate: quality before speed. The main AI always thinks `medium`; only backups use `low`, in Fast and "Change"
+  (`effortFor` in `animateJob.ts`). Change this only after a live comparison.
 - Gemini settings: thinking `medium` for writers and `high` for the reviewer, 60,000 output tokens, streaming (without
   it Node gives up after 300 s), 10 minutes. HTTP 503 "high demand" is common: wait, then use the next model.
 - Results of 2026-12-29: cat 5 to 8, fish 7 to 8 of 10. Both finals are first drawings; no live fix was accepted yet.

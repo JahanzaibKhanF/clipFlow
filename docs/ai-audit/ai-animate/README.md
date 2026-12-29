@@ -63,10 +63,14 @@ now reports queue, time until it began, thinking and writing (`diagnostics`, and
 Writing is short; waiting for a busy model is long. The check takes about 5 to 12 s, but the drawing is already
 shown and can be used before it.
 
-**What changed.** Fast thinks less (`low` in place of `medium`). When a model has not begun after 30 s (60 s in Best), the next free
+**What changed.** When a model has not begun after 30 s (60 s with normal thinking), the next free
 model is asked as well and the first finished drawing wins; the silent one is not dropped, because it may still
 deliver. A model that was busy is asked last for 5 minutes. Best makes its three drawings at the same time; the server
 still keeps the free per-minute limits.
+
+**Quality before speed.** After the run below the rule became: the main AI always keeps normal thinking (`medium`). Only
+backups think less (`low`), and only in Fast and "Change". So Fast is not faster than before when the main AI
+answers; what is gained there is the live progress, and a backup when it stays silent. Tested with fake replies only.
 
 **Before and after, "a cat running across the video":**
 
@@ -84,7 +88,7 @@ still keeps the free per-minute limits.
 
 - **Faster: yes, in this one run. Same quality: not proven.** The new cat is small, dark and simple. It came from the
   second backup and with less thinking, so one run cannot tell which of the two is the reason. The main model had no
-  calls left today and must be tested with `low` thinking.
+  calls left today and must be compared with `low` thinking before it may use it (next test in `PROGRESS.md`).
 - Best in parallel was tested with fake replies only.
 - 6 of 6 writer calls (4 gave nothing) and 1 of 10 reviewer calls. Cost $0. Recordings: `speed/`.
 - Asking a backup next to a silent model can use one more free call per drawing.
