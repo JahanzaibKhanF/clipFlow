@@ -1,3 +1,24 @@
+## 2026-12-29: Bug check, second part (branch `fix/editor-bugs`). Continue here
+
+- **Sign-in** works without the new table `login_attempts`: the server log warns, and wrong passwords are limited per server.
+- **Bug 30 fixed.** The cloud copy of a removed clip is only marked (`cloud_deletions`), unmarked when it is used again, and
+  deleted 7 days later if no project of the user has it (`src/lib/cloudCleanup.ts`). Without the table nothing is deleted.
+- **Bug 27 has a test.** It found two more bugs, both fixed: after reopening, a background-removed clip could stay black, and a
+  project with only such clips had an empty timeline and "No Media" over the picture.
+- **Another tab:** a sign-in or sign-out in one tab is noticed by the others when they get the focus. The open work stays. With a
+  different account the tab stops saving, so nothing lands in the wrong account.
+- **Tests:** `ai-svg` met the empty alert of Next.js; it now looks for its own message. `ai-motion-lifecycle` counted red pixels
+  above a limit, but the clip lies between two pixels, so an edge column counted or not depending on the place. The picture was right.
+  The test now compares the covered area and still fails when the clip is cut off.
+- **Plan, no code:** `docs/plans/account-emails.md` (forgotten password, confirming addresses).
+- No live AI calls, cost $0. Real database and Cloudinary not used.
+
+To continue on another computer: "Set up on a new computer" in `HANDOVER.md`, branch `fix/editor-bugs`. Then:
+1. Owner: run `db/2026-12-29-additions.sql` once in the Neon SQL Editor (two new empty tables, nothing is changed).
+2. Owner: check by hand what the tests cannot (list in `docs/ai-audit/editor-bugs/README.md`), then decide about merging.
+3. Owner: choose an email service, then build the plan.
+4. The "Next test" of AI Animate below is still open.
+
 ## 2026-12-29: Bug check of the editor (branch `fix/editor-bugs`, from `feat/ai-animate`)
 
 - Tested like a new user in real Chrome on a throwaway database with fake uploads. The real database, Cloudinary and the

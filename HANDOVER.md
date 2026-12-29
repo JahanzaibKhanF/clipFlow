@@ -88,7 +88,7 @@ call logs: [docs/ai-audit/graphics-gemini](docs/ai-audit/graphics-gemini/README.
    At most 12 writer calls, after the daily limit has reset (about 13:00 Pakistan time).
 3. Check by hand what the bug check could not test (real Google sign-in, uploads, phone), then merge `fix/editor-bugs` into
    `feat/ai-animate` when the owner says so.
-4. Open points of the bug check: forgotten password, confirming addresses.
+4. Forgotten password and confirming addresses: planned in [docs/plans/account-emails.md](docs/plans/account-emails.md).
 5. One-prompt assistant with a Simple view and a new design.
 6. Photo and video upload.
 7. 3D with Three.js.
@@ -117,12 +117,13 @@ accepted or rejected live. Nothing is merged; a push to `main` deploys the live 
 2. Get the code. A plain clone brings every pushed branch:
    ```sh
    git clone https://github.com/JahanzaibKhanF/clipFlow.git && cd clipFlow
-   git switch feat/ai-animate              # contains feat/graphics-agent-loop
+   git switch fix/editor-bugs              # contains feat/ai-animate and feat/graphics-agent-loop
    npm ci
    ```
 3. Create `.env.development.local` in the project folder. It is ignored by Git and must stay that way. Names:
    - For the graphics agent: `GEMINI_API_KEY`, `GEMINI_MODELS`. Optional: `OPENROUTER_API_KEY`, `OPENROUTER_MODELS`.
    - For accounts and saved projects: `DATABASE_URL`, `JWT_SECRET`, `ADMIN_PASSWORD`, `NEXT_PUBLIC_APP_URL`.
+     A database that already exists needs `db/2026-12-29-additions.sql` once (only adds two tables).
    - For processed media: `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET`.
    - `GEMINI_MODELS` is a comma-separated list, for example
      `gemini-4-hydrogen,gemini-3.8-flash,gemini-3.6-flash,gemini-helium,gemini-3.5-flash-lite`.
@@ -141,7 +142,9 @@ node --test tests/*.test.mjs                # no network, no model calls
 npm install --prefix /tmp/clipflow-test-tools playwright
 export PLAYWRIGHT_MODULE=/tmp/clipflow-test-tools/node_modules/playwright/index.mjs BASE_URL=http://localhost:3000
 for s in core errors portrait stacking authoring; do ONLY=$s node tests/ai-generated-canvas.browser.mjs; done
+node tests/support/media.mjs                # test videos in /tmp for the older tests/ai-*.browser.mjs
 ```
+- `tests/editor-bugs.browser.mjs` needs its own server with a fake database; its header says how. Never use the real one.
 - `docs/ai-audit/graphics-gemini/tools/` holds the scripts behind the evidence: `loop.mjs` (whole loop through
   the page), `race.mjs` (one drawing per writer), `timeline.mjs` (Add to timeline, play, trim, undo, export,
   compare) and `sheet.mjs`. `loop.mjs` and `race.mjs` make real model calls and count them.

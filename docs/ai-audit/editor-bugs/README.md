@@ -40,10 +40,13 @@ throwaway in-memory Postgres, and every other outgoing request is recorded and a
 | 24 | A 4 s video exported as 5 s with a black end. | `useAppContext.tsx`, `totalTime` | Fixed `8127414` |
 | 25 | Relinking a file with another name: nothing happened, no message. | `MediaRelinkBanner.tsx` | Fixed `8127414` |
 | 26 | Export with missing media: black parts without a warning. | `RenderButton.tsx` | Fixed `d06ae24` |
-| 27 | Remove a background-removed clip, wait a minute, undo, reload: the local copy was gone. | `useBgRemovedRestore.ts:83` | Fixed `8127414`, read in the code, no test. The cloud copy is still deleted with the clip, see 30 |
+| 27 | Remove a background-removed clip, wait a minute, undo, reload: the local copy was gone. | `useBgRemovedRestore.ts:83` | Fixed `8127414`, test added later (`undo`) |
 | 28 | On a phone the delete button of a project could not be seen, so the limit of 3 could not be solved. | `RecentProjectsPanel.tsx:166`, `StartupScreen.tsx:494` | Fixed `8127414` |
 | 29 | A wrong project id in the address gave a server error instead of "not found". | `app/api/projects/[id]/route.ts` | Fixed `da3b932` |
-| 30 | Removing a background-removed clip deletes its cloud copy at the next save. After undo it exists in this browser only. | `app/api/projects/[id]/route.ts` | Not fixed: needs delayed deletion on the server |
+| 30 | Removing a background-removed clip deletes its cloud copy at the next save. After undo it exists in this browser only. | `app/api/projects/[id]/route.ts` | Fixed `814c127`: marked first, deleted after 7 days if no project uses it |
+| 31 | Reopen a project with background-removed clips: black in development, and the second such clip could stay black in the finished app. | `useBgRemovedRestore.ts`, `cancelled` | Fixed `c7abbb8` |
+| 32 | Reopen a project with only background-removed clips: empty timeline, "No Media" over the picture. | `TimeLine.tsx:45`, `Layers.tsx:52`, `Screen.tsx:223` | Fixed `c7abbb8` |
+| 33 | Sign in in one tab: other tabs still showed "Sign in". After changing the account, a tab saved its project into the other account. | `useAuthContext.tsx` | Fixed `2f07a06` |
 
 ## Low, not fixed
 - Several creates at the same moment pass the limit of 3 projects (8 at once made 5). The same small gap exists for two saves in the same instant.
@@ -62,8 +65,8 @@ throwaway in-memory Postgres, and every other outgoing request is recorded and a
   drawings. Exports are separated by account from now on; older ones have no owner and stay visible to everybody there.
 
 ## Big changes, only listed
-"Forgot password", confirming the address at sign-up (without it, somebody can register the
-address of another person before that person uses Google), importing audio files, names and pictures for projects,
+"Forgot password" and confirming the address at sign-up (plan: `docs/plans/account-emails.md`; until then somebody can register
+another person's address before that person uses Google), importing audio files, names and pictures for projects,
 relinking a renamed file, a safer admin cookie.
 
 ## Sign-in protection (added afterwards)
@@ -77,7 +80,8 @@ Wrong passwords are limited for users and for the admin (`src/lib/loginLimit.ts`
 
 - The counts are in the database (new table `login_attempts`), so they hold across restarts and several servers. An attempt is
   counted before the password is checked, so many guesses at the same moment do not help. Right passwords do not count.
-- The app creates the empty table by itself at its first database request, as it already does for other small changes.
+- The app tries to create the table by itself, as it already does for other small changes. If it cannot, sign-in works, the log
+  warns, and the attempts are counted in the memory of each server. `db/2026-12-29-additions.sql` creates it by hand.
 - Addresses and emails are stored as hashes. An unknown email is limited in the same way as a known one.
 - While the wait lasts, the right password is refused too. Somebody with many addresses can therefore keep an account waiting;
   existing sessions and Google sign-in go on working. The admin has one shared password, so this can hit the admin page too.
@@ -109,11 +113,9 @@ start it; it refuses a server that does not use the fake database).
 | Check | Result |
 | --- | --- |
 | `tsc`, unit suite | Clean, 254 of 254 |
-| `editor-bugs` | 12 of 12 sections |
+| `editor-bugs` | 16 of 16 sections |
 | `ai-animate`, `ai-generated-canvas` | 8 of 8 and 5 of 5 sections |
-| `ai-export`, `ai-layout`, `ai-layout-ui`, `ai-parts`, `ai-procedural`, `ai-provider-led`, `ai-render`, `ai-simple`, `ai-video` | Pass, with test videos made for this run |
-| `ai-svg` | Passes sometimes: the test finds two "alert" elements, one from Next.js. Not related to this branch |
-| `ai-motion-lifecycle` | Fails by 1 pixel of 1824. The code before this branch fails the same way with the same test video |
+| `ai-export`, `ai-layout`, `ai-layout-ui`, `ai-motion-lifecycle`, `ai-parts`, `ai-procedural`, `ai-provider-led`, `ai-render`, `ai-simple`, `ai-svg`, `ai-video` | Pass, with the videos of `tests/support/media.mjs` |
 | `ai-real-video`, `ai-live` and the benchmarks | Not run: they call real models |
 
 Not tested: the real database, Cloudinary and Google; the system's file picker and permission question (the tests use
