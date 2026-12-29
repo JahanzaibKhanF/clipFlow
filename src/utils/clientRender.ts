@@ -1,7 +1,7 @@
 import { fetchFile } from "@ffmpeg/util";
 import { v4 as uuidv4 } from "uuid";
 import { getFFmpeg, subscribeEngineLogs } from "./ffmpegEngine";
-import { saveRecentVideo } from "./recentVideosStore";
+import { keepExport } from "./recentVideosStore";
 import { ffmpegColorFilterString } from "./colorAdjustments";
 import { hasSpeedRamp, totalSourceConsumed } from "./speedRamp";
 import {
@@ -260,6 +260,7 @@ export async function clientRender(
   fps: number | null,
   _transitionsFrames: TransitionFrame[],
   onJobUpdate: (job: Partial<RenderJob> & { jobId: string }) => void,
+  keep: { userId: string | null; replacing: string[] } = { userId: null, replacing: [] },
 ): Promise<string> {
   console.log("[clientRender] engine build: color-sanitizer-hardened-2026-07-06");
   const jobId = uuidv4();
@@ -280,8 +281,8 @@ export async function clientRender(
     if (sourceFile) {
       const videoUrl = URL.createObjectURL(sourceFile);
       onJobUpdate({ jobId, processName: "Loading engine…", progress: 0, logs: [], cancelled: false, name: videoName });
-      await saveRecentVideo({ name: sourceFile.name, blob: sourceFile, mimeType: sourceFile.type || "video/mp4", thumbnail: null, sizeBytes: sourceFile.size });
-      onJobUpdate({ jobId, processName: "Completed", progress: 100, logs: ["Pass-through export (no processing needed)."], videoUrl });
+      const note = await keepExport({ name: sourceFile.name, blob: sourceFile, mimeType: sourceFile.type || "video/mp4", thumbnail: null, sizeBytes: sourceFile.size, userId: keep.userId }, keep.replacing);
+      onJobUpdate({ jobId, processName: "Completed", progress: 100, logs: ["Pass-through export (no processing needed)."], videoUrl, note });
       unregisterJob(jobId);
       return jobId;
     }
@@ -863,13 +864,14 @@ export async function clientRender(
       const videoUrl = URL.createObjectURL(blob);
 
       // Persist into IndexedDB so it survives refresh & shows in Recent Renders.
-      await saveRecentVideo({
+      const note = await keepExport({
         name: `exported_${Date.now().toString(16)}.mp4`,
         blob,
         mimeType: "video/mp4",
         thumbnail: null,
         sizeBytes: blob.size,
-      });
+        userId: keep.userId,
+      }, keep.replacing);
 
       // Cleanup virtual FS to free memory for the next render.
       for (const fsName of writtenInputs.values()) {
@@ -881,7 +883,7 @@ export async function clientRender(
       try { await ffmpeg.deleteFile(FS_OUTPUT); } catch { /* noop */ }
       try { await ffmpeg.deleteFile(FS_FONT); } catch { /* noop */ }
 
-      onJobUpdate({ jobId, processName: "Completed", progress: 100, logs: logs.slice(-20), videoUrl });
+      onJobUpdate({ jobId, processName: "Completed", progress: 100, logs: logs.slice(-20), videoUrl, note });
     } finally {
       unsubscribeLogs();
       ffmpeg.off("progress", progressHandler);

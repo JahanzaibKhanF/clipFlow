@@ -25,7 +25,7 @@ import {
 import { clientRender } from "./clientRender";
 import { renderWithWebCodecs, pickSupportedWebCodecsConfig } from "./webCodecsRender";
 import { registerJob, isJobCancelled, unregisterJob } from "./renderJobRegistry";
-import { saveRecentVideo } from "./recentVideosStore";
+import { keepExport } from "./recentVideosStore";
 import type { useAppDetailsContext } from "../context/useAppContext";
 
 type ImageRefs = ReturnType<typeof useAppDetailsContext>["imageRefs"];
@@ -52,6 +52,7 @@ export async function renderVideo(
   brushesDetails: BrushDetails[] = [],
   saveHandle?: FileSystemFileHandle,
   generatedCanvasesDetails: GeneratedCanvasDetails[] = [],
+  keep: { userId: string | null; replacing: string[] } = { userId: null, replacing: [] },
 ): Promise<string> {
   const width = Math.max(2, Math.round(containerDimensions.width || 1280));
   const height = Math.max(2, Math.round(containerDimensions.height || 720));
@@ -70,7 +71,7 @@ export async function renderVideo(
     return clientRender(
       videos, mediaPath, primaryVideoDimensions, containerDimensions,
       textsDetails, blursDetails, imagesDetails, clipsDetails, audioDetails,
-      totalTime, fps, transitionsFrames, onJobUpdate,
+      totalTime, fps, transitionsFrames, onJobUpdate, keep,
     );
   }
 
@@ -81,7 +82,9 @@ export async function renderVideo(
   try {
     onJobUpdate({ jobId, processName: "Preparing…", progress: 0, logs: [], cancelled: false, name: videoName });
 
+    const notes: string[] = [];
     const blob = await renderWithWebCodecs({
+      onNote: (note) => notes.push(note),
       clips: clipsDetails,
       texts: textsDetails,
       images: imagesDetails,
@@ -109,8 +112,9 @@ export async function renderVideo(
     }
 
     const videoUrl = URL.createObjectURL(blob);
-    await saveRecentVideo({ name: videoName.replace(/\.[^.]+$/, "") + ".mp4", blob, mimeType: "video/mp4", thumbnail: null, sizeBytes: blob.size });
-    onJobUpdate({ jobId, processName: "Completed", progress: 100, logs: ["Exported via WebCodecs (hardware-accelerated)."], videoUrl });
+    const notKept = await keepExport({ name: videoName.replace(/\.[^.]+$/, "") + ".mp4", blob, mimeType: "video/mp4", thumbnail: null, sizeBytes: blob.size, userId: keep.userId }, keep.replacing);
+    if (notKept) notes.push(notKept);
+    onJobUpdate({ jobId, processName: "Completed", progress: 100, logs: ["Exported via WebCodecs (hardware-accelerated)."], videoUrl, note: notes.join(" ") || undefined });
     return jobId;
   } catch (err) {
     // No more silent fallback here — surface the real failure on THIS job

@@ -21,6 +21,7 @@ import { Clock, Trash2, RefreshCw, FolderOpen, LogIn, Plus } from "@/utils/icons
 import { leaveProject } from "../../utils/startNewProject";
 import { PanelShell, PanelHeader, PanelBody } from "../ui/Panel";
 import EmptyState from "../ui/EmptyState";
+import ExportedVideos from "./ExportedVideos";
 
 interface RecentProject {
   id: string;
@@ -169,6 +170,7 @@ export default function RecentProjectsPanel() {
             );
           })
         )}
+        <ExportedVideos />
       </PanelBody>
     </PanelShell>
   );

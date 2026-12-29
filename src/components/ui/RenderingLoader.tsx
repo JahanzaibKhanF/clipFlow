@@ -105,6 +105,7 @@ export default function RenderingLoader() {
                     }} />
                   </div>
 
+                  {job.note && <p style={{ fontSize: 10, lineHeight: 1.4, color: "#FBBF24", margin: "0 0 5px" }}>{job.note}</p>}
                   <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
                     <span style={{ fontSize: 10, fontWeight: 700, color: bc, fontFamily: "monospace", minWidth: 30 }}>{job.progress}%</span>
                     {job.videoUrl && job.processName === "Completed" && (

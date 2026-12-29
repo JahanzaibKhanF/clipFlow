@@ -11,6 +11,10 @@ import { useAppDetailsContext } from "../../context/useAppContext";
 import { CheckCircle2, XCircle, Ban, Film, X, Download } from "@/utils/icons";
 import { renderVideo } from "../../utils/renderVideo";
 import { cancelRenderJob } from "../../utils/renderJobRegistry";
+import { useAuth } from "../../context/useAuthContext";
+import { exportsToRemove, listOwnExports, lowStorageText, MAX_EXPORTS, readStorage, StoredVideo } from "../../utils/recentVideosStore";
+import { formatVideoSize } from "../../utils/formatVideoSize";
+import { saveFile } from "../../utils/saveFile";
 
 export default function RenderButton() {
   const {
@@ -19,11 +23,14 @@ export default function RenderButton() {
     shapesDetails, brushesDetails, generatedCanvasesDetails,
     totalTime, fps, transitionsFrames, imageRefs, layerOrder,
     renderJobs, setRenderJobs,
-    setProcessedVideoLink, setIsShowProcessedVideo,
+    setProcessedVideoLink, setIsShowProcessedVideo, missingMediaNames,
   } = useAppDetailsContext();
 
   const [showModal, setShowModal] = useState(false);
+  const { user } = useAuth();
   const [activeJobId, setActiveJobId] = useState<string | null>(null);
+  // What the user has to know before the export starts; null when there is nothing to decide.
+  const [before, setBefore] = useState<{ old: StoredVideo[]; missing: string[]; low: string | null } | null>(null);
   // Jobs we've already auto-downloaded, so a re-render of the progress
   // callback for the same finished job doesn't download it twice.
   const downloadedJobs = useRef<Set<string>>(new Set());
@@ -56,7 +63,16 @@ export default function RenderButton() {
     : activeJob?.processName === "Cancelled" ? "#6B7280"
     : "#8B5CFF";
 
-  const handleRender = async () => {
+  const handleExport = async () => {
+    const [old, storage] = await Promise.all([listOwnExports(user?.id ?? null).then(exportsToRemove).catch(() => []), readStorage()]);
+    const low = storage?.low ? lowStorageText(storage) : null;
+    if (old.length > 0 || low || missingMediaNames.length > 0) setBefore({ old, low, missing: missingMediaNames });
+    else void handleRender([]);
+  };
+
+  const handleRender = async (replacing: string[]) => {
+    setBefore(null);
+    setActiveJobId(null);
     setShowModal(true);
 
     try {
@@ -110,6 +126,7 @@ export default function RenderButton() {
         shapesDetails, brushesDetails,
         undefined,
         generatedCanvasesDetails,
+        { userId: user?.id ?? null, replacing },
       );
     } catch (err) {
       console.error("Render failed:", err);
@@ -150,7 +167,7 @@ export default function RenderButton() {
     <>
       {/* Export button — no color change during render */}
       <button
-        onClick={handleRender}
+        onClick={handleExport}
         disabled={disabled}
         className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-[12.5px] font-bold border-none cursor-pointer font-[inherit] transition-all flex-shrink-0
           ${disabled
@@ -165,6 +182,40 @@ export default function RenderButton() {
         <Download size={13} strokeWidth={2.2} />
         Export
       </button>
+
+      {before && (
+        <div role="dialog" aria-label="Before you export" className="fixed inset-0 z-[1000] bg-black/55 backdrop-blur-sm flex items-center justify-center px-4">
+          <div className="w-[420px] max-w-full max-h-[85vh] overflow-y-auto rounded-[20px] shadow-pop bg-studio-surface border border-studio-border px-6 py-5 text-[12.5px] text-ink-secondary leading-relaxed">
+            <h2 className="text-lg font-extrabold text-ink-primary mb-2">Before you export</h2>
+            {before.missing.length > 0 && (
+              <p className="mb-3 px-3 py-2.5 rounded-[10px] bg-warning/10 border border-warning/25 text-warning break-words">
+                These files are not linked, so their parts will be missing in the video: {before.missing.join(", ")}
+              </p>
+            )}
+            {before.low && <p className="mb-3 px-3 py-2.5 rounded-[10px] bg-warning/10 border border-warning/25 text-warning">{before.low}</p>}
+            {before.old.length > 0 && (
+              <>
+                <p className="mb-2">This browser keeps your last {MAX_EXPORTS} exported videos. When this export is finished, {before.old.length === 1 ? "this old one is" : "these old ones are"} removed:</p>
+                <ul className="mb-3 flex flex-col gap-1.5">
+                  {before.old.map((v) => (
+                    <li key={v.id} className="flex items-center gap-2 px-3 py-2 rounded-[10px] bg-studio-raised border border-studio-border">
+                      <span className="flex-1 min-w-0">
+                        <span className="block truncate font-semibold text-ink-primary">{v.name}</span>
+                        <span className="text-[11px] text-ink-muted">{new Date(v.createdAt).toLocaleString()} · {formatVideoSize(v.sizeBytes)}</span>
+                      </span>
+                      <button onClick={() => saveFile(v.blob, v.name)} className="flex-shrink-0 font-bold text-signal hover:underline cursor-pointer">Download</button>
+                    </li>
+                  ))}
+                </ul>
+              </>
+            )}
+            <div className="flex gap-2">
+              <button onClick={() => setBefore(null)} className="flex-1 py-2.5 rounded-[10px] border-[1.5px] border-studio-border bg-transparent cursor-pointer font-bold">Cancel</button>
+              <button onClick={() => handleRender(before.old.map((v) => v.id))} className="flex-1 py-2.5 rounded-[10px] border-none cursor-pointer font-bold text-white" style={{ background: "linear-gradient(135deg,#8B5CFF,#A47CFF)" }}>Export anyway</button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* ── Progress Modal ──────────────────────────────────────────── */}
       {showModal && (
@@ -220,6 +271,12 @@ export default function RenderButton() {
               {isDone && activeJob?.processName === "Failed" && activeJob?.error && (
                 <div className="mb-3.5 px-3 py-2.5 rounded-[10px] bg-danger/10 border border-danger/25 text-[11.5px] text-danger leading-relaxed break-words">
                   {activeJob.error}
+                </div>
+              )}
+
+              {activeJob?.processName === "Completed" && activeJob.note && (
+                <div className="mb-3.5 px-3 py-2.5 rounded-[10px] bg-warning/10 border border-warning/25 text-[11.5px] text-warning leading-relaxed">
+                  {activeJob.note}
                 </div>
               )}
 
