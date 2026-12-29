@@ -250,6 +250,9 @@ test('Gemini streams: thoughts are counted, not returned; a cut-off stream is re
   const good = await call(writeRoute, body, '', {}, events(part('secret plan', { thought: true }), part('```js\nfunction draw('), part('ctx,t,w,h){}\n```'), { candidates: [{ finishReason: 'STOP' }], usageMetadata: { candidatesTokenCount: 9 } }));
   assert.equal(good.out.code, 'function draw(ctx,t,w,h){}'); assert.match(good.sent[0].url, /streamGenerateContent\?alt=sse$/); assert.equal(good.out.diagnostics.reasoningChars, 11); assert.equal(good.out.diagnostics.generatedTokens, 9);
   assert.equal((await call(writeRoute, body, '', {}, events(part('```js\nfunction draw(')))).status, 502);
+  // An error in the middle of a stream keeps its meaning, so the loop can wait or change the model.
+  const busy = await call(writeRoute, body, '', {}, events(part('```js'), { error: { code: 503, message: 'This model is currently experiencing high demand.' } })); assert.match(busy.out.error, /HTTP 503/); assert.match(busy.out.debugUpstream.reason, /high demand/);
+  const over = await call(writeRoute, body, '', {}, events({ error: { code: 429, message: 'x', details: [{ violations: [{ quotaId: 'RequestsPerDay' }] }] } })); assert.equal(over.out.code, 'rate_limit'); assert.match(over.out.debugUpstream.reason, /Daily free limit/);
 });
 
 test('sandbox helpers: limb ends bulge outwards, open curves reach the last point', () => {

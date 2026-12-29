@@ -1,0 +1,7 @@
+{
+ "model": "gemini-4-hydrogen",
+ "status": 503,
+ "seconds": 300.7,
+ "codeChars": 0,
+ "error": "The AI provider could not finish. Check its connection and server configuration."
+}

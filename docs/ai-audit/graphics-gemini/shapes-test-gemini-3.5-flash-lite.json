@@ -1,0 +1,16 @@
+{
+ "model": "gemini-3.5-flash-lite",
+ "usage": {
+  "inputTokens": 1133,
+  "outputTokens": 206,
+  "wallMs": 4448.488531,
+  "doneReason": "STOP",
+  "structuredOutput": "text",
+  "requestChars": 41494
+ },
+ "answer": "{\n  \"count\": 6,\n  \"shapes\": [\n    {\n      \"shape\": \"circle\",\n      \"color\": \"yellow\",\n      \"position\": \"top center\"\n    },\n    {\n      \"shape\": \"square\",\n      \"color\": \"black\",\n      \"position\": \"top right\"\n    },\n    {\n      \"shape\": \"square\",\n      \"color\": \"blue\",\n      \"position\": \"middle left\"\n    },\n    {\n      \"shape\": \"circle\",\n      \"color\": \"red\",\n      \"position\": \"middle center\"\n    },\n    {\n      \"shape\": \"triangle\",\n      \"color\": \"purple\",\n      \"position\": \"bottom left\"\n    },\n    {\n      \"shape\": \"star\",\n      \"color\": \"green\",\n      \"position\": \"bottom right\"\n    }\n  ]\n}",
+ "matched": 6,
+ "wrong": [],
+ "pass": true,
+ "seconds": 4.5
+}

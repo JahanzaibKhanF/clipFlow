@@ -1,0 +1,8 @@
+{
+ "model": "gemini-3.8-flash",
+ "status": 502,
+ "seconds": 60.3,
+ "codeChars": 0,
+ "error": "gemini request failed (HTTP 503). Check model and structured-output compatibility.",
+ "reason": "This model is currently experiencing high demand. Spikes in demand are usually temporary. Please try again later."
+}

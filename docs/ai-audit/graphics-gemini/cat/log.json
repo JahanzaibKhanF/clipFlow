@@ -1,0 +1,255 @@
+[
+ {
+  "step": "/write",
+  "take": 1,
+  "model": "gemini::gemini-4-hydrogen",
+  "draw": 1,
+  "status": 200,
+  "apiCalls": 0,
+  "codeChars": 14293
+ },
+ {
+  "step": "/review",
+  "mode": "blind",
+  "model": "gemini::gemini-3.5-flash-lite",
+  "draw": 1,
+  "status": 200,
+  "blind": {
+   "subject": "orange tabby cat running",
+   "sure": 100,
+   "motion": "galloping run cycle across a field with body compressing and extending, legs moving in a galloping stride, and tail waving",
+   "unclear": "none"
+  },
+  "apiCalls": 1,
+  "seconds": 4.8,
+  "outputTokens": 45
+ },
+ {
+  "step": "/write",
+  "take": 2,
+  "model": "gemini::gemini-4-hydrogen",
+  "draw": 1,
+  "status": 503,
+  "error": "The AI provider could not finish. Check its connection and server configuration.",
+  "apiCalls": 1,
+  "totalMs": 536981.4667650001
+ },
+ {
+  "step": "/write",
+  "take": 2,
+  "model": "gemini::gemini-4-hydrogen",
+  "draw": 1,
+  "status": 502,
+  "error": "gemini request failed (HTTP 503). Check model and structured-output compatibility.",
+  "apiCalls": 1,
+  "totalMs": 834.1959400000051,
+  "debugUpstream": {
+   "message": "This model is currently experiencing high demand. Spikes in demand are usually temporary. Please try again later.",
+   "code": 503,
+   "reason": "This model is currently experiencing high demand. Spikes in demand are usually temporary. Please try again later."
+  }
+ },
+ {
+  "step": "/write",
+  "take": 2,
+  "model": "gemini::gemini-4-hydrogen",
+  "draw": 2,
+  "status": 200,
+  "apiCalls": 1,
+  "codeChars": 14770,
+  "seconds": 222.5,
+  "outputTokens": 6692
+ },
+ {
+  "step": "/review",
+  "mode": "blind",
+  "model": "gemini::gemini-3.5-flash-lite",
+  "draw": 2,
+  "status": 200,
+  "blind": {
+   "subject": "black cat",
+   "sure": 100,
+   "motion": "running or trotting cycle along a rooftop ledge against a night city skyline",
+   "unclear": "none"
+  },
+  "apiCalls": 1,
+  "seconds": 4.8,
+  "outputTokens": 34
+ },
+ {
+  "step": "/write",
+  "take": 3,
+  "model": "gemini::gemini-4-hydrogen",
+  "draw": 2,
+  "status": 502,
+  "error": "Provider stopped without a complete text response.",
+  "apiCalls": 1,
+  "totalMs": 292757.8260599999
+ },
+ {
+  "step": "/write",
+  "take": 3,
+  "model": "gemini::gemini-4-hydrogen",
+  "draw": 2,
+  "status": 502,
+  "error": "Provider stopped without a complete text response.",
+  "apiCalls": 1,
+  "totalMs": 347168.69624299975
+ },
+ {
+  "step": "/write",
+  "take": 3,
+  "model": "gemini::gemini-3.8-flash",
+  "draw": 2,
+  "status": 502,
+  "error": "gemini request failed (HTTP 503). Check model and structured-output compatibility.",
+  "apiCalls": 1,
+  "totalMs": 19264.19951299997,
+  "debugUpstream": {
+   "message": "This model is currently experiencing high demand. Spikes in demand are usually temporary. Please try again later.",
+   "code": 503,
+   "reason": "This model is currently experiencing high demand. Spikes in demand are usually temporary. Please try again later."
+  }
+ },
+ {
+  "step": "/write",
+  "take": 3,
+  "model": "gemini::gemini-3.8-flash",
+  "draw": 2,
+  "status": 502,
+  "error": "gemini request failed (HTTP 503). Check model and structured-output compatibility.",
+  "apiCalls": 1,
+  "totalMs": 46837.631081999745,
+  "debugUpstream": {
+   "message": "This model is currently experiencing high demand. Spikes in demand are usually temporary. Please try again later.",
+   "code": 503,
+   "reason": "This model is currently experiencing high demand. Spikes in demand are usually temporary. Please try again later."
+  }
+ },
+ {
+  "step": "/write",
+  "take": 3,
+  "model": "gemini::gemini-3.8-flash",
+  "draw": 3,
+  "status": 200,
+  "apiCalls": 1,
+  "codeChars": 17544,
+  "seconds": 313.2,
+  "outputTokens": 7096
+ },
+ {
+  "step": "/review",
+  "mode": "blind",
+  "model": "gemini::gemini-3.5-flash-lite",
+  "draw": 3,
+  "status": 200,
+  "blind": {
+   "subject": "a stylized striped quadruped animal resembling a cat or thylacine",
+   "sure": 95,
+   "motion": "running or bounding quadrupedal gait across the landscape",
+   "unclear": "none"
+  },
+  "apiCalls": 1,
+  "seconds": 6.7,
+  "outputTokens": 41
+ },
+ {
+  "step": "/review",
+  "mode": "rank",
+  "model": "gemini::gemini-3.5-flash-lite",
+  "draw": 3,
+  "status": 200,
+  "order": [
+   0,
+   1,
+   2
+  ],
+  "why": "Drawing A features smooth, anatomically accurate feline running mechanics and clean design. Drawing B has decent motion, while Drawing C suffers from awkward limb proportions and unnatural stretching.",
+  "apiCalls": 1,
+  "seconds": 8,
+  "outputTokens": 50
+ },
+ {
+  "step": "/review",
+  "mode": "review",
+  "model": "gemini::gemini-3.5-flash-lite",
+  "draw": 3,
+  "status": 502,
+  "error": "gemini request failed (HTTP 503). Check model and structured-output compatibility.",
+  "apiCalls": 1,
+  "debugUpstream": {
+   "message": "This model is currently experiencing high demand. Spikes in demand are usually temporary. Please try again later.",
+   "code": 503,
+   "reason": "This model is currently experiencing high demand. Spikes in demand are usually temporary. Please try again later."
+  }
+ },
+ {
+  "step": "/review",
+  "mode": "review",
+  "model": "gemini::gemini-3.5-flash-lite",
+  "draw": 3,
+  "status": 200,
+  "problems": [
+   {
+    "part": "paws",
+    "wrong": "The cat's paws hover above the ground in all frames (1-8), so the cat never makes physical contact with the grass.",
+    "fix": "Lower the paws in frames 1-3 and 7-8 so they make solid contact with the ground during the stride's contact phase."
+   },
+   {
+    "part": "ground shadow",
+    "wrong": "The shadow beneath the cat remains identical in size and position across frames 1-8, ignoring the cat's vertical bouncing and leaping.",
+    "fix": "Animate the shadow to scale down and stretch when the cat leaps into the air in frames 4-6, and anchor it directly beneath the landing paws."
+   }
+  ],
+  "good": [
+   "clean vector art style with a pleasant landscape background",
+   "well-crafted orange tabby cat character design with consistent proportions",
+   "fluid body squash and stretch during the galloping motion cycle"
+  ],
+  "apiCalls": 1,
+  "seconds": 10.9,
+  "outputTokens": 178
+ },
+ {
+  "step": "/refine",
+  "model": "gemini::gemini-4-hydrogen",
+  "draw": 3,
+  "status": 502,
+  "asked": [
+   {
+    "part": "paws",
+    "wrong": "The cat's paws hover above the ground in all frames (1-8), so the cat never makes physical contact with the grass.",
+    "fix": "Lower the paws in frames 1-3 and 7-8 so they make solid contact with the ground during the stride's contact phase."
+   },
+   {
+    "part": "ground shadow",
+    "wrong": "The shadow beneath the cat remains identical in size and position across frames 1-8, ignoring the cat's vertical bouncing and leaping.",
+    "fix": "Animate the shadow to scale down and stretch when the cat leaps into the air in frames 4-6, and anchor it directly beneath the landing paws."
+   }
+  ],
+  "error": "Provider stopped without a complete text response.",
+  "apiCalls": 1,
+  "totalMs": 10742.297329000197
+ },
+ {
+  "step": "/refine",
+  "model": "gemini::gemini-4-hydrogen",
+  "draw": 3,
+  "status": 502,
+  "asked": [
+   {
+    "part": "paws",
+    "wrong": "The cat's paws hover above the ground in all frames (1-8), so the cat never makes physical contact with the grass.",
+    "fix": "Lower the paws in frames 1-3 and 7-8 so they make solid contact with the ground during the stride's contact phase."
+   },
+   {
+    "part": "ground shadow",
+    "wrong": "The shadow beneath the cat remains identical in size and position across frames 1-8, ignoring the cat's vertical bouncing and leaping.",
+    "fix": "Animate the shadow to scale down and stretch when the cat leaps into the air in frames 4-6, and anchor it directly beneath the landing paws."
+   }
+  ],
+  "error": "Provider stopped without a complete text response.",
+  "apiCalls": 1,
+  "totalMs": 126228.97699300013
+ }
+]

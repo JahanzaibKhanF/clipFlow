@@ -1,0 +1,90 @@
+{
+  "calls": {
+    "writer": 10,
+    "reviewer": 6
+  },
+  "final": "first 1",
+  "first": "first 1",
+  "ranking": [
+    "first 1",
+    "first 2",
+    "first 3"
+  ],
+  "rankedBecause": "Drawing A features smooth, anatomically accurate feline running mechanics and clean design. Drawing B has decent motion, while Drawing C suffers from awkward limb proportions and unnatural stretching.",
+  "stopped": "Fix 1 was not written.",
+  "firsts": [
+    {
+      "name": "first 1",
+      "by": "gemini::gemini-4-hydrogen",
+      "blind": {
+        "subject": "orange tabby cat running",
+        "sure": 100,
+        "motion": "galloping run cycle across a field with body compressing and extending, legs moving in a galloping stride, and tail waving",
+        "unclear": "none"
+      },
+      "notes": []
+    },
+    {
+      "name": "first 2",
+      "by": "gemini::gemini-4-hydrogen",
+      "blind": {
+        "subject": "black cat",
+        "sure": 100,
+        "motion": "running or trotting cycle along a rooftop ledge against a night city skyline",
+        "unclear": "none"
+      },
+      "notes": [
+        "write first 2 by gemini::gemini-4-hydrogen: The AI provider could not finish. Check its connection and server configuration.",
+        "write first 2 by gemini::gemini-4-hydrogen: gemini request failed (HTTP 503). Check model and structured-output compatibility. Reason: This model is currently experiencing high demand. Spikes in demand are usually temporary. Please try again later."
+      ]
+    },
+    {
+      "name": "first 3",
+      "by": "gemini::gemini-3.8-flash",
+      "blind": {
+        "subject": "a stylized striped quadruped animal resembling a cat or thylacine",
+        "sure": 95,
+        "motion": "running or bounding quadrupedal gait across the landscape",
+        "unclear": "none"
+      },
+      "notes": [
+        "write first 3 by gemini::gemini-4-hydrogen: Provider stopped without a complete text response.",
+        "write first 3 by gemini::gemini-4-hydrogen: Provider stopped without a complete text response.",
+        "write first 3 by gemini::gemini-3.8-flash: gemini request failed (HTTP 503). Check model and structured-output compatibility. Reason: This model is currently experiencing high demand. Spikes in demand are usually temporary. Please try again later.",
+        "write first 3 by gemini::gemini-3.8-flash: gemini request failed (HTTP 503). Check model and structured-output compatibility. Reason: This model is currently experiencing high demand. Spikes in demand are usually temporary. Please try again later."
+      ]
+    }
+  ],
+  "fixes": [
+    {
+      "n": 1,
+      "from": "first 1",
+      "result": "not written",
+      "good": [
+        "clean vector art style with a pleasant landscape background",
+        "well-crafted orange tabby cat character design with consistent proportions",
+        "fluid body squash and stretch during the galloping motion cycle"
+      ],
+      "problems": [
+        {
+          "part": "paws",
+          "wrong": "The cat's paws hover above the ground in all frames (1-8), so the cat never makes physical contact with the grass.",
+          "fix": "Lower the paws in frames 1-3 and 7-8 so they make solid contact with the ground during the stride's contact phase."
+        },
+        {
+          "part": "ground shadow",
+          "wrong": "The shadow beneath the cat remains identical in size and position across frames 1-8, ignoring the cat's vertical bouncing and leaping.",
+          "fix": "Animate the shadow to scale down and stretch when the cat leaps into the air in frames 4-6, and anchor it directly beneath the landing paws."
+        }
+      ],
+      "why": [],
+      "notes": [
+        "review by gemini::gemini-3.5-flash-lite: gemini request failed (HTTP 503). Check model and structured-output compatibility. Reason: This model is currently experiencing high demand. Spikes in demand are usually temporary. Please try again later.",
+        "write fix 1 by gemini::gemini-4-hydrogen: Provider stopped without a complete text response.",
+        "write fix 1 by gemini::gemini-4-hydrogen: Provider stopped without a complete text response.",
+        "write fix 1: writer call limit reached"
+      ],
+      "reviewedBy": "gemini::gemini-3.5-flash-lite"
+    }
+  ]
+}

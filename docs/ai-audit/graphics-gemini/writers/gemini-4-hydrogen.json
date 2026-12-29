@@ -1,0 +1,7 @@
+{
+ "model": "gemini-4-hydrogen",
+ "status": 200,
+ "seconds": 98.1,
+ "codeChars": 14293,
+ "outputTokens": 6564
+}

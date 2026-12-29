@@ -94,7 +94,7 @@ async function readEventStream(body:ReadableStream<Uint8Array>,signal:AbortSigna
     if(!signal.aborted)throw e;
     throw new ProviderError('stopped',firstMs===undefined?'Timed out before the model wrote anything.':`Timed out after ${thought} characters of reasoning and ${content.length} characters of answer (first text after ${Math.round(firstMs/1000)} s).`,408);
   }finally{await reader.cancel().catch(()=>{});reader.releaseLock();}
-  if(gemini)return {candidates:[{finishReason:finish_reason,content:{parts:[{text:content}]}}],usageMetadata:usage,reasoningChars:thought};
+  if(gemini)return {candidates:[{finishReason:finish_reason,content:{parts:[{text:content}]}}],usageMetadata:usage,error,reasoningChars:thought};
   return {choices:[{message:{content,refusal},finish_reason}],usage,model,error,reasoningChars:thought};
 }
 export class ProviderError extends Error {
@@ -259,6 +259,11 @@ export function createProvider(id:ProviderId, signal:AbortSignal, transport:type
         reason=data.stop_reason;text=data.content?.filter((p:{type:string})=>p.type==='text').map((p:{text:string})=>p.text).join('');
         usage={inputTokens:data.usage?.input_tokens,outputTokens:data.usage?.output_tokens};
       }else if(id==='gemini'){
+        // A stream that has started can still end with an error (busy, quota) instead of a finish reason.
+        if(data.error&&!data.candidates?.[0]?.finishReason){
+          const status=Number(data.error.code)||502;
+          throw new ProviderError(status===429?'rate_limit':'provider_request',`gemini request failed (HTTP ${status}).`,status===429?429:502,process.env.NODE_ENV==='development'?upstreamSummary(data.error,key,input):undefined);
+        }
         const candidate=data.candidates?.[0];reason=candidate?.finishReason;
         text=candidate?.content?.parts?.filter((p:{thought?:boolean})=>!p.thought).map((p:{text?:string})=>p.text??'').join('');
         usage={inputTokens:data.usageMetadata?.promptTokenCount,outputTokens:data.usageMetadata?.candidatesTokenCount,...(data.reasoningChars===undefined?{}:{reasoningChars:data.reasoningChars})};
