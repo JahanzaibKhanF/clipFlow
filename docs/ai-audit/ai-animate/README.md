@@ -19,7 +19,31 @@ Branch `feat/ai-animate`, built on `feat/graphics-agent-loop`. The panel "AI Ani
 Writers, in this order: `gemini-4-hydrogen`, `gemini-3.8-flash`, `gemini-3.6-flash`, `gemini-helium`. Reviewers:
 `gemini-3.5-flash-lite`, then `particle-ai/particle-1:free`. All free, through the allowlist.
 
-LIVE_SECTION
+## Live runs
+
+Made through the panel with `tools/live.mjs`. Scores are Claude Code's opinion from looking at the frames.
+
+| Run | Writer | Result | Score |
+| --- | --- | --- | --- |
+| Fast, no background: "a butterfly flapping its wings" | gemini-4-hydrogen, 336 s | A monarch butterfly, really transparent. Blind answer: butterfly (100%) | 9 |
+| Change it: "make the wings blue" | gemini-4-hydrogen, first try failed after 301 s, second 254 s | Only the wing colours changed. Shape and movement are the same. Accepted on the timeline | 9 |
+| Best: "a cat running across the video", drawing 1 | gemini-4-hydrogen, 215 s | Orange tabby with one smooth tail. Blind answer: orange tabby cat running (100%) | 8 |
+| Best, drawing 2, **chosen by the reviewer** | gemini-3.8-flash, 155 s | Dark cat on a fence, mostly outlines, paws and tail go through the fence | 5 |
+
+![Butterfly, then the same drawing after "make the wings blue"](live/fast-1-frames.jpg)
+![Changed](live/change-2-frames.jpg)
+![Best run, drawing 1](live/best-3-frames.jpg)
+![Best run, drawing 2, the one the reviewer chose](live/best-4-frames.jpg)
+
+- **The reviewer chose the weaker cat.** The user can pick the other one with one click. Its ranking cannot be trusted
+  blindly.
+- **The Best run is incomplete:** the test's limit of 6 writer calls stopped it before a third drawing and before any
+  fix. Accepting a fix has still not been seen live.
+- The advice for tapered shapes seems to help: this cat's tail is one shape, the earlier one had kinks. That is one
+  example, not a proof.
+- The change to the next writer worked live when `gemini-4-hydrogen` reached its 20 calls of the day.
+- Calls: 6 of 6 writer (one failed, one refused by our own quota ledger before it reached Google) and 6 of 15
+  reviewer. Cost $0. All calls: [live/log.json](live/log.json).
 
 ## Specks in exported videos
 

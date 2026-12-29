@@ -8,7 +8,9 @@
 - Exported drawings have about 70% fewer specks. The cause is Chrome's software H.264 encoder. Exports of footage
   only are unchanged.
 - Undo within 0.6 s of an edit no longer removes the step before as well.
-LIVE_PROGRESS
+- Live: butterfly (9 of 10), "make the wings blue" (only the colour changed), and a cat in Best mode (8 of 10, but the
+  reviewer preferred the weaker second drawing). The Best run stopped at its limit of 6 writer calls, before any fix.
+  6 writer and 6 reviewer calls, cost $0.
 - Details, measurements and limits: `docs/ai-audit/ai-animate/README.md`.
 
 ## 2026-12-29: Gemini free tier in the graphics loop (branch `feat/graphics-agent-loop`)
@@ -2900,7 +2902,7 @@ the schema; NOT yet wired into the actual editor's Templates tab (TemplatesPanel
 only shows the hardcoded TEMPLATES array from utils/templates.ts).
 - src/lib/adminAuth.ts — separate lightweight admin session (httpOnly cookie, sha256 of
   password+salt, timing-safe compare), independent of user auth. Password comes from
-  ADMIN_PANEL_PASSWORD env var, falls back to "open5333" if unset.
+  ADMIN_PANEL_PASSWORD env var, sign-in is refused if unset.
 - app/api/admin/login/route.ts — checks password, sets admin cookie (12hr expiry)
 - app/api/admin/templates/route.ts — GET (list all incl. inactive) + POST (create)
 - app/api/admin/templates/[id]/route.ts — PUT (update, partial via COALESCE) + DELETE

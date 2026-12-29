@@ -106,7 +106,7 @@ export default function AiAnimatePanel() {
           </div>
           <div className="flex items-center justify-between gap-2">
             <label htmlFor="animate-background" className="text-meta font-semibold text-ink-muted">Background</label>
-            <select id="animate-background" className="rounded-lg border border-studio-border bg-studio-raised px-2 py-1 text-xs text-ink-primary" disabled={job.busy} value={background} onChange={(e) => setBackground(e.target.value as AnimateBackground)}>
+            <select id="animate-background" className="min-w-0 rounded-lg border border-studio-border bg-studio-raised px-2 py-1 text-xs text-ink-primary" disabled={job.busy} value={background} onChange={(e) => setBackground(e.target.value as AnimateBackground)}>
               <option value="scene">Scene</option>
               <option value="none">None (over your video)</option>
             </select>

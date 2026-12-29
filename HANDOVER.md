@@ -68,8 +68,10 @@ call logs: [docs/ai-audit/graphics-gemini](docs/ai-audit/graphics-gemini/README.
 - Bird and car were not drawn with Gemini. `gemini-3.6-flash` and `gemini-helium` are untested live.
 
 ## Open problems
-1. The reviewer misjudges small movements: it called moving bubbles and fins static. Fixes are therefore often pointless.
-2. Tails and limbs made of joined pieces show kinks. This branch adds general advice against it. LIVE_TAIL
+1. The reviewer sometimes ranks the weaker drawing first (see the Best run in `docs/ai-audit/ai-animate`), and it
+   misjudges small movements: it called moving bubbles and fins static. Fixes are therefore often pointless.
+2. Tails and limbs made of joined pieces show kinks. This branch adds general advice against it. The first
+   cat drawn with it has a smooth tail; more examples are needed.
 3. Exported videos keep small dark specks behind moving drawings. The cause is the software H.264 encoder, not the
    drawing. This branch reduces them by about 70%.
 4. One drawing takes 2 to 6 minutes, a full run 15 to 45 minutes, and Google is sometimes busy.

@@ -1,0 +1,194 @@
+{
+ "used": {
+  "writer": 6,
+  "reviewer": 6
+ },
+ "log": [
+  {
+   "run": "fast",
+   "kind": "writer",
+   "what": "take 1",
+   "model": "gemini-4-hydrogen",
+   "status": 200,
+   "seconds": 336,
+   "n": 1
+  },
+  {
+   "run": "fast",
+   "kind": "reviewer",
+   "what": "blind",
+   "model": "gemini-3.5-flash-lite",
+   "status": 200,
+   "seconds": 5,
+   "n": 1,
+   "blind": {
+    "subject": "butterfly",
+    "sure": 100,
+    "motion": "flapping its wings open and closed in a continuous loop",
+    "unclear": "none"
+   }
+  },
+  {
+   "run": "change",
+   "kind": "writer",
+   "what": "change",
+   "model": "gemini-4-hydrogen",
+   "status": 503,
+   "seconds": 301,
+   "n": 1,
+   "error": "The AI provider could not finish. Check its connection and server configuration."
+  },
+  {
+   "run": "change",
+   "kind": "writer",
+   "what": "change",
+   "model": "gemini-4-hydrogen",
+   "status": 200,
+   "seconds": 254,
+   "n": 2,
+   "changes": [
+    "Changed the dorsal and ventral wing interior gradients and forewing apical accent patches from orange-amber to vibrant shades of blue."
+   ]
+  },
+  {
+   "run": "change",
+   "kind": "reviewer",
+   "what": "change",
+   "model": "gemini-3.5-flash-lite",
+   "status": 200,
+   "seconds": 3,
+   "n": 2,
+   "change": {
+    "done": true,
+    "kept": true,
+    "why": "The butterfly's wings have been changed to blue."
+   }
+  },
+  {
+   "run": "best",
+   "kind": "writer",
+   "what": "take 1",
+   "model": "gemini-4-hydrogen",
+   "status": 200,
+   "seconds": 215,
+   "n": 3
+  },
+  {
+   "run": "best",
+   "kind": "reviewer",
+   "what": "blind",
+   "model": "gemini-3.5-flash-lite",
+   "status": 200,
+   "seconds": 5,
+   "n": 3,
+   "blind": {
+    "subject": "An orange tabby cat running",
+    "sure": 100,
+    "motion": "The cat gallops across a dirt path, with its body rhythmically stretching and compressing, legs extending and retracting, and tail swaying.",
+    "unclear": "None"
+   }
+  },
+  {
+   "run": "best",
+   "kind": "writer",
+   "what": "take 2",
+   "model": "gemini-4-hydrogen",
+   "status": 429,
+   "seconds": 0,
+   "n": 3,
+   "error": "Daily free limit of 20 calls for gemini-4-hydrogen reached."
+  },
+  {
+   "run": "best",
+   "kind": "writer",
+   "what": "take 2",
+   "model": "gemini-3.8-flash",
+   "status": 200,
+   "seconds": 155,
+   "n": 4
+  },
+  {
+   "run": "best",
+   "kind": "reviewer",
+   "what": "blind",
+   "model": "gemini-3.5-flash-lite",
+   "status": 200,
+   "seconds": 5,
+   "n": 4,
+   "blind": {
+    "subject": "a cat running along a fence",
+    "sure": 100,
+    "motion": "running along a fence from left to right",
+    "unclear": "none"
+   }
+  },
+  {
+   "run": "best",
+   "kind": "writer",
+   "what": "take 3",
+   "model": "gemini-3.8-flash",
+   "status": 429,
+   "capped": true,
+   "seconds": 0,
+   "n": 4,
+   "error": "Daily limit of this test reached."
+  },
+  {
+   "run": "best",
+   "kind": "writer",
+   "what": "take 3",
+   "model": "gemini-3.6-flash",
+   "status": 429,
+   "capped": true,
+   "seconds": 0,
+   "n": 4,
+   "error": "Daily limit of this test reached."
+  },
+  {
+   "run": "best",
+   "kind": "writer",
+   "what": "take 3",
+   "model": "gemini-helium",
+   "status": 429,
+   "capped": true,
+   "seconds": 0,
+   "n": 4,
+   "error": "Daily limit of this test reached."
+  },
+  {
+   "run": "best",
+   "kind": "reviewer",
+   "what": "rank",
+   "model": "gemini-3.5-flash-lite",
+   "status": 200,
+   "seconds": 7,
+   "n": 4,
+   "order": [
+    0,
+    1
+   ],
+   "why": "Drawing A features a striking aesthetic with fluid running mechanics and atmospheric background art, whereas Drawing B is more generic in style and movement."
+  },
+  {
+   "run": "best",
+   "kind": "reviewer",
+   "what": "review",
+   "model": "gemini-3.5-flash-lite",
+   "status": 200,
+   "seconds": 14,
+   "n": 4,
+   "problems": [
+    {
+     "part": "cat's front leg",
+     "wrong": "In frames 1 and 2, the front paw dips below the top rail of the fence.",
+     "fix": "Raise the front leg in frames 1 and 2 so the paw rests on top of the orange fence rail."
+    },
+    {
+     "part": "cat's whiskers",
+     "wrong": "In frame 8, one whisker is abnormally long and extends straight back horizontally from the muzzle.",
+     "fix": "Shorten the stray horizontal whisker in frame 8 to match the forward-facing fan shape of the other whiskers."
+    }
+   ]
+  }
+ ]
+}
