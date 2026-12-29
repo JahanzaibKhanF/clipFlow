@@ -119,3 +119,11 @@ CREATE TABLE IF NOT EXISTS login_attempts (
   attempts INT NOT NULL,
   ends_at  TIMESTAMPTZ NOT NULL
 );
+
+-- Cloud copies of removed clips, waiting to be deleted (src/lib/cloudCleanup.ts). A copy that is used again
+-- is taken off this list; it is deleted only after some days and only when no project uses it.
+CREATE TABLE IF NOT EXISTS cloud_deletions (
+  public_id TEXT PRIMARY KEY,
+  user_id   UUID NOT NULL,
+  marked_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);

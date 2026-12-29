@@ -28,6 +28,15 @@ function getRawClient(): NeonQueryFunction<false, false> {
 // Neon's SQL Editor. `CREATE TABLE IF NOT EXISTS` throughout schema.sql
 // makes this safe to run against a database that already has SOME but not
 // all tables too, not just a completely empty one.
+const ADDITIONS = [
+  "ALTER TABLE users ALTER COLUMN password_hash DROP NOT NULL",
+  "ALTER TABLE users ADD COLUMN IF NOT EXISTS google_id TEXT UNIQUE",
+  "CREATE TABLE IF NOT EXISTS login_attempts (key TEXT PRIMARY KEY, attempts INT NOT NULL, ends_at TIMESTAMPTZ NOT NULL)",
+  "CREATE TABLE IF NOT EXISTS cloud_deletions (public_id TEXT PRIMARY KEY, user_id UUID NOT NULL, marked_at TIMESTAMPTZ NOT NULL DEFAULT now())",
+];
+/** The table does not exist, or this database user may not use it. */
+export const isTableUnavailable = (err: unknown) => ["42P01", "42501"].includes((err as { code?: string } | null)?.code ?? "");
+
 let schemaEnsured = false;
 let schemaEnsuring: Promise<void> | null = null;
 
@@ -58,9 +67,14 @@ async function ensureSchemaOnce(client: NeonQueryFunction<false, false>): Promis
     // against a brand-new database, so an existing one needs these applied
     // directly. All are safe to run every time this branch executes
     // (once per cold start, per the `schemaEnsured` gate below).
-    await client("ALTER TABLE users ALTER COLUMN password_hash DROP NOT NULL");
-    await client("ALTER TABLE users ADD COLUMN IF NOT EXISTS google_id TEXT UNIQUE");
-    await client("CREATE TABLE IF NOT EXISTS login_attempts (key TEXT PRIMARY KEY, attempts INT NOT NULL, ends_at TIMESTAMPTZ NOT NULL)");
+    // One that fails (a database user without the right to change tables) must not stop the whole app.
+    for (const statement of ADDITIONS) {
+      try {
+        await client(statement);
+      } catch (err) {
+        console.warn(`[db] WARNING: could not run "${statement.slice(0, 60)}...". Run db/2026-12-29-additions.sql in the database.`, (err as Error).message);
+      }
+    }
 
     schemaEnsured = true;
   })();

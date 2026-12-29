@@ -1,6 +1,6 @@
 import crypto from "crypto";
 import { NextRequest, NextResponse } from "next/server";
-import { sql } from "./db";
+import { isTableUnavailable, sql } from "./db";
 
 /**
  * Limits password guessing for user and admin sign-in. The counts are in the database, so they hold across
@@ -30,6 +30,50 @@ export function clientAddress(headers: Headers): string {
 // Addresses and emails are stored as hashes only.
 const keyOf = (...parts: string[]) => crypto.createHmac("sha256", process.env.JWT_SECRET ?? "clipflow").update(JSON.stringify(parts)).digest("hex");
 
+// Without the table, sign-in must still work. The attempts are then counted in the memory of this server only: weaker,
+// because every server and every restart begins at zero, but not open.
+const memory = new Map<string, { attempts: number; endsAt: number }>();
+let warnedAt = 0;
+function useMemoryAfter(err: unknown) {
+  if (!isTableUnavailable(err)) throw err;
+  if (Date.now() - warnedAt < 60_000) return;
+  warnedAt = Date.now();
+  console.warn("[loginLimit] WARNING: the table login_attempts is missing or cannot be used. Sign-in works, but wrong passwords are only limited per server. Run db/2026-12-29-additions.sql in the database.");
+}
+
+/** Counts one attempt. Returns how many there are, and the seconds until they are forgotten. */
+async function count(key: string, seconds: number): Promise<{ attempts: number; wait: number }> {
+  try {
+    const [row] = await sql`
+      INSERT INTO login_attempts (key, attempts, ends_at)
+      VALUES (${key}, 1, now() + make_interval(secs => ${seconds}))
+      ON CONFLICT (key) DO UPDATE SET
+        attempts = CASE WHEN login_attempts.ends_at <= now() THEN 1 ELSE login_attempts.attempts + 1 END,
+        ends_at  = CASE WHEN login_attempts.ends_at <= now() THEN excluded.ends_at ELSE login_attempts.ends_at END
+      RETURNING attempts, ceil(extract(epoch FROM ends_at - now()))::int AS wait
+    `;
+    return { attempts: row.attempts, wait: Number(row.wait) };
+  } catch (err) {
+    useMemoryAfter(err);
+    const now = Date.now();
+    if (memory.size > 10_000) memory.forEach((v, k) => { if (v.endsAt <= now) memory.delete(k); });
+    let entry = memory.get(key);
+    if (!entry || entry.endsAt <= now) memory.set(key, entry = { attempts: 0, endsAt: now + seconds * 1000 });
+    return { attempts: ++entry.attempts, wait: Math.ceil((entry.endsAt - now) / 1000) };
+  }
+}
+
+async function giveBack(pairKey: string, sharedKeys: string[]) {
+  try {
+    await sql`DELETE FROM login_attempts WHERE key = ${pairKey} OR ends_at <= now()`;
+    await sql`UPDATE login_attempts SET attempts = greatest(attempts - 1, 0) WHERE key = ANY(${sharedKeys})`;
+  } catch (err) {
+    useMemoryAfter(err);
+    memory.delete(pairKey);
+    for (const key of sharedKeys) { const entry = memory.get(key); if (entry) entry.attempts = Math.max(0, entry.attempts - 1); }
+  }
+}
+
 export interface LoginAttempt {
   /** The answer to send when there were too many attempts, otherwise null. */
   blocked: NextResponse | null;
@@ -48,16 +92,9 @@ export async function startLoginAttempt(req: NextRequest, account: string): Prom
   const [pair, ...shared] = counters;
 
   for (const { key, max, seconds } of counters) {
-    const [row] = await sql`
-      INSERT INTO login_attempts (key, attempts, ends_at)
-      VALUES (${key}, 1, now() + make_interval(secs => ${seconds}))
-      ON CONFLICT (key) DO UPDATE SET
-        attempts = CASE WHEN login_attempts.ends_at <= now() THEN 1 ELSE login_attempts.attempts + 1 END,
-        ends_at  = CASE WHEN login_attempts.ends_at <= now() THEN excluded.ends_at ELSE login_attempts.ends_at END
-      RETURNING attempts, ceil(extract(epoch FROM ends_at - now()))::int AS wait
-    `;
+    const row = await count(key, seconds);
     if (row.attempts > max) {
-      const wait = Math.max(1, Number(row.wait)), minutes = Math.ceil(wait / MINUTE);
+      const wait = Math.max(1, row.wait), minutes = Math.ceil(wait / MINUTE);
       return {
         blocked: NextResponse.json(
           { error: `Too many attempts. Try again in ${minutes} minute${minutes === 1 ? "" : "s"}.` },
@@ -71,8 +108,7 @@ export async function startLoginAttempt(req: NextRequest, account: string): Prom
   return {
     blocked: null,
     succeeded: async () => {
-      await sql`DELETE FROM login_attempts WHERE key = ${pair.key} OR ends_at <= now()`;
-      await sql`UPDATE login_attempts SET attempts = greatest(attempts - 1, 0) WHERE key = ANY(${shared.map((c) => c.key)})`;
+      await giveBack(pair.key, shared.map((c) => c.key));
     },
   };
 }
