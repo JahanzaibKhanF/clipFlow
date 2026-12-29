@@ -1,0 +1,35 @@
+{
+ "count": 6,
+ "shapes": [
+  {
+   "shape": "square",
+   "color": "blue",
+   "position": "middle left"
+  },
+  {
+   "shape": "circle",
+   "color": "red",
+   "position": "middle center"
+  },
+  {
+   "shape": "square",
+   "color": "black",
+   "position": "top right"
+  },
+  {
+   "shape": "star",
+   "color": "green",
+   "position": "bottom right"
+  },
+  {
+   "shape": "circle",
+   "color": "yellow",
+   "position": "top center"
+  },
+  {
+   "shape": "triangle",
+   "color": "purple",
+   "position": "bottom left"
+  }
+ ]
+}

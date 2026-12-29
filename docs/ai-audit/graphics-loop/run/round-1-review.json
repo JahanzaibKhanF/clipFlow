@@ -1,0 +1,35 @@
+{
+ "round": 1,
+ "blind": {
+  "subject": "A tiny orange oval/bean-shaped figure facing right, with two white spots, a thin black antenna-like line angled up-right, and a few tiny orange leg-like protrusions beneath it; it looks insect-like but is not clearly identifiable.",
+  "motion": "It translates steadily from left to right across the six frames, staying at roughly the same height above the green horizontal strip with only a slight vertical bob; the shape and appendages do not visibly articulate.",
+  "unclear": "What the orange figure is meant to be, and what the black line and tiny orange protrusions represent; it appears to float in the blue area rather than stand on or touch the green strip, making it look detached or oddly placed."
+ },
+ "problems": [
+  {
+   "part": "overall body silhouette",
+   "wrong": "The subject is a tiny orange oval/bean with two white dots and a thin black line, reading as an insect or blob rather than a cat",
+   "fix": "Replace the oval with a clear side-view cat silhouette: horizontal torso, rounded head at the front with two pointed triangular ears, four legs underneath, and a long curved tail at the rear"
+  },
+  {
+   "part": "legs and running motion",
+   "wrong": "Only tiny orange nubs appear under the body and they do not change pose across the six frames; the figure merely slides right",
+   "fix": "Draw four articulated legs and cycle them in an alternating diagonal run (front leg forward and opposite hind leg back, then swap) with a slight vertical body bounce each stride"
+  },
+  {
+   "part": "ground contact",
+   "wrong": "The orange figure floats in the light-blue area noticeably above the green horizontal strip instead of standing on it",
+   "fix": "Lower the cat so all four paws touch the top edge of the green strip, and treat the green band at the bottom as the ground plane"
+  },
+  {
+   "part": "tail and head attachment",
+   "wrong": "A single thin black line sticks up and forward from the top/front like an antenna, and there is no tail at the back",
+   "fix": "Move the thin line to the rear end of the torso as an upward-curving tail, and add clear head features at the right-facing front (ears, eyes, snout)"
+  },
+  {
+   "part": "size in frame",
+   "wrong": "The figure is so small that its anatomy and limb movement cannot be read clearly",
+   "fix": "Scale the cat up to roughly one quarter of the frame height while keeping it centered on the path and entering from the left and exiting to the right across frames"
+  }
+ ]
+}

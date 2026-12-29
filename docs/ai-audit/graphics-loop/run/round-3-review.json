@@ -1,0 +1,35 @@
+{
+ "round": 3,
+ "blind": {
+  "subject": "An orange horizontal oval with two small black square marks above its right side and a short angled black-and-white striped appendage tipped orange extending up-right from an orange nub at its right end, against a light-blue field above a green horizontal band.",
+  "motion": "The same shape translates steadily from left to right across the six frames, with no clear change in pose or shape.",
+  "unclear": "The subject is hard to identify; the two black squares look slightly detached, and the angled striped appendage is confusingly attached and could read as a tail, fin, or unrelated object."
+ },
+ "problems": [
+  {
+   "part": "head and face",
+   "wrong": "The cat has only a featureless orange oval body; the two black square marks float detached above its upper-right side instead of forming a face, so it does not read as a cat.",
+   "fix": "Add a round orange head overlapping the right/front end of the oval, place two pointed orange ears on top of the head, and put the eyes inside the head rather than floating above the body."
+  },
+  {
+   "part": "legs and ground contact",
+   "wrong": "There are no visible legs, and the oval body floats above the green ground band with a clear gap, so it cannot read as running or standing.",
+   "fix": "Add four orange legs attached to the underside of the body, with paws reaching down to the green band; lower the body or raise the ground so the paws touch the ground."
+  },
+  {
+   "part": "tail",
+   "wrong": "A black-and-white striped appendage extends upward from the front/right end of the body, where it reads like a fin or flag rather than a cat tail.",
+   "fix": "Remove the striped appendage from the right/front end and attach a long orange tail to the left/rear end of the oval, curving upward and backward behind the body."
+  },
+  {
+   "part": "running motion",
+   "wrong": "The cat keeps exactly the same rigid oval pose in every frame and only translates right, so there is no visible running cycle.",
+   "fix": "Vary the pose across frames: alternate front and back legs forward and backward, add a small vertical body bob, and swing the tail between frames while the cat moves right."
+  },
+  {
+   "part": "overall size and identification",
+   "wrong": "The subject is very small in the frame and lacks defining cat proportions, making the silhouette hard to recognize at a glance.",
+   "fix": "Increase the cat to roughly one-quarter to one-third of the frame width and give it a clearer cat silhouette with distinct head, ears, legs, and tail."
+  }
+ ]
+}

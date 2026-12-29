@@ -84,8 +84,10 @@ Providers
 - `src/server/ai/providers.ts`: all providers, `:free` guard, safe errors (server only)
 
 ## Known facts
-- The image review has NEVER succeeded: NVIDIA's content safety check returned HTTP 503. So the
-  "look and fix" loop is not tested yet. Fix or replace this before judging the agent.
+- Image review works with `particle-ai/particle-1:free` as a separate reviewer (2026-12-29), but it is
+  often rate-limited (429). NVIDIA still returns 503 for images. The loop ran once for real: the critique
+  was accurate, the drawings stayed poor. See `docs/ai-audit/graphics-loop/README.md`.
+- A reviewer model must be listed in `OPENROUTER_MODELS` to appear on the page.
 - Best free model so far: `nvidia/nemotron-3.5-super-vl:free`. Its drawings vary a lot between runs.
 - The free tier stops with HTTP 429 `free-models-per-day`. Plan live calls and count them.
 - Valid code or JSON is not a good picture. Look at the rendered frames before judging.

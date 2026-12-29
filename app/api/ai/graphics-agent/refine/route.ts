@@ -1,5 +1,6 @@
 import { createProvider, selection, publicError, ProviderError } from '../../../../../src/server/ai/providers';
-import { MAX_CODE, MAX_IMAGE_B64, HELPERS_DESCRIPTION, CODE_RULES, localOnly } from '../shared';
+import { isFreeModel, readProblems } from '../../../../../src/utils/ai/graphicsLoop';
+import { MAX_CODE, MAX_IMAGE_B64, HELPERS_DESCRIPTION, CODE_RULES, localOnly, parseJsonObject } from '../shared';
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
@@ -19,6 +20,14 @@ Compare the picture to the request in general terms only — composition, propor
 Return ONLY compact JSON: {"critique":"<one or two sentences>","satisfied":<true or false>,"code":"<source>"}. Set "satisfied" to true only if the current picture already fulfills the request well; in that case return the SAME code unchanged. Otherwise set "satisfied" to false and return improved code that keeps the exact signature function draw(ctx, t, w, h).
 
 ${HELPERS_DESCRIPTION} ${CODE_RULES} No prose outside the JSON object.`;
+// Used instead when a separate reviewer has looked at the frames (../review) or the code did not
+// run: the writer gets text only, and only writes code.
+const FIX_SYSTEM = `You wrote a Canvas 2D animation as one JavaScript function named draw(ctx, t, w, h), looping every 3 seconds. You will see the original request, your current code, and either the problems a reviewer saw in the rendered frames or the error that stopped the code. Fix every one of them in the code. Change what the problems name, including redrawing a part from scratch when it is wrong, and keep what was not criticised.
+
+Return ONLY compact JSON: {"code":"<source>"} with the complete improved function, same signature function draw(ctx, t, w, h).
+
+${HELPERS_DESCRIPTION} ${CODE_RULES} No prose outside the JSON object.`;
+const FIX_SCHEMA = { type: 'object', additionalProperties: false, required: ['code'], properties: { code: { type: 'string' } } };
 // Diagnosed (docs/ai-audit/phase3-stage1-results.md follow-up): with the default
 // provider.require_parameters:true, OpenRouter had no eligible upstream for this model once
 // vision input, json_object and the reasoning toggle were all required together — and
@@ -43,7 +52,7 @@ function debugImageInfo(image: unknown, imageWidth: unknown, imageHeight: unknow
 
 export async function POST(request: Request) {
   const blocked = localOnly(request); if (blocked) return blocked;
-  const started = performance.now();
+  const started = performance.now(); let apiCalls = 0;
   let client: ReturnType<typeof createProvider> | undefined;
   // Declared outside the try block so the catch block can still report dev-only image
   // diagnostics for a request that got far enough to parse these, even if it later failed.
@@ -52,14 +61,17 @@ export async function POST(request: Request) {
     const body = await request.text();
     if (body.length > 420000) throw new ProviderError('input', 'Request too large.', 413);
     const parsedBody = JSON.parse(body);
-    const { prompt, code, model, provider } = parsedBody;
+    const { prompt, code, model, provider, maxCalls } = parsedBody;
+    const runError = typeof parsedBody.runError === 'string' ? parsedBody.runError.slice(0, 500) : '';
+    const problems = runError ? [] : readProblems(parsedBody.problems) ?? [], textOnly = !!runError || problems.length > 0;
+    if (textOnly && !isFreeModel(model)) throw new ProviderError('model', 'The loop only uses free OpenRouter models (the name ends in :free).', 400);
     image = parsedBody.image; imageWidth = parsedBody.imageWidth; imageHeight = parsedBody.imageHeight;
     if (typeof prompt !== 'string' || !prompt.trim() || prompt.length > 1000 || typeof model !== 'string' || model.length > 200) throw new ProviderError('input', 'Enter a prompt and select an available model.', 400);
     if (typeof code !== 'string' || !code.trim()) throw new ProviderError('input', 'Missing current code to refine.', 400);
     if (code.length > MAX_CODE) throw new ProviderError('size', `Current code exceeded the ${MAX_CODE}-character limit.`, 413);
-    if (typeof image !== 'string' || !image.startsWith('data:image/')) throw new ProviderError('input', 'Missing a rendered contact-sheet image.', 400);
-    if (image.length > MAX_IMAGE_B64) throw new ProviderError('size', `Contact-sheet image exceeded the ${MAX_IMAGE_B64}-character limit.`, 413);
-    const imageUrl: string = image; // narrowed const, safe to capture in the closure below
+    if (!textOnly && (typeof image !== 'string' || !image.startsWith('data:image/'))) throw new ProviderError('input', 'Missing a rendered contact-sheet image.', 400);
+    if (!textOnly && (image as string).length > MAX_IMAGE_B64) throw new ProviderError('size', `Contact-sheet image exceeded the ${MAX_IMAGE_B64}-character limit.`, 413);
+    const imageUrl = image as string; // narrowed const, safe to capture in the closure below
 
     const signal = AbortSignal.any([request.signal, AbortSignal.timeout(180000)]);
     const chosen = selection(model, provider);
@@ -67,7 +79,11 @@ export async function POST(request: Request) {
     await client.validate(chosen.model);
 
     const attempt = async () => {
-      const response = client!.generate({
+      apiCalls++;
+      const response = client!.generate(textOnly ? {
+        model: chosen.model, schema: FIX_SCHEMA, maxTokens: 12000, contextSize: 16384, reasoning: { enabled: false },
+        messages: [{ role: 'system', content: FIX_SYSTEM }, { role: 'user', content: `Original request: ${prompt}\n\nCurrent code:\n${code}\n\n${runError ? `The code did not run. Error: ${runError}` : `Problems seen in the rendered frames, most important first:\n${problems.map((p, i) => `${i + 1}. ${p.part}: ${p.wrong} Fix: ${p.fix}`).join('\n')}`}` }],
+      } : {
         model: chosen.model,
         messages: [
           { role: 'system', content: SYSTEM },
@@ -95,13 +111,14 @@ export async function POST(request: Request) {
     let result: Awaited<ReturnType<typeof attempt>>, retried = false;
     try { result = await attempt(); }
     catch (err) {
-      if (err instanceof ProviderError && err.code === 'empty') { retried = true; result = await attempt(); }
+      if (err instanceof ProviderError && err.code === 'empty' && maxCalls !== 1) { retried = true; result = await attempt(); }
       else throw err;
     }
 
     if (result.truncated) throw new ProviderError('incomplete', 'The assistant reached its output limit before finishing.', 502);
     let parsed: unknown;
-    try { parsed = JSON.parse(result.raw); } catch { throw new ProviderError('invalid_response', 'The assistant did not return valid JSON.', 502); }
+    if (textOnly) parsed = { critique: '', satisfied: false, ...parseJsonObject(result.raw) };
+    else try { parsed = JSON.parse(result.raw); } catch { throw new ProviderError('invalid_response', 'The assistant did not return valid JSON.', 502); }
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new ProviderError('invalid_response', 'The assistant response was not a JSON object.', 502);
     const { critique, satisfied, code: nextCode } = parsed as Record<string, unknown>;
     if (typeof critique !== 'string' || typeof satisfied !== 'boolean' || typeof nextCode !== 'string') throw new ProviderError('invalid_response', 'The assistant response did not include critique, satisfied and code.', 502);
@@ -110,7 +127,7 @@ export async function POST(request: Request) {
 
     const debugImage = debugImageInfo(image, imageWidth, imageHeight);
     return Response.json({
-      critique, satisfied, code: nextCode, diagnostics: {
+      critique, satisfied, code: nextCode, apiCalls, diagnostics: {
         provider: chosen.provider, model: chosen.model, retried,
         promptChars: SYSTEM.length + prompt.length,
         ...result.usage, totalMs: performance.now() - started,
@@ -123,7 +140,7 @@ export async function POST(request: Request) {
     const dev = process.env.NODE_ENV === 'development';
     const debugImage = debugImageInfo(image, imageWidth, imageHeight);
     return Response.json({
-      error: safe.message, code: safe.code, totalMs: performance.now() - started,
+      error: safe.message, code: safe.code, apiCalls, totalMs: performance.now() - started,
       // Dev-only, never present in production or for any other route — a SAFE subset of the
       // upstream error body (see DebugUpstream in providers.ts), plus the image diagnostics
       // above. Never keys, headers, the request body, or any image bytes.

@@ -19,12 +19,12 @@ const SCHEMA = { type: 'object', additionalProperties: false, required: ['code']
 
 export async function POST(request: Request) {
   const blocked = localOnly(request); if (blocked) return blocked;
-  const started = performance.now();
+  const started = performance.now(); let apiCalls = 0;
   let client: ReturnType<typeof createProvider> | undefined;
   try {
     const body = await request.text();
     if (body.length > 4000) throw new ProviderError('input', 'Request too large.', 413);
-    const { prompt, model, provider } = JSON.parse(body);
+    const { prompt, model, provider, maxCalls } = JSON.parse(body);
     if (typeof prompt !== 'string' || !prompt.trim() || prompt.length > 1000 || typeof model !== 'string' || model.length > 200) throw new ProviderError('input', 'Enter a prompt and select an available model.', 400);
     // One shared 180s budget covers both the first attempt and the automatic retry below —
     // this is one request, not two independent 180s calls.
@@ -34,6 +34,7 @@ export async function POST(request: Request) {
     await client.validate(chosen.model);
 
     const attempt = async () => {
+      apiCalls++;
       const response = client!.generate({
         model: chosen.model,
         messages: [{ role: 'system', content: SYSTEM }, { role: 'user', content: prompt }],
@@ -60,7 +61,7 @@ export async function POST(request: Request) {
     catch (err) {
       // One automatic retry, only for an empty completion — not for any other failure,
       // and not a second time. Validation below is unchanged either way.
-      if (err instanceof ProviderError && err.code === 'empty') { retried = true; result = await attempt(); }
+      if (err instanceof ProviderError && err.code === 'empty' && maxCalls !== 1) { retried = true; result = await attempt(); }
       else throw err;
     }
 
@@ -73,7 +74,7 @@ export async function POST(request: Request) {
     if (code.length > MAX_CODE) throw new ProviderError('size', `Generated code exceeded the ${MAX_CODE}-character limit.`, 413);
 
     return Response.json({
-      code, diagnostics: {
+      code, apiCalls, diagnostics: {
         provider: chosen.provider, model: chosen.model, retried,
         promptChars: SYSTEM.length + prompt.length, schemaChars: JSON.stringify(SCHEMA).length,
         ...result.usage, totalMs: performance.now() - started,
@@ -83,7 +84,7 @@ export async function POST(request: Request) {
   } catch (error) {
     const safe = error instanceof SyntaxError ? new ProviderError('input', 'Invalid request JSON.', 400) : publicError(error);
     return Response.json({
-      error: safe.message, code: safe.code, totalMs: performance.now() - started,
+      error: safe.message, code: safe.code, apiCalls, totalMs: performance.now() - started,
       ...(process.env.NODE_ENV === 'development' && safe.debugUpstream ? { debugUpstream: safe.debugUpstream } : {}),
     }, { status: safe.status });
   } finally { client?.abort(); }

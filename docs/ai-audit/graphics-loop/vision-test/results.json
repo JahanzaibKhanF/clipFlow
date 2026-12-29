@@ -1,0 +1,50 @@
+[
+ {
+  "model": "google/gemma-4-26b-a4b-it:free",
+  "pass": false,
+  "status": 429,
+  "error": "openrouter request failed (HTTP 429). Rate or quota limit reached.",
+  "providerReason": "google/gemma-4-26b-a4b-it:free is temporarily rate-limited upstream. Please retry shortly, or add your own provider key to use your own limits: https://openrouter.ai/workspaces/default/byok",
+  "providerName": "Google AI Studio",
+  "seconds": 1
+ },
+ {
+  "model": "google/gemma-4-31b-it:free",
+  "pass": false,
+  "status": 429,
+  "error": "openrouter request failed (HTTP 429). Rate or quota limit reached.",
+  "providerReason": "google/gemma-4-31b-it:free is temporarily rate-limited upstream. Please retry shortly, or add your own provider key to use your own limits: https://openrouter.ai/workspaces/default/byok",
+  "providerName": "Google AI Studio",
+  "seconds": 0.8
+ },
+ {
+  "model": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free",
+  "pass": false,
+  "status": 408,
+  "error": "AI request cancelled or timed out.",
+  "seconds": 100.1
+ },
+ {
+  "model": "nvidia/nemotron-3.5-super-vl:free",
+  "pass": false,
+  "status": 503,
+  "error": "openrouter request failed (HTTP 503). Check model and structured-output compatibility.",
+  "providerReason": "content safety screening is temporarily unavailable",
+  "providerName": "Nvidia",
+  "seconds": 0.9
+ },
+ {
+  "model": "particle-ai/particle-1:free",
+  "usage": {
+   "in": 586,
+   "out": 155,
+   "served": "particle-ai/particle-1:free"
+  },
+  "status": 200,
+  "answer": "{\"count\":6,\"shapes\":[{\"shape\":\"circle\",\"color\":\"yellow\",\"position\":\"top center\"},{\"shape\":\"square\",\"color\":\"black\",\"position\":\"top right\"},{\"shape\":\"square\",\"color\":\"blue\",\"position\":\"middle left\"},{\"shape\":\"circle\",\"color\":\"red\",\"position\":\"middle center\"},{\"shape\":\"triangle\",\"color\":\"purple\",\"position\":\"bottom left\"},{\"shape\":\"star\",\"color\":\"green\",\"position\":\"bottom right\"}]}",
+  "matched": 6,
+  "wrong": [],
+  "pass": true,
+  "seconds": 4.7
+ }
+]

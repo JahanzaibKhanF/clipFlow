@@ -1,0 +1,36 @@
+{
+ "round": 2,
+ "blind": {
+  "subject": "an orange, boxy animal-like figure with a floating curved tail and a triangular head marked with black",
+  "motion": "it moves progressively from left to right across the blue background, with slight bobbing and small changes in tail and head pose",
+  "unclear": "the exact animal or object is unclear; the tail is detached from the body, no legs are visible, and it hovers above the green strip"
+ },
+ "problems": [
+  {
+   "part": "legs and running pose",
+   "wrong": "All six frames show the same rigid orange block sliding to the right with no visible leg cycle; a small peg sticks up from the back instead of legs under the body.",
+   "fix": "Add four clearly attached legs under the torso, two at the chest and two at the hips, and alternate diagonal pairs between frames so one front leg and the opposite rear leg reach forward while the others tuck back."
+  },
+  {
+   "part": "tail",
+   "wrong": "The curved orange tail floats to the left of the rump with a visible gap of blue background between them.",
+   "fix": "Attach the tail base directly to the rear of the body at hip height and keep it connected in every frame, curving upward and swaying with the stride."
+  },
+  {
+   "part": "body and head construction",
+   "wrong": "The torso is a long flat rectangle and the head is a tiny black-outlined triangle attached at the front, so the silhouette reads as an abstract shape rather than a cat.",
+   "fix": "Make the torso a compact elongated oval with a visible chest and hips, enlarge the head to roughly one-third of the torso length, and connect it through a short neck with two pointed ears and a short snout."
+  },
+  {
+   "part": "ground contact",
+   "wrong": "The cat hovers above the green ground strip with a blue gap under the body, so no feet can touch the ground.",
+   "fix": "Lower the whole cat by about one body height so its paws rest on the top edge of the green ground, with only a slight vertical bounce during the run."
+  },
+  {
+   "part": "scale",
+   "wrong": "The head, face, and limb details are very small within each frame, making the cat hard to recognize at a glance.",
+   "fix": "Increase the cat's overall size by roughly 50 percent while keeping it centered vertically above the ground line, so the ears, head, and leg action are clearly readable."
+  }
+ ],
+ "blindNote": "Rate-limited (HTTP 429) during the run. Asked again after the run ended (one more 429, then this answer), so the round 2 review and the final comparison did not have it."
+}

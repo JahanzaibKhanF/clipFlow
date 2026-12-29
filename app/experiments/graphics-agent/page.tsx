@@ -3,17 +3,20 @@ import { useEffect, useRef, useState } from 'react';
 import { v4 as uuidv4 } from 'uuid';
 import { AUTHOR_WIDTH, AUTHOR_HEIGHT, IFRAME_SRC_DOC, type SandboxResult } from './sandbox';
 import { apiErrorText, loopPhase, shouldKeepPlaying } from './loop';
+import { isFreeModel, runGraphicsLoop, type Blind, type LoopRound, type Problem, type Reply } from '@/utils/ai/graphicsLoop';
 import { writePendingHandoff } from '@/utils/ai/generatedCanvasHandoff';
 
 const SAMPLE_TIMES = [0.25, 0.75, 1.25, 1.75, 2.25, 2.75];
 const MAX_ROUNDS = 3;
 const THUMB_W = 120, THUMB_H = 68;
-const SHEET_COLS = 3, SHEET_CELL_W = 320, SHEET_CELL_H = 180;
+// Full authoring size per frame, so a reviewer can see details. Matches MAX_IMAGE_B64 on the server.
+const SHEET_COLS = 2, SHEET_CELL_W = AUTHOR_WIDTH, SHEET_CELL_H = AUTHOR_HEIGHT, MAX_SHEET_CHARS = 300000;
 
-type Round = { n: number; code: string; critique?: string; satisfied?: boolean; thumbs: string[]; diagnostics: object };
+type Frames = { thumbs: string[]; sheet: string };
+type Round = { n: number; blind?: Blind; problems?: Problem[]; runError?: string; best?: boolean; code: string; critique?: string; satisfied?: boolean; thumbs: string[]; diagnostics: object };
 
 export default function GraphicsAgentExperiment() {
-  const [models, setModels] = useState<string[]>([]), [model, setModel] = useState(''), [prompt, setPrompt] = useState('');
+  const [models, setModels] = useState<string[]>([]), [model, setModel] = useState(''), [reviewer, setReviewer] = useState(''), [prompt, setPrompt] = useState('');
   const [busy, setBusy] = useState(false), [error, setError] = useState(''), [diagnostics, setDiagnostics] = useState<object>({});
   const [status, setStatus] = useState('Idle'), [playing, setPlaying] = useState(false);
   const [rounds, setRounds] = useState<Round[]>([]);
@@ -25,6 +28,7 @@ export default function GraphicsAgentExperiment() {
   const nextRid = useRef(1);
   const loopToken = useRef(0);
   const lastPrompt = useRef('');
+  const renderError = useRef('');
   // M1.1 fix: setPlaying(true) is an async React state update, so a ref kept in sync only
   // via a useEffect was still stale (false) the instant the preview loop's while-condition
   // was first checked — the loop exited before ever drawing a frame to the visible canvas
@@ -88,19 +92,32 @@ export default function GraphicsAgentExperiment() {
   // thumbnails AND one combined contact-sheet canvas for the refine round), and starts the
   // live preview. Returns the 6 thumbnail data URLs and the contact-sheet data URL, or null
   // on failure (error/status are already set before returning null).
-  async function renderRound(code: string): Promise<{ thumbs: string[]; sheet: string } | null> {
+  function renderFailed(r: { error: string; killed?: boolean }): null {
+    renderError.current = (r.killed ? 'Sandbox stopped: ' : 'Code error: ') + r.error;
+    setStatus(r.killed ? 'Sandbox stopped the code' : 'Code error'); setError(renderError.current);
+    return null;
+  }
+  function sheetDataUrl(): string {
+    let url = '';
+    for (const quality of [0.85, 0.7, 0.5]) { url = sheetRef.current?.toDataURL('image/jpeg', quality) ?? ''; if (url.length <= MAX_SHEET_CHARS) break; }
+    return url;
+  }
+  async function renderRound(code: string): Promise<Frames | null> {
     setPlaying(false); loopToken.current++;
     setStatus('Loading code into the sandbox…');
     const loaded = await callSandbox({ cmd: 'load', code });
-    if (!loaded.ok) { setStatus(loaded.killed ? 'Sandbox stopped the code' : 'Code error'); setError((loaded.killed ? 'Sandbox stopped: ' : 'Code error: ') + loaded.error); return null; }
+    if (!loaded.ok) return renderFailed(loaded);
     setStatus('Rendering sample frames…');
     const sheetCanvas = sheetRef.current;
     const sheetCtx = sheetCanvas?.getContext('2d');
+    // Plain backdrop: graphics may be transparent, and an earlier round must not show through.
+    if (sheetCtx && sheetCanvas) { sheetCtx.fillStyle = '#dfe3e8'; sheetCtx.fillRect(0, 0, sheetCanvas.width, sheetCanvas.height); }
     const thumbs: string[] = [];
     for (let i = 0; i < SAMPLE_TIMES.length; i++) {
       const r = await callSandbox({ cmd: 'render', t: SAMPLE_TIMES[i] });
-      if (!r.ok) { setStatus(r.killed ? 'Sandbox stopped the code' : 'Code error'); setError((r.killed ? 'Sandbox stopped: ' : 'Code error: ') + r.error); return null; }
+      if (!r.ok) return renderFailed(r);
       const thumbCanvas = frameRefs.current[i];
+      thumbCanvas?.getContext('2d')?.clearRect(0, 0, thumbCanvas.width, thumbCanvas.height);
       if (thumbCanvas && r.bmp) thumbCanvas.getContext('2d')?.drawImage(r.bmp, 0, 0, thumbCanvas.width, thumbCanvas.height);
       if (sheetCtx && r.bmp) sheetCtx.drawImage(r.bmp, (i % SHEET_COLS) * SHEET_CELL_W, Math.floor(i / SHEET_COLS) * SHEET_CELL_H, SHEET_CELL_W, SHEET_CELL_H);
       if (thumbCanvas) thumbs.push(thumbCanvas.toDataURL('image/png'));
@@ -108,12 +125,12 @@ export default function GraphicsAgentExperiment() {
     }
     setStatus('Rendered OK — playing preview');
     startPreviewLoop();
-    return { thumbs, sheet: sheetCanvas?.toDataURL('image/jpeg', 0.82) ?? '' };
+    return { thumbs, sheet: sheetDataUrl() };
   }
 
   async function refineRound(previous: Round): Promise<Round | null> {
     setStatus(`Refining (round ${previous.n + 1} of ${MAX_ROUNDS})…`);
-    const sheet = sheetRef.current?.toDataURL('image/jpeg', 0.82) ?? '';
+    const sheet = sheetDataUrl();
     const response = await fetch('/api/ai/graphics-agent/refine', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ prompt: lastPrompt.current, code: previous.code, image: sheet, model }) });
     const data = await response.json();
     if (!response.ok) { setDiagnostics({ step: `round ${previous.n + 1}`, httpStatus: response.status, ...data }); throw new Error(apiErrorText(data, 'Refine failed.')); }
@@ -123,12 +140,50 @@ export default function GraphicsAgentExperiment() {
     return { n: previous.n + 1, code: data.code, critique: data.critique, satisfied: data.satisfied, thumbs: rendered.thumbs, diagnostics: data.diagnostics ?? {} };
   }
 
+  /** One loop step = one request with at most one provider call; the loop does the retrying. */
+  async function step<T>(path: string, body: object, pick: (data: any) => T): Promise<Reply<T>> {
+    try {
+      const response = await fetch('/api/ai/graphics-agent' + path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...body, prompt: lastPrompt.current, maxCalls: 1 }) });
+      const data = await response.json(), calls = typeof data.apiCalls === 'number' ? data.apiCalls : 1;
+      setDiagnostics({ step: path || '/write', httpStatus: response.status, ...(data.diagnostics ?? data) });
+      if (response.ok) return { ok: true, value: pick(data), calls };
+      const error = apiErrorText(data, 'Request failed.');
+      return { ok: false, error, calls, stop: /per[- ]day|daily/i.test(error), busy: data.code === 'rate_limit' };
+    } catch (e) { return { ok: false, error: (e as Error).message, calls: 1 }; }
+  }
+  const toRound = (r: LoopRound<Frames>, best?: number | null): Round => ({ n: r.n, code: r.code, thumbs: r.frames?.thumbs ?? [], blind: r.blind, problems: r.problems, runError: r.error, best: r.n === best, diagnostics: {} });
+  // Separate reviewer: write -> render -> blind check -> review -> fix, then a hidden-order comparison.
+  async function runWithReviewer() {
+    const sent = (f: Frames) => f.sheet;
+    const result = await runGraphicsLoop<Frames>({
+      write: ({ code, problems, runError }) => {
+        setStatus(code ? 'Fixing…' : 'Writing…');
+        return code ? step('/refine', { model, code, problems, runError }, (d) => d.code as string) : step('', { model }, (d) => d.code as string);
+      },
+      render: async (code) => { setError(''); const frames = await renderRound(code); return frames ? { frames } : { error: renderError.current }; },
+      blind: (f) => { setStatus('Blind check…'); return step('/review', { mode: 'blind', reviewer, images: [sent(f)] }, (d) => d.blind as Blind); },
+      review: (f, blind) => { setStatus('Reviewing…'); return step('/review', { mode: 'review', reviewer, images: [sent(f)], blind }, (d) => d.problems as Problem[]); },
+      compare: (list) => { setStatus('Comparing rounds…'); return step('/review', { mode: 'compare', reviewer, images: list.map(sent) }, (d) => ({ best: d.best as number, why: d.why as string })); },
+      onRound: (list, calls) => { setRounds(list.map((r) => toRound(r))); setDiagnostics({ providerCalls: calls }); },
+    });
+    setRounds(result.rounds.map((r) => toRound(r, result.best)));
+    const best = result.rounds.find((r) => r.n === result.best);
+    if (best && best !== result.rounds[result.rounds.length - 1]) await renderRound(best.code);
+    if (best) setError(''); else if (result.stopped) setError(result.stopped);
+    setStatus(best ? `Best: round ${best.n} of ${result.rounds.length}` : 'No round worked');
+    setDiagnostics({ providerCalls: result.calls, best: result.best, chosenBy: result.chosenBy, why: result.why, shownOrder: result.order, stopped: result.stopped, notes: result.rounds.map((r) => r.notes) });
+  }
+
   async function generate() {
     if (busy || !prompt.trim() || !model) return;
     lastPrompt.current = prompt;
     setBusy(true); setError(''); setStatus('Generating…'); setDiagnostics({}); setRounds([]);
     setPlaying(false); loopToken.current++;
     try {
+      if (reviewer) {
+        if (!isFreeModel(model)) throw new Error('With a separate reviewer, the writer must also be a free OpenRouter model (:free).');
+        await runWithReviewer(); return;
+      }
       const response = await fetch('/api/ai/graphics-agent', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ prompt, model }) });
       const data = await response.json();
       if (!response.ok) { setDiagnostics({ step: 'round 1', httpStatus: response.status, ...data }); throw new Error(apiErrorText(data, 'Generation failed.')); }
@@ -178,6 +233,10 @@ export default function GraphicsAgentExperiment() {
     <textarea aria-label="Drawing request" className="w-full rounded bg-slate-800 p-3" rows={2} maxLength={1000} value={prompt} onChange={(e) => setPrompt(e.target.value)} disabled={busy} placeholder="a cartoon cat running across a meadow" />
     <div className="flex gap-3 flex-wrap items-center">
       <select aria-label="Model" className="bg-slate-800" value={model} onChange={(e) => setModel(e.target.value)} disabled={busy}>{models.map((name) => <option key={name}>{name}</option>)}</select>
+      <select aria-label="Reviewer" className="bg-slate-800" value={reviewer} onChange={(e) => setReviewer(e.target.value)} disabled={busy}>
+        <option value="">Reviewer: same as writer</option>
+        {models.filter(isFreeModel).map((name) => <option key={name}>{name}</option>)}
+      </select>
       <button className={button} onClick={refresh} disabled={busy}>Refresh models</button>
       <button className={button} onClick={generate} disabled={busy || !model || !prompt.trim()}>Generate</button>
       <button className={button} onClick={retry} disabled={busy || !lastPrompt.current}>Retry</button>
@@ -191,7 +250,7 @@ export default function GraphicsAgentExperiment() {
     </div>
     <iframe ref={iframeRef} title="Graphics agent sandbox" sandbox="allow-scripts" className="hidden" srcDoc={IFRAME_SRC_DOC} />
     {/* Hidden: built fresh each round purely to encode a contact sheet for the refine request; never sent anywhere except that one request, never saved. */}
-    <canvas ref={sheetRef} width={SHEET_COLS * SHEET_CELL_W} height={2 * SHEET_CELL_H} className="hidden" />
+    <canvas ref={sheetRef} width={SHEET_COLS * SHEET_CELL_W} height={Math.ceil(SAMPLE_TIMES.length / SHEET_COLS) * SHEET_CELL_H} className="hidden" />
     {rounds.length > 0 && <>
       <h2>Rounds</h2>
       <div className="space-y-3">
@@ -199,10 +258,14 @@ export default function GraphicsAgentExperiment() {
           <div className="flex items-center gap-3 flex-wrap">
             <strong>Round {r.n}</strong>
             {r.critique && <span className="text-sm text-slate-300">{r.critique}</span>}
+            {r.best && <span className="text-xs text-green-400">best round</span>}
             {r.satisfied && <span className="text-xs text-green-400">satisfied</span>}
             <button className={button} onClick={() => usePreviousRound(r)} disabled={busy}>Use this round</button>
             <button className={button} onClick={() => addToTimeline(r)} disabled={busy}>Add to timeline</button>
           </div>
+          {r.runError && <p className="text-sm text-red-400">{r.runError}</p>}
+          {r.blind && <p className="text-sm text-slate-300">Blind check: {r.blind.subject}. {r.blind.motion}</p>}
+          {!!r.problems?.length && <ul className="list-disc pl-5 text-sm text-slate-300">{r.problems.map((p, i) => <li key={i}>{p.part}: {p.wrong} Fix: {p.fix}</li>)}</ul>}
           <div className="flex gap-2 flex-wrap">{r.thumbs.map((src, i) => <img key={i} src={src} width={THUMB_W} height={THUMB_H} className="rounded bg-black" alt={`Round ${r.n} frame ${i + 1}`} />)}</div>
         </div>)}
       </div>

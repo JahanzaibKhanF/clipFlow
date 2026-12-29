@@ -1,0 +1,261 @@
+[
+ {
+  "path": "",
+  "model": "openrouter::nvidia/nemotron-3.5-super-vl:free",
+  "status": 200,
+  "calls": 1,
+  "round": 1,
+  "answer": {
+   "codeChars": 874
+  },
+  "seconds": 8.3,
+  "served": "nvidia/nemotron-3.5-super-vl:free"
+ },
+ {
+  "path": "/review",
+  "mode": "blind",
+  "model": "openrouter::particle-ai/particle-1:free",
+  "status": 200,
+  "calls": 1,
+  "imageChars": [
+   30059
+  ],
+  "round": 1,
+  "answer": {
+   "blind": {
+    "subject": "A tiny orange oval/bean-shaped figure facing right, with two white spots, a thin black antenna-like line angled up-right, and a few tiny orange leg-like protrusions beneath it; it looks insect-like but is not clearly identifiable.",
+    "motion": "It translates steadily from left to right across the six frames, staying at roughly the same height above the green horizontal strip with only a slight vertical bob; the shape and appendages do not visibly articulate.",
+    "unclear": "What the orange figure is meant to be, and what the black line and tiny orange protrusions represent; it appears to float in the blue area rather than stand on or touch the green strip, making it look detached or oddly placed."
+   }
+  },
+  "seconds": 22.7,
+  "served": "particle-ai/particle-1:free"
+ },
+ {
+  "path": "/review",
+  "mode": "review",
+  "model": "openrouter::particle-ai/particle-1:free",
+  "status": 200,
+  "calls": 1,
+  "imageChars": [
+   30059
+  ],
+  "round": 1,
+  "answer": {
+   "problems": [
+    {
+     "part": "overall body silhouette",
+     "wrong": "The subject is a tiny orange oval/bean with two white dots and a thin black line, reading as an insect or blob rather than a cat",
+     "fix": "Replace the oval with a clear side-view cat silhouette: horizontal torso, rounded head at the front with two pointed triangular ears, four legs underneath, and a long curved tail at the rear"
+    },
+    {
+     "part": "legs and running motion",
+     "wrong": "Only tiny orange nubs appear under the body and they do not change pose across the six frames; the figure merely slides right",
+     "fix": "Draw four articulated legs and cycle them in an alternating diagonal run (front leg forward and opposite hind leg back, then swap) with a slight vertical body bounce each stride"
+    },
+    {
+     "part": "ground contact",
+     "wrong": "The orange figure floats in the light-blue area noticeably above the green horizontal strip instead of standing on it",
+     "fix": "Lower the cat so all four paws touch the top edge of the green strip, and treat the green band at the bottom as the ground plane"
+    },
+    {
+     "part": "tail and head attachment",
+     "wrong": "A single thin black line sticks up and forward from the top/front like an antenna, and there is no tail at the back",
+     "fix": "Move the thin line to the rear end of the torso as an upward-curving tail, and add clear head features at the right-facing front (ears, eyes, snout)"
+    },
+    {
+     "part": "size in frame",
+     "wrong": "The figure is so small that its anatomy and limb movement cannot be read clearly",
+     "fix": "Scale the cat up to roughly one quarter of the frame height while keeping it centered on the path and entering from the left and exiting to the right across frames"
+    }
+   ]
+  },
+  "seconds": 19.6,
+  "served": "particle-ai/particle-1:free"
+ },
+ {
+  "path": "/refine",
+  "model": "openrouter::nvidia/nemotron-3.5-super-vl:free",
+  "status": 200,
+  "calls": 1,
+  "round": 2,
+  "answer": {
+   "codeChars": 1630
+  },
+  "seconds": 9.7,
+  "served": "nvidia/nemotron-3.5-super-vl:free"
+ },
+ {
+  "path": "/review",
+  "mode": "blind",
+  "model": "openrouter::particle-ai/particle-1:free",
+  "status": 429,
+  "calls": 1,
+  "imageChars": [
+   34715
+  ],
+  "round": 2,
+  "answer": {},
+  "error": {
+   "error": "openrouter request failed (HTTP 429). Rate or quota limit reached.",
+   "code": "rate_limit",
+   "reason": "particle-ai/particle-1:free is temporarily rate-limited upstream. Please retry shortly, or add your own provider key to use your own limits: https://openrouter.ai/workspaces/default/byok",
+   "provider": "Particle AI"
+  },
+  "seconds": 0
+ },
+ {
+  "path": "/review",
+  "mode": "blind",
+  "model": "openrouter::particle-ai/particle-1:free",
+  "status": 429,
+  "calls": 1,
+  "imageChars": [
+   34715
+  ],
+  "round": 2,
+  "answer": {},
+  "error": {
+   "error": "openrouter request failed (HTTP 429). Rate or quota limit reached.",
+   "code": "rate_limit",
+   "reason": "particle-ai/particle-1:free is temporarily rate-limited upstream. Please retry shortly, or add your own provider key to use your own limits: https://openrouter.ai/workspaces/default/byok",
+   "provider": "Particle AI"
+  },
+  "seconds": 0
+ },
+ {
+  "path": "/review",
+  "mode": "review",
+  "model": "openrouter::particle-ai/particle-1:free",
+  "status": 200,
+  "calls": 1,
+  "imageChars": [
+   34715
+  ],
+  "round": 2,
+  "answer": {
+   "problems": [
+    {
+     "part": "legs and running pose",
+     "wrong": "All six frames show the same rigid orange block sliding to the right with no visible leg cycle; a small peg sticks up from the back instead of legs under the body.",
+     "fix": "Add four clearly attached legs under the torso, two at the chest and two at the hips, and alternate diagonal pairs between frames so one front leg and the opposite rear leg reach forward while the others tuck back."
+    },
+    {
+     "part": "tail",
+     "wrong": "The curved orange tail floats to the left of the rump with a visible gap of blue background between them.",
+     "fix": "Attach the tail base directly to the rear of the body at hip height and keep it connected in every frame, curving upward and swaying with the stride."
+    },
+    {
+     "part": "body and head construction",
+     "wrong": "The torso is a long flat rectangle and the head is a tiny black-outlined triangle attached at the front, so the silhouette reads as an abstract shape rather than a cat.",
+     "fix": "Make the torso a compact elongated oval with a visible chest and hips, enlarge the head to roughly one-third of the torso length, and connect it through a short neck with two pointed ears and a short snout."
+    },
+    {
+     "part": "ground contact",
+     "wrong": "The cat hovers above the green ground strip with a blue gap under the body, so no feet can touch the ground.",
+     "fix": "Lower the whole cat by about one body height so its paws rest on the top edge of the green ground, with only a slight vertical bounce during the run."
+    },
+    {
+     "part": "scale",
+     "wrong": "The head, face, and limb details are very small within each frame, making the cat hard to recognize at a glance.",
+     "fix": "Increase the cat's overall size by roughly 50 percent while keeping it centered vertically above the ground line, so the ears, head, and leg action are clearly readable."
+    }
+   ]
+  },
+  "seconds": 85.6,
+  "served": "particle-ai/particle-1:free"
+ },
+ {
+  "path": "/refine",
+  "model": "openrouter::nvidia/nemotron-3.5-super-vl:free",
+  "status": 200,
+  "calls": 1,
+  "round": 3,
+  "answer": {
+   "codeChars": 1619
+  },
+  "seconds": 11.9,
+  "served": "nvidia/nemotron-3.5-super-vl:free"
+ },
+ {
+  "path": "/review",
+  "mode": "blind",
+  "model": "openrouter::particle-ai/particle-1:free",
+  "status": 200,
+  "calls": 1,
+  "imageChars": [
+   36735
+  ],
+  "round": 3,
+  "answer": {
+   "blind": {
+    "subject": "An orange horizontal oval with two small black square marks above its right side and a short angled black-and-white striped appendage tipped orange extending up-right from an orange nub at its right end, against a light-blue field above a green horizontal band.",
+    "motion": "The same shape translates steadily from left to right across the six frames, with no clear change in pose or shape.",
+    "unclear": "The subject is hard to identify; the two black squares look slightly detached, and the angled striped appendage is confusingly attached and could read as a tail, fin, or unrelated object."
+   }
+  },
+  "seconds": 27.4,
+  "served": "particle-ai/particle-1:free"
+ },
+ {
+  "path": "/review",
+  "mode": "review",
+  "model": "openrouter::particle-ai/particle-1:free",
+  "status": 200,
+  "calls": 1,
+  "imageChars": [
+   36735
+  ],
+  "round": 3,
+  "answer": {
+   "problems": [
+    {
+     "part": "head and face",
+     "wrong": "The cat has only a featureless orange oval body; the two black square marks float detached above its upper-right side instead of forming a face, so it does not read as a cat.",
+     "fix": "Add a round orange head overlapping the right/front end of the oval, place two pointed orange ears on top of the head, and put the eyes inside the head rather than floating above the body."
+    },
+    {
+     "part": "legs and ground contact",
+     "wrong": "There are no visible legs, and the oval body floats above the green ground band with a clear gap, so it cannot read as running or standing.",
+     "fix": "Add four orange legs attached to the underside of the body, with paws reaching down to the green band; lower the body or raise the ground so the paws touch the ground."
+    },
+    {
+     "part": "tail",
+     "wrong": "A black-and-white striped appendage extends upward from the front/right end of the body, where it reads like a fin or flag rather than a cat tail.",
+     "fix": "Remove the striped appendage from the right/front end and attach a long orange tail to the left/rear end of the oval, curving upward and backward behind the body."
+    },
+    {
+     "part": "running motion",
+     "wrong": "The cat keeps exactly the same rigid oval pose in every frame and only translates right, so there is no visible running cycle.",
+     "fix": "Vary the pose across frames: alternate front and back legs forward and backward, add a small vertical body bob, and swing the tail between frames while the cat moves right."
+    },
+    {
+     "part": "overall size and identification",
+     "wrong": "The subject is very small in the frame and lacks defining cat proportions, making the silhouette hard to recognize at a glance.",
+     "fix": "Increase the cat to roughly one-quarter to one-third of the frame width and give it a clearer cat silhouette with distinct head, ears, legs, and tail."
+    }
+   ]
+  },
+  "seconds": 33.7,
+  "served": "particle-ai/particle-1:free"
+ },
+ {
+  "path": "/review",
+  "mode": "compare",
+  "model": "openrouter::particle-ai/particle-1:free",
+  "status": 200,
+  "calls": 1,
+  "imageChars": [
+   34715,
+   30059,
+   36735
+  ],
+  "round": 3,
+  "answer": {
+   "best": 0,
+   "why": "Attempt A shows a recognisable orange cat with pointed ears, tail, and a running body shape moving across the frame. The other attempts look like small bugs or fish rather than a cat."
+  },
+  "seconds": 6.3,
+  "served": "particle-ai/particle-1:free"
+ }
+]
