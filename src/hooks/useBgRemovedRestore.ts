@@ -24,6 +24,7 @@ import {
 export function useBgRemovedRestore() {
   const { clipsDetails, setClipsDetails, skipHistoryStep, resumedProjectId } = useAppDetailsContext();
   const resolvingRef = useRef<Set<string>>(new Set());
+  const cleanedRef = useRef<string | null>(null);
 
   // Stable signature of which assets need resolving — only changes when a
   // bgRemoved clip appears without a src, so clip edits don't re-trigger.
@@ -78,15 +79,16 @@ export function useBgRemovedRestore() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pending, resumedProjectId]);
 
-  // Drop local cache entries for clips that are no longer in this project.
+  // Drop local cache entries for clips that are no longer in this project, once, when it is opened: a clip that
+  // is deleted while editing can come back with undo and then needs its file.
   // Only entries older than a minute are eligible — a just-applied asset
   // whose `setClipsDetails` hasn't landed yet must not look like an orphan.
   useEffect(() => {
-    if (!resumedProjectId || clipsDetails.length === 0) return;
-    let cancelled = false;
+    if (!resumedProjectId || clipsDetails.length === 0 || cleanedRef.current === resumedProjectId) return;
+    cleanedRef.current = resumedProjectId;
     (async () => {
       const stored = await listBgRemovedForProject(resumedProjectId);
-      if (cancelled || stored.length === 0) return;
+      if (stored.length === 0) return;
       const live = new Set(
         clipsDetails.map((c) => c.bgRemoved?.assetId).filter(Boolean) as string[],
       );
@@ -96,10 +98,6 @@ export function useBgRemovedRestore() {
         .map((e) => e.assetId);
       if (orphans.length > 0) await deleteBgRemoved(orphans);
     })();
-    return () => { cancelled = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [
-    resumedProjectId,
-    clipsDetails.map((c) => c.bgRemoved?.assetId ?? "").join(","),
-  ]);
+  }, [resumedProjectId, clipsDetails.length === 0]);
 }

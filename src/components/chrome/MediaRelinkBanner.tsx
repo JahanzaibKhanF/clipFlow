@@ -14,6 +14,7 @@
  * or a file was moved/renamed/deleted ("Locate files" to re-pick).
  */
 import { useEffect } from "react";
+import { toast } from "react-toastify";
 import { useAppDetailsContext } from "../../context/useAppContext";
 import { useProjectMedia } from "../../hooks/useProjectMedia";
 import { pickMediaFiles } from "../../utils/pickMediaFiles";
@@ -67,10 +68,15 @@ export default function MediaRelinkBanner() {
 
   if (missingMediaNames.length === 0) return null;
 
-  const needsReconnect = media.needsPermission.length > 0;
+  const needsReconnect = missingMediaNames.some((n) => media.needsPermission.includes(n));
   const locateFiles = async () => {
     const picked = await pickMediaFiles();
-    if (picked.length > 0) await media.registerFiles(picked);
+    if (picked.length === 0) return;
+    if (!picked.some((p) => missingMediaNames.includes(p.file.name))) {
+      toast.error(`No file was linked. Its name must be the same as before: ${missingMediaNames.join(", ")}`);
+      return;
+    }
+    await media.registerFiles(picked);
   };
 
   return (

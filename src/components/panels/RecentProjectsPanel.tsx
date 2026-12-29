@@ -161,7 +161,7 @@ export default function RecentProjectsPanel() {
                   onClick={(e) => deleteProject(e, p.id)}
                   disabled={deletingId === p.id}
                   title="Delete project"
-                  className="w-6 h-6 rounded-full flex items-center justify-center flex-shrink-0 text-ink-faint hover:text-danger hover:bg-danger/10 opacity-0 group-hover:opacity-100 transition-opacity disabled:opacity-60"
+                  className="w-6 h-6 rounded-full flex items-center justify-center flex-shrink-0 text-ink-faint hover:text-danger hover:bg-danger/10 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100 transition-opacity disabled:opacity-60"
                 >
                   {deletingId === p.id ? <RefreshCw size={12} className="animate-spin" /> : <Trash2 size={12} />}
                 </button>

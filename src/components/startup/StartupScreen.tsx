@@ -492,7 +492,7 @@ export default function StartupScreen({ onStart, onResumeProject, resuming, resu
                       onClick={(e) => handleDeleteProject(e, p.id)}
                       disabled={deletingId === p.id}
                       title="Delete project"
-                      className="absolute top-2 right-2 w-6 h-6 rounded-full flex items-center justify-center backdrop-blur-sm opacity-0 group-hover:opacity-100 transition-opacity disabled:opacity-60"
+                      className="absolute top-2 right-2 w-6 h-6 rounded-full flex items-center justify-center backdrop-blur-sm opacity-0 group-hover:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100 transition-opacity disabled:opacity-60"
                       style={{ background: "rgba(255,79,112,.25)", border: "1px solid rgba(255,79,112,.5)" }}>
                       {deletingId === p.id
                         ? <RefreshCw size={11} className="animate-spin" color="#FF8FA3" />

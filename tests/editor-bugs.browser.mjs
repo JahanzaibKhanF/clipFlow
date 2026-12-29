@@ -28,6 +28,13 @@ async function open(options = {}) {
 const api = (page, path, body, method = body ? 'POST' : 'GET') => page.evaluate(async ([u, method, b]) => { const r = await fetch(u, { method, ...(b ? { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b) } : {}) }); return { status: r.status, data: await r.json().catch(() => null) }; }, [path, method, body]);
 const account = async (page, name) => { const r = await api(page, '/api/auth/signup', { email: `${name}-${run}@test.invalid`, password: 'password-1' }); assert.equal(r.status, 200); return r.data.user; };
 const texts = (page) => page.locator('.video-text').count(), addText = async (page) => { await page.getByTitle('Text', { exact: true }).first().click(); await page.locator('button:has(svg.lucide-plus)').first().click(); };
+/** Puts files into the private file system and picks them in the Media panel. */
+const give = (page, files) => page.evaluate(async (files) => { const root = await navigator.storage.getDirectory(); for (const [n, b] of files) { const w = await (await root.getFileHandle(n, { create: true })).createWritable(); await w.write(Uint8Array.from(atob(b), (c) => c.charCodeAt(0))); await w.close(); } window.__pick = files.map((f) => f[0]); }, files);
+const bytes = async (...names) => Promise.all(names.map(async (n) => [n, FILES[n] ? (await readFile(FILES[n])).toString('base64') : btoa('nothing')]));
+const importFiles = async (page, ...names) => { await give(page, await bytes(...names)); await page.getByTitle('Media', { exact: true }).first().click(); await page.locator('button:has(svg.lucide-plus)').first().click(); };
+/** How many pixels of the preview have this colour, 0 to 1. */
+const share = (page, [r, g, b]) => page.evaluate(([r, g, b]) => { let best = 0; for (const c of document.querySelectorAll('canvas')) { if (c.width < 200 || c.height < 200) continue; try { const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let n = 0, all = 0; for (let i = 0; i < d.length; i += 40) { all++; if (Math.abs(d[i] - r) < 30 && Math.abs(d[i + 1] - g) < 30 && Math.abs(d[i + 2] - b) < 30) n++; } best = Math.max(best, n / all); } catch {} } return best; }, [r, g, b]);
+const RED = [224, 32, 32], GREEN = [32, 160, 64];
 const ready = (page) => page.getByTitle('Media', { exact: true }).first().waitFor({ timeout: 45000 });
 async function start(page, ratio = '16:9') { const create = page.getByRole('button', { name: 'Create', exact: true }); await page.getByText(/Your projects|Start creating/).first().waitFor(); if (await create.count()) await create.click(); await page.getByText('New composition', { exact: true }).click(); await page.getByRole('button', { name: new RegExp('^' + ratio) }).click(); await page.getByRole('button', { name: 'Create Project' }).click(); }
 /** An account in an empty new project. */
@@ -85,6 +92,23 @@ try {
     await page.getByRole('button', { name: 'Sign in' }).first().click(); await page.locator('form input[type=email]').fill(page.user.email); await page.locator('form input[type=password]').fill('password-1'); await page.locator('form button[type=submit]').click(); await until(async () => (await project(page, id)).texts.length === 3, 'saved after signing in again');
     // The check of the session fails once: told, tried again, and saving starts by itself.
     let down = true; await page.route('**/api/auth/me', (r) => (down ? r.fulfill({ status: 503, json: {} }) : r.continue())); await page.goto(base + '/editor'); await page.getByText(/Could not check your sign-in/).waitFor(); await page.screenshot({ path: `${out}/session.png` }); down = false; await page.getByText('Sign out').waitFor({ timeout: 15000 });
+  }),
+  section('media', async () => {
+    const page = await editor('media', { ratio: 'Original' });
+    await importFiles(page, 'song.mp3', 'broken.mp4', 'port.mp4', 'land.mp4'); await page.getByText(/audio files are not supported yet/).waitFor(); await page.getByText(/"broken.mp4" could not be read/).waitFor();
+    const id = await saved(page), json = await project(page, id); assert.deepEqual(json.clips.map((c) => c.sourceFileName), ['port.mp4', 'land.mp4']); assert.deepEqual(json.primaryVideoDimensions, { width: 360, height: 640 }, 'the first video decides the size');
+    const short = await editor('short'); await importFiles(short, 'land.mp4'); const time = (await project(short, await saved(short))).totalTime; assert.ok(time > 3.9 && time < 4.2, `a 4 s video makes a 4 s project, not ${time}`); assert.deepEqual([...page.errors, ...short.errors], []);
+  }), section('restore', async () => {
+    const page = await editor('restore', { ratio: 'Original' }); await importFiles(page, 'port.mp4'); await saved(page); await importFiles(page, 'red.png'); await page.waitForTimeout(500); const id = await saved(page), size = (p = page) => p.evaluate(() => { const c = [...document.querySelectorAll('canvas')].filter((x) => x.width > 200 && x.height > 200)[0]; return !!c && c.height > c.width; });
+    await until(async () => (await share(page, RED)) > .01, 'the image is drawn'); assert.equal(await size(), true);
+    await page.reload(); await ready(page); await until(async () => (await share(page, RED)) > .01 || share(page, RED), 'the image is drawn after a reload'); await until(async () => (await share(page, GREEN)) > .2 || share(page, GREEN), 'the video too'); assert.equal(await size(), true); await page.screenshot({ path: `${out}/restore.png` });
+    // Another browser: no file is known. The layout stays, a wrong file is explained, the right ones link.
+    const far = await open(); await far.context().addCookies(await page.context().cookies()); await far.goto(`${base}/editor?project=${id}`); await far.getByText('Locate files').waitFor(); await until(() => size(far), 'still upright without the file');
+    await give(far, await bytes('land.mp4')); await far.getByText('Locate files').click(); await far.getByText(/No file was linked/).waitFor(); await far.screenshot({ path: `${out}/relink.png` });
+    await give(far, await bytes('port.mp4', 'red.png')); await far.getByText('Locate files').click(); await until(async () => (await share(far, RED)) > .01 && (await share(far, GREEN)) > .2, 'linked again'); assert.deepEqual([...page.errors, ...far.errors], []);
+  }), section('phone', async () => {
+    const page = await open({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true }); await account(page, 'phone'); for (let i = 0; i < 3; i++) await api(page, '/api/projects', { projectJson: {} }); assert.equal((await api(page, '/api/projects', { projectJson: {} })).status, 403);
+    await page.reload(); await page.getByText('Your projects').waitFor(); const bin = page.getByTitle('Delete project').first(); await bin.waitFor(); await until(async () => (await bin.evaluate((e) => getComputedStyle(e).opacity)) === '1', 'the delete button can be seen without a mouse'); await page.screenshot({ path: `${out}/phone.png` }); await bin.tap(); await until(async () => (await api(page, '/api/projects')).data.projects.length === 2, 'deleted');
   }),
   // next section
   ]);

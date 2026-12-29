@@ -10,6 +10,7 @@ export const addClipToTimeline = ({
   setPrimaryVideoDimensions,
   setAudioDetails,
   startAt,
+  fitTotal,
 }: {
   video: { video: File; name: string };
   clipsDetails: Array<ClipDetails>;
@@ -27,6 +28,8 @@ export const addClipToTimeline = ({
   // of stacking one after another. When omitted, falls back to the last
   // clip's end time from `clipsDetails` (correct for single-file imports).
   startAt?: number;
+  /** Nothing else is in the project: it becomes as long as this clip. */
+  fitTotal?: boolean;
 }): Promise<number> => {
   return new Promise((resolve) => {
     const objectUrl = URL.createObjectURL(video.video);
@@ -44,7 +47,8 @@ export const addClipToTimeline = ({
         0
       );
 
-      if (clipsDetails.length === 0) {
+      // The first clip decides the size, not the last one of a batch.
+      if (clipsDetails.length === 0 && !startAt) {
         setPrimaryVideoDimensions({ width, height });
       }
 
@@ -80,7 +84,8 @@ export const addClipToTimeline = ({
       };
 
       setClipsDetails(prev => [...prev, newClip]);
-      setTotalTime(prev => Math.max(prev, maxEnd + duration));
+      // An empty project is 5 s long only so that it has a timeline; keeping that would add black to a shorter video.
+      setTotalTime(prev => (fitTotal ? maxEnd + duration : Math.max(prev, maxEnd + duration)));
 
       // Create matching audio track entry
       if (setAudioDetails) {
@@ -106,7 +111,7 @@ export const addClipToTimeline = ({
     videoEl.onerror = () => {
       URL.revokeObjectURL(objectUrl);
       videoEl.remove();
-      toast.error("Failed to load video metadata.");
+      toast.error(`"${video.video.name}" could not be read as a video.`);
       resolve(startAt ?? clipsDetails.reduce((max, clip) => Math.max(max, clip.endPosition ?? 0), 0));
     };
   });

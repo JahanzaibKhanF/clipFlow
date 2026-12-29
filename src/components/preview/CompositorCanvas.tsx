@@ -291,7 +291,7 @@ export default function CompositorCanvas({ width, height, onTimeUpdate, onEngine
   useEffect(() => {
     drawFrame();
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [textsDetails, imagesDetails, blursDetails, shapesDetails, brushesDetails, generatedCanvasesDetails]);
+  }, [textsDetails, imagesDetails, imageRefs, blursDetails, shapesDetails, brushesDetails, generatedCanvasesDetails]);
 
   return (
     <canvas

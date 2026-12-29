@@ -445,7 +445,7 @@ export interface AppContextType {
   mediaPath: string;
   setMediaPath: React.Dispatch<React.SetStateAction<string>>;
   imageRefs: Record<string, HTMLImageElement | null>;
-  setImageRefs: React.Dispatch<React.SetStateAction<Record<number, HTMLImageElement | null>>>;
+  setImageRefs: React.Dispatch<React.SetStateAction<Record<string, HTMLImageElement | null>>>;
   isMediaImporting: boolean;
   setIsMediaImporting: React.Dispatch<React.SetStateAction<boolean>>;
   mediaImportError: string;

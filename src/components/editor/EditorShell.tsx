@@ -23,10 +23,23 @@ import { Template } from "../../utils/templates";
 export default function EditorShell({ pendingTemplate }: { pendingTemplate?: Template }) {
   const {
     isMediaImporting, isShowProcessedVideo, setIsShowProcessedVideo,
-    isCompositionSettingsOpen, videos,
+    isCompositionSettingsOpen, videos, imagesDetails, imageRefs, setImageRefs,
   } = useAppDetailsContext();
 
   useBgRemovedRestore();
+
+  // The canvas draws images from loaded elements. The import makes them; images of a reopened or relinked
+  // project have only a source, so they are loaded here.
+  useEffect(() => {
+    let cancelled = false;
+    for (const { id, src } of imagesDetails) {
+      if (!src || imageRefs[id]) continue;
+      const el = new Image();
+      el.onload = () => { if (!cancelled) setImageRefs(prev => (prev[id] ? prev : { ...prev, [id]: el })); };
+      el.src = src;
+    }
+    return () => { cancelled = true; };
+  }, [imagesDetails, imageRefs, setImageRefs]);
 
   const isNarrow = useIsMobile(768);
   const isTouch = useIsTouch();

@@ -5,7 +5,8 @@ import dynamic from "next/dynamic";
 import EnhancePanel from "./EnhancePanel";
 import { v4 as uuidv4 } from "uuid";
 import { measureWrappedTextHeight } from "../../utils/measureText";
-import { useAppDetailsContext } from "../../context/useAppContext";
+import { toast } from "react-toastify";
+import { EMPTY_PROJECT_SECONDS, useAppDetailsContext } from "../../context/useAppContext";
 import { addClipToTimeline } from "../../utils/addClipToTimeline";
 import { deleteVideo } from "../../utils/deleteVideo";
 import { splitLayer } from "../../utils/splitLayer";
@@ -38,7 +39,7 @@ export default function MediaPanel({ activeTab, pendingTemplate }: { activeTab: 
     imagesDetails, setImagesDetails, setSelectedImageID, imageRefs, setImageRefs,
     textsDetails, setTextsDetails, setSelectedTextId, selectedTextId,
     blursDetails, setBlursDetails, setSelectedBlurId, selectedBlurId, selectedImageID, totalTime, containerDimenions, currentTime,
-    setMediaImportError, activeTemplate, selectedClipId,
+    activeTemplate, selectedClipId,
     generatedCanvasesDetails, setGeneratedCanvasesDetails, selectedGeneratedCanvasId, setSelectedGeneratedCanvasId,
   } = app;
 
@@ -76,8 +77,6 @@ export default function MediaPanel({ activeTab, pendingTemplate }: { activeTab: 
   };
 
   const ingestFiles = (files: File[]) => {
-    const newImages = [...imagesDetails];
-    const newRefs = { ...imageRefs };
     const videoQueue: { file: File; index: number }[] = [];
 
     files.forEach((file, index) => {
@@ -115,43 +114,45 @@ export default function MediaPanel({ activeTab, pendingTemplate }: { activeTab: 
         const imgEl = new Image();
         imgEl.src = URL.createObjectURL(file);
         imgEl.onload = () => {
-          newRefs[id] = imgEl;
-          const reader = new FileReader();
-          reader.onload = () => {
+          {
             // `totalTime` is still 0 for the very first import into a brand-new
             // project — endTime:0 would make the image immediately invisible
             // (a zero-length active range). Fall back to a real 5s duration.
             const imgDuration = totalTime > 0 ? totalTime : 5;
-            newImages.push({ id, src: imgEl.src, image: file, sourceFileName: file.name, opacity: 1, imageX: placementIndex * 40, imageY: placementIndex * 30, width: imgEl.width, height: imgEl.height, scaleX: .4, scaleY: .4, startTime: 0, endTime: imgDuration, animation: "none", zIndex });
-            setImagesDetails([...newImages]);
-            setImageRefs({ ...newRefs });
+            const image = { id, src: imgEl.src, image: file, sourceFileName: file.name, opacity: 1, imageX: placementIndex * 40, imageY: placementIndex * 30, width: imgEl.width, height: imgEl.height, scaleX: .4, scaleY: .4, startTime: 0, endTime: imgDuration, animation: "none", zIndex };
+            // Added to what is there now: something else may have changed while the file was read.
+            setImagesDetails(prev => [...prev, image]);
+            setImageRefs(prev => ({ ...prev, [id]: imgEl }));
             setSelectedImageID(id);
             setTotalTime(prev => Math.max(prev, imgDuration));
-          };
-          reader.readAsDataURL(file);
+          }
         };
+        imgEl.onerror = () => { URL.revokeObjectURL(imgEl.src); toast.error(`"${file.name}" could not be read as an image.`); };
       } else {
-        setMediaImportError(`"${file.name}" isn't a supported video or image file.`);
+        toast.error(file.type.startsWith("audio/") ? `"${file.name}" was not added: audio files are not supported yet. The sound of a video is.` : `"${file.name}" was not added: it is not a supported video or image file.`);
       }
     });
 
     if (videoQueue.length > 0) {
-      setMediaImportError("");
       // Sequential, not parallel: each clip's placement depends on the
       // previous one's resolved end time, so we chain them instead of
       // firing addClipToTimeline for every file off the same stale
       // clipsDetails snapshot (which would make every clip in a multi-file
       // select land at the same spot instead of stacking one after another).
       let cursor = clipsDetails.reduce((max, c) => Math.max(max, c.endPosition ?? 0), 0);
+      const empty = totalTime === EMPTY_PROJECT_SECONDS && videoQueue.length === files.length
+        && [clipsDetails, textsDetails, imagesDetails, blursDetails, app.shapesDetails, app.brushesDetails, generatedCanvasesDetails].every(l => l.length === 0);
       (async () => {
         for (const { file, index } of videoQueue) {
           const vName = `video${Date.now()}_${index}`;
           const newVid = { video: file, name: vName };
           setVideos(prev => [...prev, newVid]);
-          cursor = await addClipToTimeline({
+          const end = await addClipToTimeline({
             video: newVid, setTotalTime, clipsDetails, setClipsDetails,
-            setPrimaryVideoDimensions, setAudioDetails, startAt: cursor,
+            setPrimaryVideoDimensions, setAudioDetails, startAt: cursor, fitTotal: empty && cursor === 0,
           });
+          if (end === cursor) setVideos(prev => prev.filter(v => v.name !== vName)); // unreadable
+          cursor = end;
         }
       })();
     }

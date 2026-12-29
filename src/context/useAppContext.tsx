@@ -10,6 +10,7 @@ import {
   GeneratedCanvasDetails, ImageDetails, LayerOrder, RenderJob, ShapeDetails, TextDetails, TransitionFrame,
 } from "../types/types";
 
+export const EMPTY_PROJECT_SECONDS = 5;
 export const AppContext = createContext<AppContextType | null>(null);
 
 export const AppContextProvider = ({ children }: { children: React.ReactNode }) => {
@@ -61,7 +62,7 @@ export const AppContextProvider = ({ children }: { children: React.ReactNode }) 
   // template always overwrites this with the real value right after. The
   // Composition Settings duration field can both raise and lower this
   // (lowering is floored at the current content's own end, if any).
-  const [totalTime, setTotalTime] = useState(5);
+  const [totalTime, setTotalTime] = useState(EMPTY_PROJECT_SECONDS);
   const [seekTime, setSeekTime] = useState(0);
   const [fps, setFps] = useState<number | null>(null);
   const [jumpTo, setJumpTo] = useState(0);

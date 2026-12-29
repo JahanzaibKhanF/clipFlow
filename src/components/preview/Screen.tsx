@@ -26,7 +26,7 @@ export default function Screen() {
   const {
     previewScale, setPreviewScale,
     primaryVideoDimensions, containerDimenions, setContainerDimenions,
-    videos, isShowProcessedVideo,
+    videos, clipsDetails, isShowProcessedVideo,
     selectedAspectRatio, setCurrentTime, setSeekTime,
     setFps, activeTemplate,
     textsDetails, imagesDetails, blursDetails, shapesDetails, brushesDetails, generatedCanvasesDetails,
@@ -41,7 +41,8 @@ export default function Screen() {
 
   // ── Container dimensions from aspect ratio ────────────────────────
   useEffect(() => {
-    if (videos.length === 0) {
+    // Clips without their file (not linked yet) still decide the size, or the layout would change.
+    if (videos.length === 0 && !(clipsDetails.length > 0 && primaryVideoDimensions.width > 0)) {
       // No video yet — still honour an explicitly chosen aspect ratio
       // (blank vertical composition, text-only template) instead of always
       // forcing 16:9. "original" has no video to derive from, but a plain
@@ -70,7 +71,7 @@ export default function Screen() {
       case "3:4":  ch = vw * (4 / 3); break;
     }
     setContainerDimenions({ width: Math.round(cw), height: Math.round(ch) });
-  }, [selectedAspectRatio, primaryVideoDimensions, videos.length]);
+  }, [selectedAspectRatio, primaryVideoDimensions, videos.length, clipsDetails.length > 0]);
 
   // ── Auto-fit preview scale ─────────────────────────────────────────
   useEffect(() => {
