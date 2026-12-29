@@ -1,0 +1,27 @@
+// Encoder benchmark, no model calls: draws 90 frames, encodes and decodes them, counts pixels that are clearly wrong where the picture is flat.
+//   PLAYWRIGHT_MODULE=... BASE_URL=http://localhost:3000 node encoders.mjs <drawing.js> <configs.json> <out.json>
+// configs.json: [{"name":"now","codec":"avc1.42001f","scalabilityMode":"L1T2","key":10}, ...]
+const {chromium}=await import(process.env.PLAYWRIGHT_MODULE||'playwright');import {readFileSync,writeFileSync} from 'node:fs';import {createRequire} from 'node:module';
+const R=new URL('../../../../',import.meta.url).pathname,ts=createRequire(R+'x.js')('typescript');
+const src=ts.transpileModule(readFileSync(R+'src/utils/ai/generatedCanvasSandbox.ts','utf8'),{compilerOptions:{target:99,module:99}}).outputText;const {buildIframeSrcDoc}=await import('data:text/javascript;base64,'+Buffer.from(src).toString('base64'));
+const code=readFileSync(process.argv[2],'utf8'),configs=JSON.parse(readFileSync(process.argv[3],'utf8')),out=process.argv[4];
+const b=await chromium.launch({executablePath:'/bin/google-chrome',args:process.argv[5]?.split(' ')??[]}),p=await b.newPage();p.on('console',m=>m.type()==='error'&&console.log('!',m.text().slice(0,150)));await p.goto((process.env.BASE_URL||'http://localhost:3000')+'/api/ai/graphics-agent');
+const res=await p.evaluate(async({doc,code,configs})=>{
+ const f=document.createElement('iframe');f.setAttribute('sandbox','allow-scripts');const pend=new Map();let id=1,ready;const r0=new Promise(r=>ready=r);addEventListener('message',e=>{if(e.data.ready)ready();pend.get(e.data.rid)?.(e.data);});f.srcdoc=doc;document.body.append(f);await r0;
+ const call=m=>new Promise(r=>{pend.set(id,r);f.contentWindow.postMessage({...m,rid:id++},'*');});await call({cmd:'load',code});
+ const W=1280,H=720,N=90,FPS=30,bmps=[],srcPx=[];const c=new OffscreenCanvas(W,H),x=c.getContext('2d',{willReadFrequently:true});
+ for(let i=0;i<N;i++){const r=await call({cmd:'render',t:i/FPS%3,ow:W,oh:H});if(!r.ok)throw Error(r.error);x.fillStyle='#000';x.fillRect(0,0,W,H);x.drawImage(r.bmp,0,0);bmps.push(await createImageBitmap(c));if(i%6===3)srcPx[i]=x.getImageData(0,0,W,H).data;}
+ // A speck: a clear error where the source is flat (its 9x9 neighbourhood hardly varies).
+ const flat={};for(const i in srcPx){const d=srcPx[i],g=new Uint8Array(W*H);for(let k=0;k<W*H;k++)g[k]=(d[k*4]*3+d[k*4+1]*6+d[k*4+2])/10;const m=new Uint8Array(W*H);for(let y=16;y<H-16;y++)for(let X=16;X<W-16;X++){let lo=255,hi=0;for(let j=-16;j<=16;j+=4)for(let k=-16;k<=16;k+=4){const v=g[(y+j)*W+X+k];if(v<lo)lo=v;if(v>hi)hi=v;}m[y*W+X]=hi-lo<14?1:0;}flat[i]=m;}
+ const rows=[];
+ for(const cfg of configs){const {name,...e}=cfg,row={name};try{
+  const full={width:W,height:H,framerate:FPS,bitrate:5529600,hardwareAcceleration:'prefer-software',...e},quant=full.q;delete full.q;const key=full.key??60;delete full.key;
+  const s=await VideoEncoder.isConfigSupported(full);if(!s.supported){row.error='unsupported';rows.push(row);continue;}
+  const chunks=[];let desc;const enc=new VideoEncoder({output:(k,m)=>{chunks.push(k);if(m?.decoderConfig)desc=m.decoderConfig;},error:e=>row.error=e.message});enc.configure(full);const t0=performance.now();
+  for(let i=0;i<N;i++){const v=new VideoFrame(bmps[i],{timestamp:Math.round(i/FPS*1e6)});enc.encode(v,{keyFrame:i%key===0,...(quant!==undefined?{avc:{quantizer:quant},vp9:{quantizer:quant}}:{})});v.close();while(enc.encodeQueueSize>3)await new Promise(r=>setTimeout(r,1));}
+  await enc.flush();row.ms=Math.round(performance.now()-t0);row.kbps=Math.round(chunks.reduce((a,k)=>a+k.byteLength,0)*8/(N/FPS)/1000);
+  let specks=0,worst=0,sum=0,n=0,i=0;const jobs=[];const dec=new VideoDecoder({output:v=>{const i=Math.round(v.timestamp/1e6*FPS);if(srcPx[i]){x.drawImage(v,0,0,W,H);if(i===45){(window.shots??=[]).push([name,c.transferToImageBitmap?null:null]);const z=new OffscreenCanvas(W,H);z.getContext('2d').drawImage(v,0,0,W,H);window.shots.at(-1)[1]=z;}const d=x.getImageData(0,0,W,H).data,s=srcPx[i],m=flat[i];let cnt=0;for(let k=0;k<W*H;k++){const e=Math.max(Math.abs(d[k*4]-s[k*4]),Math.abs(d[k*4+1]-s[k*4+1]),Math.abs(d[k*4+2]-s[k*4+2]));sum+=e;if(m[k]&&e>20)cnt++;}specks+=cnt;worst=Math.max(worst,cnt);n++;}v.close();},error:e=>row.error=e.message});
+  dec.configure(desc);for(const k of chunks)dec.decode(k);await dec.flush();row.specksPerFrame=Math.round(specks/n);row.worst=worst;row.meanErr=+(sum/n/W/H).toFixed(2);
+ }catch(e){row.error=String(e).slice(0,120);}rows.push(row);}
+ const all=[['source',bmps[45]],...(window.shots??[])],o=new OffscreenCanvas(1520,all.length*460),q=o.getContext('2d');q.font='20px Arial';all.forEach(([n,im],k)=>{q.imageSmoothingEnabled=false;q.drawImage(im,200,380,380,230,0,k*460,760,460);const a=new OffscreenCanvas(380,230),y=a.getContext('2d');y.drawImage(im,200,380,380,230,0,0,380,230);const d=y.getImageData(0,0,380,230);y.drawImage(bmps[45],200,380,380,230,0,0,380,230);const e=y.getImageData(0,0,380,230);for(let i=0;i<d.data.length;i++)if(i%4<3)d.data[i]=Math.min(255,Math.max(0,Math.abs(d.data[i]-e.data[i])-6)*6);y.putImageData(d,0,0);q.drawImage(a,0,0,380,230,760,k*460,760,460);q.fillStyle='red';q.fillText(n,10,k*460+24);});const bl=await o.convertToBlob();const buf=new Uint8Array(await bl.arrayBuffer());let st='';for(const v of buf)st+=String.fromCharCode(v);return {rows,png:btoa(st)};},{doc:buildIframeSrcDoc(640,360),code,configs});
+writeFileSync((out||'x')+'.png',Buffer.from(res.png,'base64'));console.table(res.rows);if(out)writeFileSync(out,JSON.stringify(res,null,1));await b.close();

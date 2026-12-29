@@ -21,6 +21,8 @@ It creates by code, not by generating pixels. No clipart, no fixed subjects, no 
   (`src/utils/ai/geminiFree.ts`, `src/server/ai/geminiQuota.ts`). OpenRouter `:free` models still work.
 - **Sandbox**: generated code runs in a Worker inside an opaque-origin iframe, without network or DOM.
 - **Timeline layer**: generated graphics can be moved, trimmed, resized, rotated, reordered, saved and exported.
+- **AI Animate** (`feat/ai-animate`): the same loop as a panel inside the editor, with "change it" and transparent
+  backgrounds. See [docs/ai-audit/ai-animate](docs/ai-audit/ai-animate/README.md).
 - **Tests**: unit tests without network, and browser tests of the real editor with fake replies.
 
 ## What did not work, and why
@@ -67,17 +69,16 @@ call logs: [docs/ai-audit/graphics-gemini](docs/ai-audit/graphics-gemini/README.
 
 ## Open problems
 1. The reviewer misjudges small movements: it called moving bubbles and fins static. Fixes are therefore often pointless.
-2. Tails and limbs made of joined pieces show kinks. `feat/ai-animate` adds general advice against this.
+2. Tails and limbs made of joined pieces show kinks. This branch adds general advice against it. LIVE_TAIL
 3. Exported videos keep small dark specks behind moving drawings. The cause is the software H.264 encoder, not the
-   drawing. `feat/ai-animate` reduces them by about 70%.
+   drawing. This branch reduces them by about 70%.
 4. One drawing takes 2 to 6 minutes, a full run 15 to 45 minutes, and Google is sometimes busy.
-5. Undo within 0.6 s of an edit also removes the step before. Fixed on `feat/ai-animate`.
+5. After importing a video the paused preview stays black until the playhead moves. Also on `main`, not fixed.
 6. Each request was run once. The scores say nothing yet about how steady the results are.
 
 ## Next steps, in this order
 1. Set up the new computer (below), run the unit tests, `tsc` and the browser tests.
-2. Continue on `feat/ai-animate`, which contains this branch: read `docs/ai-audit/ai-animate/README.md`
-   and try the "AI Animate" panel in the editor.
+2. Read `docs/ai-audit/ai-animate/README.md` and try the "AI Animate" panel in the editor.
 3. Give the reviewer measured movement next to the pictures (which parts moved, and how far), so that it stops calling
    moving parts static. `app/experiments/graphics-agent/measure.ts` on `feat/graphics-agent-quality` is a start.
 4. Repeat the cat with one fix until a fix is accepted or rejected live. Then the bird and the car.
@@ -101,7 +102,7 @@ call logs: [docs/ai-audit/graphics-gemini](docs/ai-audit/graphics-gemini/README.
 2. Get the code. A plain clone brings every pushed branch:
    ```sh
    git clone https://github.com/JahanzaibKhanF/clipFlow.git && cd clipFlow
-   git switch feat/graphics-agent-loop     # or the branch named in "Next steps"
+   git switch feat/ai-animate              # contains feat/graphics-agent-loop
    npm ci
    ```
 3. Create `.env.development.local` in the project folder. It is ignored by Git and must stay that way. Names:

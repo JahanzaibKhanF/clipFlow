@@ -1,3 +1,16 @@
+## 2026-12-29: AI Animate inside the editor (branch `feat/ai-animate`)
+
+- New development-only panel "AI Animate" in `/editor`: describe an animation, watch it being made, add it at the
+  playhead, or change a graphic that is on the timeline. It uses the existing loop, routes, sandbox and layer.
+- "Background: None" draws only the subject on a transparent canvas, to lie over a video.
+- Default writers: `gemini-4-hydrogen`, `gemini-3.8-flash`, `gemini-3.6-flash`, `gemini-helium`. Reviewer:
+  `gemini-3.5-flash-lite`. The writer is asked for one smooth tapered outline for long parts.
+- Exported drawings have about 70% fewer specks. The cause is Chrome's software H.264 encoder. Exports of footage
+  only are unchanged.
+- Undo within 0.6 s of an edit no longer removes the step before as well.
+LIVE_PROGRESS
+- Details, measurements and limits: `docs/ai-audit/ai-animate/README.md`.
+
 ## 2026-12-29: Gemini free tier in the graphics loop (branch `feat/graphics-agent-loop`)
 
 - The loop now draws three different versions, checks each one blind, ranks them, and tries at most three small

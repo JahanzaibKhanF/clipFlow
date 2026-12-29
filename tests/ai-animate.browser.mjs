@@ -1,6 +1,6 @@
 // AI Animate in the real editor: real Chrome, real sandbox. Model replies and the account are fake.
 //   PLAYWRIGHT_MODULE=.../playwright/index.mjs BASE_URL=http://localhost:3000 node tests/ai-animate.browser.mjs
-// ONLY=flow,change,errors,mobile,transparent,specks picks sections.
+// ONLY=flow,change,errors,mobile,transparent,video,specks picks sections.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { mkdir } from 'node:fs/promises';
@@ -22,12 +22,13 @@ async function start(page) {
   await page.getByRole('button', { name: /^16:9/ }).click(); await page.getByRole('button', { name: 'Create Project' }).click();
 }
 /** `ai.reply(path, body)` may take over; `ai.delay` slows every reply. `store.json` is the saved project. */
-async function open({ device = { viewport: { width: 1440, height: 1000 } }, store = {}, resume = false } = {}) {
+async function open({ device = { viewport: { width: 1440, height: 1000 } }, store = {}, resume = false, picker = true } = {}) {
   const context = await browser.newContext({ ...device, acceptDownloads: true }), page = await context.newPage(); page.setDefaultTimeout(30000);
   const ai = { delay: 150, calls: [], reply: () => undefined }, errors = []; let written = 0;
   page.on('pageerror', (e) => errors.push(e.message));
   // OLD_ENCODER=1: export the way it was before (no temporal layers, a keyframe every 2 s), to see what the specks test measures.
   if (process.env.OLD_ENCODER) await page.addInitScript(() => { const real = VideoEncoder.isConfigSupported.bind(VideoEncoder); VideoEncoder.isConfigSupported = (c) => (c.scalabilityMode ? Promise.resolve({ supported: false }) : real(c)); const post = Worker.prototype.postMessage; let n = 0; Worker.prototype.postMessage = function (m, t) { if (m?.type === 'frame') m.keyFrame = n++ % 60 === 0; return post.call(this, m, t); }; });
+  if (!picker) await page.addInitScript(() => { delete window.showOpenFilePicker; }); // a plain file input instead of the system dialog
   await page.route('**/api/auth/me', (r) => r.fulfill({ json: { user: { id: 'u', email: 'test@example.com', displayName: 'Test' } } }));
   await page.route(/\/api\/projects(\/p1)?$/, (r) => {
     const m = r.request().method(); if (m !== 'GET') { const p = r.request().postDataJSON(); store.ratio = p.aspectRatio ?? store.ratio; store.json = p.projectJson ?? store.json; }
@@ -150,6 +151,19 @@ try {
     // Asked twice, it still paints a backdrop: kept, and the user is told.
     ai.reply = () => undefined; await make(page, 'a ball', 'Fast'); await page.getByText('The AI drew a background although none was asked for.').waitFor(); assert.equal(await page.getByRole('radio').count(), 2);
     assert.deepEqual(errors, []); await page.context().close();
+  }), section('video', async () => {
+    // A transparent drawing over the user's own video, with a real imported file.
+    const src = `${out}/own.mp4`; execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'color=c=0x20a050:s=1280x720:r=30:d=4', '-pix_fmt', 'yuv420p', src]);
+    const { page, ai, errors } = await open({ picker: false }); const pick = page.waitForEvent('filechooser'); await page.getByText('Import your media').click(); await (await pick).setFiles(src);
+    await page.getByText('own.mp4').first().waitFor();
+    const ball = '250,120,20', at = (file, x, y) => [...execFileSync('ffmpeg', ['-v', 'error', '-ss', '1', '-i', file, '-frames:v', '1', '-vf', `crop=2:2:${x}:${y}`, '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-']).subarray(0, 3)].join();
+    // The preview plays video in its own element, so the colour is read from the screen.
+    const box = await page.locator('canvas').evaluateAll((all) => { const r = all.find((c) => c.width === 1280 && c.height === 720).getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height }; });
+    const seen = async (x, y) => [...execFileSync('ffmpeg', ['-v', 'error', '-i', '-', '-vf', `crop=2:2:${Math.round(box.x + x / 1280 * box.w)}:${Math.round(box.y + y / 720 * box.h)}`, '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'], { input: await page.screenshot() }).subarray(0, 3)].join();
+    let base; await until(async () => { await page.getByTitle(/Next frame|Step forward/i).first().click(); await page.waitForTimeout(300); base = await seen(60, 60); return Number(base.split(',')[1]) > 100 || base; }, 'the video is in the preview');
+    await page.getByTitle('AI Animate', { exact: true }).click(); ai.reply = (p) => (p === '' ? { json: { code: BALL, apiCalls: 1 } } : undefined); await page.getByLabel('Background').selectOption('none'); await page.getByLabel('Duration').selectOption('3'); await make(page, 'a ball', 'Fast'); await page.getByText('The reviewer sees').waitFor(); assert.equal(ai.calls.length, 2);
+    await page.getByRole('button', { name: 'Add to timeline' }).click(); await until(async () => near(await seen(640, 360), ball) || seen(640, 360), 'the subject is on the video'); assert.ok(near(await seen(60, 60), base), 'the video shows around it'); await page.screenshot({ path: `${out}/over-video.png` });
+    const file = await exportFile(page, 'over-video'); assert.ok(near(at(file, 640, 360), ball) && near(at(file, 60, 60), base), `exported: ${at(file, 640, 360)} and ${at(file, 60, 60)}`); assert.deepEqual(errors, []); await page.context().close();
   }), section('specks', async () => {
     // Exported frames against the same frames before encoding. A speck is a clear error where the picture itself is smooth.
     const { page, ai } = await open(); ai.reply = (p) => (p === '' ? { json: { code: SWING, apiCalls: 1 } } : undefined); await page.getByTitle('AI Animate', { exact: true }).click(); await page.getByLabel('Duration').selectOption('3'); await make(page, 'x', 'Fast');

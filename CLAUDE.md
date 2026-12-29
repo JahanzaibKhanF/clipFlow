@@ -66,6 +66,11 @@ Graphics agent (page: `/experiments/graphics-agent`)
 - `app/api/ai/graphics-agent/shared.ts`: limits, default model, helper description, `localOnly` guard
 - `app/experiments/graphics-agent/page.tsx`: generate, preview, up to 3 rounds, "Add to timeline"
 
+AI Animate (panel in `/editor`, development only)
+- `src/utils/ai/animateJob.ts`: the job outside React: make, change, cancel, error sentences. No network or DOM code
+- `src/utils/ai/animateBrowser.ts`: its fetch, sandbox rendering and tab storage
+- `src/components/panels/AiAnimatePanel.tsx`: the panel
+
 Sandbox
 - `src/utils/ai/generatedCanvasSandbox.ts`: Worker in an opaque-origin iframe, no network or DOM, 1.5 s per frame, code written for 640x360
 - `src/utils/ai/generatedCanvasBitmapCache.ts`: the one place that closes frame bitmaps
@@ -102,6 +107,8 @@ Providers
   `graphics-agent/shared.ts`). See `docs/ai-audit/graphics-writers/README.md`.
 - A model must be listed in `GEMINI_MODELS` or `OPENROUTER_MODELS` to appear on the page.
 - Plan live calls and count them, failed ones too. The free tiers stop with HTTP 429.
+- Export: drawings use two temporal layers and frequent keyframes (`drawn` in `videoCodecSelect.ts`), because the
+  software H.264 encoder leaves specks. Footage-only exports are unchanged. See `docs/ai-audit/ai-animate/README.md`.
 - Valid code or JSON is not a good picture. Look at the rendered frames before judging.
 
 ## Tests
@@ -118,5 +125,6 @@ PLAYWRIGHT_MODULE=/tmp/clipflow-test-tools/node_modules/playwright/index.mjs \
 BASE_URL=http://localhost:3000 node tests/ai-generated-canvas.browser.mjs
 ```
 - `ONLY=core,portrait,errors,stacking,authoring` picks sections. All five pass. Run them side by side to save time.
+- `tests/ai-animate.browser.mjs`: `ONLY=flow,change,errors,mobile,transparent,video,specks`. Fake replies.
 - `ai-live.mjs`, `ai-real-video.browser.mjs`, `ai-inference-bench.mjs` and `scripts/ai-*benchmark.mjs`
   make real model calls. Run them only on purpose.
