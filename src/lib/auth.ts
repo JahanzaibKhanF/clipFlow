@@ -22,7 +22,8 @@ function getSecret(): string {
 }
 
 export function signSession(payload: SessionPayload): string {
-  return jwt.sign(payload, getSecret(), { expiresIn: SESSION_TTL_SECONDS });
+  // The random id keeps two sign-ins in the same second apart; `sessions.token_hash` is unique.
+  return jwt.sign(payload, getSecret(), { expiresIn: SESSION_TTL_SECONDS, jwtid: crypto.randomUUID() });
 }
 
 export function verifySession(token: string): SessionPayload | null {
