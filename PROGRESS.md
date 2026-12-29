@@ -7,6 +7,8 @@
 - The saving rules are now in `src/utils/projectSaver.ts`, without React, with unit tests.
 - Exported videos: the last 5 stay in the browser. ClipFlow asks before an old one is removed, shows the space used, has
   "Delete all" and warns when space is low.
+- Wrong passwords are limited for users and the admin, per account and per address, counted in the database
+  (`src/lib/loginLimit.ts`, new table `login_attempts`). Owner's own test on localhost passed: sign up, sign in, save, reload.
 - All bugs, open ones too, with choices and test results: `docs/ai-audit/editor-bugs/README.md`.
 
 ## 2026-12-29: AI Animate, less waiting (branch `feat/ai-animate`)

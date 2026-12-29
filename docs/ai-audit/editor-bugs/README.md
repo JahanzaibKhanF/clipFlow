@@ -62,9 +62,27 @@ throwaway in-memory Postgres, and every other outgoing request is recorded and a
   drawings. Exports are separated by account from now on; older ones have no owner and stay visible to everybody there.
 
 ## Big changes, only listed
-Limit for wrong passwords, "forgot password", confirming the address at sign-up (without it, somebody can register the
+"Forgot password", confirming the address at sign-up (without it, somebody can register the
 address of another person before that person uses Google), importing audio files, names and pictures for projects,
 relinking a renamed file, a safer admin cookie.
+
+## Sign-in protection (added afterwards)
+Wrong passwords are limited for users and for the admin (`src/lib/loginLimit.ts`):
+
+| Limit | Attempts | Wait |
+| --- | --- | --- |
+| One account from one address | 5 | up to 15 minutes |
+| One address, all accounts | 30 | up to 15 minutes |
+| One account from all addresses | 20 | up to 60 minutes |
+
+- The counts are in the database (new table `login_attempts`), so they hold across restarts and several servers. An attempt is
+  counted before the password is checked, so many guesses at the same moment do not help. Right passwords do not count.
+- The app creates the empty table by itself at its first database request, as it already does for other small changes.
+- Addresses and emails are stored as hashes. An unknown email is limited in the same way as a known one.
+- While the wait lasts, the right password is refused too. Somebody with many addresses can therefore keep an account waiting;
+  existing sessions and Google sign-in go on working. The admin has one shared password, so this can hit the admin page too.
+- The address comes from the header that Netlify sets. On another host it must be checked again (`clientAddress`).
+- Found while testing and fixed: two sign-ins of one account in the same second answered with a server error.
 
 ## Storage of exported videos
 - The browser keeps the last 5 exports per account. Before an export that would remove an old one, ClipFlow names it with
@@ -85,13 +103,13 @@ relinking a renamed file, a safer admin cookie.
 - Audio import only got a clear message. It would be a new feature.
 
 ## Tests
-`tests/project-saver.test.mjs`, `tests/export-storage.test.mjs` and `tests/editor-bugs.browser.mjs` (its header says how to
+`tests/project-saver.test.mjs`, `tests/export-storage.test.mjs`, `tests/login-limit.test.mjs` and `tests/editor-bugs.browser.mjs` (its header says how to
 start it; it refuses a server that does not use the fake database).
 
 | Check | Result |
 | --- | --- |
-| `tsc`, unit suite | Clean, 253 of 253 |
-| `editor-bugs` | 11 of 11 sections |
+| `tsc`, unit suite | Clean, 254 of 254 |
+| `editor-bugs` | 12 of 12 sections |
 | `ai-animate`, `ai-generated-canvas` | 8 of 8 and 5 of 5 sections |
 | `ai-export`, `ai-layout`, `ai-layout-ui`, `ai-parts`, `ai-procedural`, `ai-provider-led`, `ai-render`, `ai-simple`, `ai-video` | Pass, with test videos made for this run |
 | `ai-svg` | Passes sometimes: the test finds two "alert" elements, one from Next.js. Not related to this branch |

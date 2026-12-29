@@ -88,7 +88,7 @@ call logs: [docs/ai-audit/graphics-gemini](docs/ai-audit/graphics-gemini/README.
    At most 12 writer calls, after the daily limit has reset (about 13:00 Pakistan time).
 3. Check by hand what the bug check could not test (real Google sign-in, uploads, phone), then merge `fix/editor-bugs` into
    `feat/ai-animate` when the owner says so.
-4. Open points of the bug check: limit for wrong passwords, forgotten password, confirming addresses.
+4. Open points of the bug check: forgotten password, confirming addresses.
 5. One-prompt assistant with a Simple view and a new design.
 6. Photo and video upload.
 7. 3D with Three.js.
