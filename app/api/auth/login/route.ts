@@ -3,6 +3,7 @@ import bcrypt from "bcryptjs";
 import { sql } from "@/lib/db";
 import { signSession, hashToken, SESSION_COOKIE, SESSION_TTL_SECONDS } from "@/lib/auth";
 import { serverErrorResponse } from "@/lib/apiError";
+import { startLoginAttempt } from "@/lib/loginLimit";
 
 export async function POST(req: NextRequest) {
   try {
@@ -13,6 +14,9 @@ export async function POST(req: NextRequest) {
     if (!email || !password) {
       return NextResponse.json({ error: "Email and password are required." }, { status: 400 });
     }
+
+    const attempt = await startLoginAttempt(req, `user:${email}`);
+    if (attempt.blocked) return attempt.blocked;
 
     const rows = await sql`
       SELECT id, email, password_hash, display_name, created_at FROM users WHERE email = ${email}
@@ -35,6 +39,8 @@ export async function POST(req: NextRequest) {
     if (!valid) {
       return NextResponse.json({ error: "Incorrect email or password." }, { status: 401 });
     }
+
+    await attempt.succeeded();
 
     const token = signSession({ userId: user.id, email: user.email });
     const expiresAt = new Date(Date.now() + SESSION_TTL_SECONDS * 1000);

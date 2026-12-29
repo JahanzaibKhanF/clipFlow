@@ -1,7 +1,7 @@
 // Accounts, saving, reopening, media, export and storage in real Chrome, against the REAL API routes on a throwaway
 // database. Never run it against a server that has real keys; the first check below refuses that.
 //   1. PORT=3199 PGLITE_MODULE=... node tests/support/fake-db.mjs
-//   2. In a copy of the app WITHOUT any .env file: DATABASE_URL=postgresql://t:t@db.test.invalid/t JWT_SECRET=test
+//   2. In a copy of the app WITHOUT any .env file: DATABASE_URL=postgresql://t:t@db.test.invalid/t JWT_SECRET=test ADMIN_PASSWORD=test-admin
 //      CLOUDINARY_CLOUD_NAME=fake CLOUDINARY_API_KEY=fake CLOUDINARY_API_SECRET=fake GOOGLE_CLIENT_ID=fake GOOGLE_CLIENT_SECRET=fake
 //      NODE_OPTIONS="--import <repo>/tests/support/fake-services.mjs" npx next dev -p 3100
 //   3. BASE_URL=http://localhost:3100 PLAYWRIGHT_MODULE=... node tests/editor-bugs.browser.mjs
@@ -20,7 +20,7 @@ const FILES = { 'port.mp4': media('port.mp4', ...video('360x640', '0x20a040', 3)
 async function until(check, what, ms = 20000) { let last; const end = Date.now() + ms; while (Date.now() < end) { last = await check(); if (last === true) return; await new Promise((r) => setTimeout(r, 120)); } assert.fail(`${what}: ${JSON.stringify(last)}`); }
 /** A fresh browser profile. The file picker returns files from the browser's private file system, whose handles behave like real ones. */
 async function open(options = {}) {
-  const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, acceptDownloads: true, ...options }), page = await context.newPage(); page.setDefaultTimeout(20000); page.dialogs = []; page.errors = [];
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, acceptDownloads: true, extraHTTPHeaders: { 'x-nf-client-connection-ip': 'browser-' + run }, ...options }), page = await context.newPage(); page.setDefaultTimeout(20000); page.dialogs = []; page.errors = [];
   page.on('dialog', (d) => { page.dialogs.push(`${d.type()}: ${d.message()}`); d.accept().catch(() => {}); }); page.on('pageerror', (e) => page.errors.push(e.message));
   await page.addInitScript(() => { window.showOpenFilePicker = async () => { const root = await navigator.storage.getDirectory(); return Promise.all((window.__pick ?? []).map((n) => root.getFileHandle(n))); }; });
   await page.route(/cloudinary\.com|google\.com|googleapis\.com/, (r) => r.abort()); await page.goto(base + '/editor'); return page;
@@ -54,6 +54,8 @@ try {
     const mine = (await api(page, '/api/projects', { projectJson: { clips: [...json.clips, { bgRemoved: { publicId: own } }] } })).data.project.id; await api(page, '/api/projects/' + mine, { projectJson: json }, 'PUT'); await api(page, '/api/projects/' + mine, undefined, 'DELETE');
     await until(async () => (await external()).some((e) => e.form?.public_id === own), 'the own file is deleted'); assert.ok(!(await external()).some((e) => e.form?.public_id === file), 'the file of the other user is not');
     assert.equal((await api(page, '/api/projects/not-an-id')).status, 404);
+    // Signing in twice in the same second.
+    const twice = await Promise.all([1, 2, 3].map(() => api(page, '/api/auth/login', { email: thief.email, password: 'password-1' }))); assert.deepEqual(twice.map((r) => r.status), [200, 200, 200]);
   }), section('google', async () => {
     const page = await open(), owner = await account(page, 'google'), signIn = async (google) => {
       await control({ google }); const c = await browser.newContext(), to = await c.request.get(base + '/api/auth/google', { maxRedirects: 0 }), state = new URL(to.headers().location).searchParams.get('state');
@@ -138,6 +140,28 @@ try {
     await page.evaluate(() => { navigator.storage.estimate = async () => ({ usage: 9.8e9, quota: 1e10 }); window.dispatchEvent(new Event('clipflow:exports-changed')); }); await panel.getByRole('alert').getByText(/almost full: 190.73 MB left/).waitFor(); await go.click(); await ask.getByText(/almost full/).waitFor(); await ask.getByRole('button', { name: 'Cancel' }).click();
     await page.setViewportSize({ width: 390, height: 844 }); await page.waitForTimeout(400); await page.screenshot({ path: `${out}/storage-phone.png` }); await page.setViewportSize({ width: 1440, height: 900 }); if (!(await panel.count())) await page.getByTitle('Recent', { exact: true }).first().click();
     await panel.getByRole('button', { name: 'Delete all' }).click(); await panel.getByText(/0 of 5/).waitFor(); assert.deepEqual(await names(), ['theirs.mp4']); assert.match(page.dialogs.at(-1), /Delete all 4 exported videos.*projects are not touched/); assert.equal((await api(page, '/api/projects')).data.projects.length, 1); assert.deepEqual(page.errors, []);
+  }),
+  section('limits', async () => {
+    const page = await open(), owner = (await account(page, 'limits')).email, wrong = 'Incorrect email or password.', sqlRun = (query, params = []) => fetch(fake + '/sql', { method: 'POST', body: JSON.stringify({ query, params }) });
+    const send = async (path, ip, body) => { const r = await fetch(base + path, { method: 'POST', headers: { 'x-nf-client-connection-ip': ip + run }, body: JSON.stringify(body) }); return { status: r.status, wait: +r.headers.get('retry-after'), error: (await r.json()).error, cookie: r.headers.get('set-cookie') }; };
+    const user = (ip, password, email = owner) => send('/api/auth/login', ip, { email, password }), admin = (ip, password) => send('/api/admin/login', ip, { password }), count = (list, status) => list.filter((r) => r.status === status).length;
+    // 20 guesses at the same moment: five are checked, and then even the right password has to wait.
+    const guesses = await Promise.all(Array.from({ length: 20 }, () => user('a', 'guess'))); assert.deepEqual([count(guesses, 401), count(guesses, 429)], [5, 15]); assert.equal(guesses.find((r) => r.status === 401).error, wrong);
+    const late = await user('a', 'password-1'); assert.equal(late.status, 429); assert.match(late.error, /^Too many attempts. Try again in 15 minutes.$/); assert.ok(late.wait > 800 && late.wait <= 900); assert.equal(late.cookie, null);
+    assert.equal((await user('b', 'password-1')).status, 200, 'the owner can still sign in from another address'); assert.equal((await user('a', 'guess', owner.toUpperCase() + ' ')).status, 429, 'another spelling is the same account');
+    // An address that does not exist is limited in the same way, so nothing is given away.
+    const nobody = []; for (let i = 0; i < 6; i++) nobody.push(await user('c', 'guess', `nobody-${run}@test.invalid`)); assert.deepEqual(nobody.map((r) => r.status), [401, 401, 401, 401, 401, 429]);
+    // One address, many accounts: 30. The next address is not affected.
+    const many = await Promise.all(Array.from({ length: 34 }, (_, i) => user('d', 'guess', `many-${i}-${run}@test.invalid`))); assert.equal(count(many, 401), 30); assert.equal(count(many, 429), 4);
+    // One account, many addresses: 20 in all (five were used above, the right one was given back).
+    const spread = []; for (let i = 0; i < 17; i++) spread.push((await user('e' + i, 'guess')).status); assert.equal(spread.filter((s) => s === 401).length, 15); assert.equal(spread.at(-1), 429);
+    // Right passwords never add up, and the wait ends.
+    const second = (await account(page, 'limits2')).email; for (let i = 0; i < 25; i++) assert.equal((await user('f', 'password-1', second)).status, 200); await sqlRun("UPDATE login_attempts SET ends_at = now() - interval '1 second'"); assert.equal((await user('a', 'password-1')).status, 200, 'after the wait');
+    // Admin.
+    const tries = await Promise.all(Array.from({ length: 9 }, () => admin('g', 'guess'))); assert.deepEqual([count(tries, 401), count(tries, 429)], [5, 4]); const blocked = await admin('g', 'test-admin'); assert.equal(blocked.status, 429); assert.equal(blocked.cookie, null); assert.equal((await admin('h', 'test-admin')).status, 200);
+    // What a person sees, and nothing readable is stored.
+    const seen = await open({ extraHTTPHeaders: { 'x-nf-client-connection-ip': 'g' + run } }); await seen.goto(base + '/settings'); await seen.locator('input[type=password]').fill('test-admin'); await seen.keyboard.press('Enter'); await seen.getByText(/Too many attempts. Try again in/).waitFor(); await seen.screenshot({ path: `${out}/limit-admin.png` });
+    const rows = (await (await sqlRun('SELECT key FROM login_attempts')).json()).rows.flat(); assert.ok(rows.length && rows.every((k) => /^[0-9a-f]{64}$/.test(k)));
   }),
   // next section
   ]);

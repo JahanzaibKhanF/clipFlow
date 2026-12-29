@@ -56,10 +56,11 @@ async function ensureSchemaOnce(client: NeonQueryFunction<false, false>): Promis
     // Small additive migrations for a database that already had `users`
     // before Google sign-in existed — schema.sql's CREATE TABLE only runs
     // against a brand-new database, so an existing one needs these applied
-    // directly. Both are safe to run every time this branch executes
+    // directly. All are safe to run every time this branch executes
     // (once per cold start, per the `schemaEnsured` gate below).
     await client("ALTER TABLE users ALTER COLUMN password_hash DROP NOT NULL");
     await client("ALTER TABLE users ADD COLUMN IF NOT EXISTS google_id TEXT UNIQUE");
+    await client("CREATE TABLE IF NOT EXISTS login_attempts (key TEXT PRIMARY KEY, attempts INT NOT NULL, ends_at TIMESTAMPTZ NOT NULL)");
 
     schemaEnsured = true;
   })();

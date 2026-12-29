@@ -112,3 +112,10 @@ CREATE TABLE IF NOT EXISTS motion_presets (
 );
 
 CREATE INDEX IF NOT EXISTS idx_motion_presets_active ON motion_presets (kind, is_active, sort_order);
+
+-- Password attempts per account and per address (src/lib/loginLimit.ts). Keys are hashes.
+CREATE TABLE IF NOT EXISTS login_attempts (
+  key      TEXT PRIMARY KEY,
+  attempts INT NOT NULL,
+  ends_at  TIMESTAMPTZ NOT NULL
+);
