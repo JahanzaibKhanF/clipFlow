@@ -24,10 +24,12 @@ export default function EditorDesktop({
   pendingTemplate,
   activeTab,
   onTabChange,
+  onSimple,
 }: {
   pendingTemplate?: Template;
   activeTab: string;
   onTabChange: (t: string) => void;
+  onSimple?: () => void;
 }) {
   const [leftW, setLeftW] = useState(260);
   const [rightW, setRightW] = useState(270);
@@ -63,7 +65,7 @@ export default function EditorDesktop({
 
   return (
     <div className="w-screen h-screen flex flex-col bg-studio-base overflow-hidden select-none">
-      <Header />
+      <Header onSwitchView={onSimple} />
       <MediaRelinkBanner />
 
       <div className="flex flex-1 min-h-0">

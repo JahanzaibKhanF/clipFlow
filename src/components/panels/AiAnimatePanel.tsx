@@ -2,7 +2,6 @@
 
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
-import { v4 as uuidv4 } from "uuid";
 import { Sparkles } from "@/utils/icons";
 import { useAppDetailsContext } from "../../context/useAppContext";
 import { animateJob } from "../../utils/ai/animateBrowser";
@@ -10,8 +9,7 @@ import type { AnimateBackground, AnimateDetail, AnimateDrawing, AnimateMode, Ani
 import { roughCode } from "../../utils/ai/roughCode";
 import { LOOP_SECONDS } from "../../utils/ai/graphicsLoop";
 import { AUTHOR_HEIGHT, AUTHOR_WIDTH, GeneratedCanvasSandbox } from "../../utils/ai/generatedCanvasSandbox";
-import { fitToComposition } from "../../utils/ai/generatedCanvasHandoff";
-import { allLayerZs, frontmostZ } from "../../utils/zStack";
+import { useGraphicLayers } from "../../hooks/useGraphicLayers";
 import { PanelShell, PanelHeader, PanelBody } from "../ui/Panel";
 import Segmented from "../ui/Segmented";
 import SectionLabel from "../ui/SectionLabel";
@@ -127,12 +125,15 @@ function Details({ list }: { list: AnimateDetail[] }) {
 
 const STAGES = { waiting: "Waiting for the AI to begin", thinking: "Thinking about the drawing", writing: "Writing the code" };
 
+/** What was typed but not sent, for when the panel is closed or the view changes. */
+let draft = "";
 /** AI Animate: the graphics loop inside the editor. Development only, like the routes it calls. */
 export default function AiAnimatePanel() {
-  const app = useAppDetailsContext();
+  const app = useAppDetailsContext(), layers = useGraphicLayers();
   const job = useSyncExternalStore(animateJob.subscribe, animateJob.get, animateJob.get);
-  const [prompt, setPrompt] = useState(""), [mode, setMode] = useState<AnimateMode>("fast"), [background, setBackground] = useState<AnimateBackground>("scene"), [seconds, setSeconds] = useState(6), [text, setText] = useState("");
+  const [prompt, setPrompt] = useState(draft), [mode, setMode] = useState<AnimateMode>("fast"), [background, setBackground] = useState<AnimateBackground>("scene"), [seconds, setSeconds] = useState(6), [text, setText] = useState("");
   const [now, setNow] = useState(() => Date.now()), [added, setAdded] = useState(""), [comparing, setComparing] = useState(false);
+  useEffect(() => { draft = prompt; }, [prompt]);
   useEffect(() => {
     if (!job.busy) return;
     setNow(Date.now()); const timer = setInterval(() => setNow(Date.now()), 1000);
@@ -147,26 +148,15 @@ export default function AiAnimatePanel() {
   const { change } = job, target = change && app.generatedCanvasesDetails.find((g) => g.id === change.layerId);
   const elapsed = clock(Math.max(0, Math.floor((now - job.startedAt) / 1000)));
 
-  const select = (id: string) => {
-    app.setSelectedClipId(null); app.setSelectedTextId(null); app.setSelectedImageID(null); app.setSelectedBlurId(null);
-    app.setSelectedShapeId(null); app.setSelectedBrushId(null); app.setSelectedGeneratedCanvasId(id);
-  };
   const add = (d: AnimateDrawing | undefined) => {
     if (!d || app.activeTemplate) return;
-    const { width, height } = app.containerDimenions, id = uuidv4(), startTime = Math.max(0, app.currentTime), endTime = startTime + d.seconds;
-    app.setGeneratedCanvasesDetails((prev) => [...prev, {
-      ...fitToComposition({ id, code: d.code, prompt: d.prompt, periodSeconds: LOOP_SECONDS, authorWidth: AUTHOR_WIDTH, authorHeight: AUTHOR_HEIGHT, x: 0, y: 0, width: AUTHOR_WIDTH, height: AUTHOR_HEIGHT, opacity: 1, startTime, endTime, animation: "none" }, width, height),
-      zIndex: frontmostZ(allLayerZs(app)),
-    }]);
-    app.setTotalTime((prev) => Math.max(prev, endTime));
-    select(id); setAdded(`Added at ${startTime.toFixed(1)} s.`);
+    setAdded(`Added at ${layers.add(d, app.currentTime).startTime.toFixed(1)} s.`);
   };
   const closeCompare = useCallback(() => setComparing(false), []);
   const accept = () => {
     if (!change?.drawing || !target) return;
     const { code, prompt: said } = change.drawing;
-    app.setGeneratedCanvasesDetails((prev) => prev.map((g) => (g.id === change.layerId ? { ...g, code, prompt: said } : g)));
-    select(change.layerId); animateJob.closeChange(); setText(""); setAdded("Changed. Undo brings the old version back.");
+    layers.redraw(change.layerId, code, said); animateJob.closeChange(); setText(""); setAdded("Changed. Undo brings the old version back.");
   };
 
   return (

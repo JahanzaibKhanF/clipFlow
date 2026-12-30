@@ -18,7 +18,7 @@ try{
  const events=[],consoleTiming=[];
  page.on('console',async m=>{if(m.text().includes('[AI Director]'))consoleTiming.push(m.text());});
  page.on('response',async r=>{if(r.url().endsWith('/api/ai/director')&&r.request().method()==='POST'){try{const body=await r.text();for(const line of body.trim().split('\n'))if(line)events.push(JSON.parse(line));}catch{}}});
- await page.goto((process.env.BASE_URL||'http://localhost:3000')+'/editor');await page.waitForTimeout(1200);
+ await page.addInitScript(() => { try { localStorage.setItem('clipflow:view', 'advanced'); } catch {} }); await page.goto((process.env.BASE_URL||'http://localhost:3000')+'/editor');await page.waitForTimeout(1200);
  await page.getByText('New composition',{exact:true}).click();await page.getByText('16:9',{exact:true}).click();
  await page.getByRole('button',{name:'Create Project'}).click();await page.getByRole('button',{name:/Continue as guest/}).click();
  await page.getByRole('button',{name:'Media',exact:true}).click();const chooser=page.waitForEvent('filechooser');await page.getByText('Import your media',{exact:true}).click();await(await chooser).setFiles(process.env.VIDEO_FIXTURE||'/tmp/ai-motion-source.mp4');

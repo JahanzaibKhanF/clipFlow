@@ -22,12 +22,13 @@ import InteractionOverlay from "./InteractionOverlay";
 import TemplateLoaderBadge from "./TemplateLoaderBadge";
 import { CanvasEngine } from "../../utils/CanvasEngine";
 
-export default function Screen() {
+/** `plain`: the preview of the Simple view, without zoom and with less empty space around it. */
+export default function Screen({ plain = false }: { plain?: boolean }) {
   const {
     previewScale, setPreviewScale,
     primaryVideoDimensions, containerDimenions, setContainerDimenions,
     videos, clipsDetails, isShowProcessedVideo,
-    selectedAspectRatio, setCurrentTime, setSeekTime,
+    selectedAspectRatio, currentTime, setCurrentTime, setSeekTime,
     setFps, activeTemplate,
     textsDetails, imagesDetails, blursDetails, shapesDetails, brushesDetails, generatedCanvasesDetails,
   } = useAppDetailsContext();
@@ -79,8 +80,8 @@ export default function Screen() {
     if (!el || !containerDimenions.width || !containerDimenions.height) return;
 
     const recalcFit = () => {
-      const pw = el.clientWidth - 40;
-      const ph = el.clientHeight - 40;
+      const pw = el.clientWidth - (plain ? 16 : 40);
+      const ph = el.clientHeight - (plain ? 16 : 40);
       const fit = Math.min(1, pw / containerDimenions.width, ph / containerDimenions.height);
       setPreviewScale(parseFloat(fit.toFixed(3)));
     };
@@ -93,12 +94,12 @@ export default function Screen() {
     const ro = new ResizeObserver(() => recalcFit());
     ro.observe(el);
     return () => ro.disconnect();
-  }, [containerDimenions]);
+  }, [containerDimenions, plain]);
 
   // ── Scroll to zoom ─────────────────────────────────────────────────
   useEffect(() => {
     const el = parentRef.current;
-    if (!el) return;
+    if (!el || plain) return;
     const onWheel = (e: WheelEvent) => {
       e.preventDefault();
       const d = e.deltaY < 0 ? 0.05 : -0.05;
@@ -106,7 +107,7 @@ export default function Screen() {
     };
     el.addEventListener("wheel", onWheel, { passive: false });
     return () => el.removeEventListener("wheel", onWheel);
-  }, []);
+  }, [plain]);
 
   // ── Spacebar ──────────────────────────────────────────────────────
   const { play, pause, isPlaying } = useEngineControls();
@@ -134,8 +135,11 @@ export default function Screen() {
   // ── Engine ready callback ─────────────────────────────────────────
   const [isBuffering, setIsBuffering] = useState(false);
 
+  // The preview is built anew when the layout changes (Simple or Advanced, phone or desktop): stay at the same moment.
+  const startAt = useRef(currentTime);
   const handleEngineReady = useCallback((engine: CanvasEngine) => {
     engineRef.current = engine;
+    if (startAt.current > 0) engine.seekTo(startAt.current);
     setEngineReady(true);
     engine.onBufferingChange = (buffering) => { setIsBuffering(buffering); setIsBufferingCtx(buffering); };
     engine.onBufferedRangesChange = (ranges) => setBufferedRanges(ranges);
@@ -226,16 +230,16 @@ export default function Screen() {
               <rect x="4" y="8" width="40" height="32" rx="5" stroke="currentColor" strokeWidth="1.5"/>
               <path d="M19 17l14 7-14 7V17z" fill="currentColor" opacity=".6"/>
             </svg>
-            <p className="text-[14px] font-semibold">No Media</p>
-            <p className="text-[11px] opacity-60">{width}×{height} · {selectedAspectRatio}</p>
+            <p className="text-[14px] font-semibold">{plain ? "Your video appears here" : "No Media"}</p>
+            <p className={plain ? "hidden" : "text-[11px] opacity-60"}>{width}×{height} · {selectedAspectRatio}</p>
           </div>
         )}
       </div>
 
       {/* Zoom percentage indicator */}
-      <div className="absolute bottom-3 right-3 bg-studio-surface/90 backdrop-blur-sm border border-studio-border rounded-full px-3 py-1 text-[11px] font-mono font-semibold text-ink-secondary select-none pointer-events-none">
+      {!plain && <div className="absolute bottom-3 right-3 bg-studio-surface/90 backdrop-blur-sm border border-studio-border rounded-full px-3 py-1 text-[11px] font-mono font-semibold text-ink-secondary select-none pointer-events-none">
         {Math.round((previewScale ?? 0.5) * 100)}%
-      </div>
+      </div>}
     </div>
   );
 }

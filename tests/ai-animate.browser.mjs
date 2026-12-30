@@ -44,7 +44,7 @@ async function open({ device = { viewport: { width: 1440, height: 1000 } }, stor
       : { blind: { blind: { subject: 'a white ball', motion: 'rolling', unclear: '' } }, rank: { order: body.sets.map((_, i) => i), why: '' }, review: { good: [], problems: [] }, change: { change: { done: true, kept: true, why: 'It is blue now.' } } }[body.mode];
     return r.fulfill({ json: { ...json, apiCalls: 1 } }).catch(() => {}); // the page may have cancelled
   });
-  await page.goto(base + '/editor' + (resume ? '?project=p1' : ''));
+  await page.addInitScript(() => { try { localStorage.setItem('clipflow:view', 'advanced'); } catch {} }); await page.goto(base + '/editor' + (resume ? '?project=p1' : ''));
   if (!resume) await start(page);
   return { page, ai, store, errors, graphics: () => store.json?.generatedCanvases ?? [] };
 }

@@ -26,7 +26,7 @@ try{
   const plan={version:1,summary:'Applied supplied native edits.',operations};
   return route.fulfill({contentType:'application/x-ndjson',body:JSON.stringify({type:'result',text:JSON.stringify(plan)})+'\n'});
  });
- await page.goto((process.env.BASE_URL||'http://localhost:3000')+'/editor');await page.waitForTimeout(1000);
+ await page.addInitScript(() => { try { localStorage.setItem('clipflow:view', 'advanced'); } catch {} }); await page.goto((process.env.BASE_URL||'http://localhost:3000')+'/editor');await page.waitForTimeout(1000);
  await page.getByText('New composition',{exact:true}).click();await page.getByText('16:9',{exact:true}).click();await page.getByRole('button',{name:'Create Project'}).click();await page.getByRole('button',{name:/Continue as guest/}).click();
  await page.getByRole('button',{name:'Media',exact:true}).click();const chooser=page.waitForEvent('filechooser');await page.getByText('Import your media',{exact:true}).click();await(await chooser).setFiles('/tmp/ai-layout-portrait.mp4');await page.waitForTimeout(1000);
  await page.getByRole('button',{name:'Composition',exact:true}).click();await page.getByText('Aspect ratio',{exact:true}).locator('..').locator('select').selectOption('16:9');await page.locator('body').click({position:{x:10,y:200}});

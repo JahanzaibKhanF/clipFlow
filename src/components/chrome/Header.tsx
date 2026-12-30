@@ -8,14 +8,17 @@ import RenderButton from "../ui/RenderButton";
 import Button from "../ui/Button";
 import IconButton from "../ui/IconButton";
 import ProfileMenu from "./ProfileMenu";
-import { SlidersHorizontal, Cloud, CloudOff, Loader2, Sun, Moon } from "@/utils/icons";
+import { SlidersHorizontal, Cloud, CloudOff, Loader2, Sun, Moon, Undo2 } from "@/utils/icons";
 import { useProjectAutosave } from "../../hooks/useProjectAutosave";
 import { useTheme } from "../../hooks/useTheme";
 import { leaveProject } from "../../utils/startNewProject";
+import type { EditorView } from "../../utils/editorView";
 
-export default function Header() {
+/** `onSwitchView` is missing where there is only one view (without AI). */
+export default function Header({ view = "advanced", onSwitchView }: { view?: EditorView; onSwitchView?: () => void }) {
+  const simple = view === "simple";
   const {
-    totalTime, videos, clipsDetails, setIsCompositionSettingsOpen, fps, projectSaver,
+    totalTime, videos, clipsDetails, setIsCompositionSettingsOpen, fps, projectSaver, undo,
   } = useAppDetailsContext();
   const { user, promptLogin } = useAuth();
   const { status: saveStatus, errorMessage: saveErrorMessage, limitReached } = useProjectAutosave();
@@ -46,23 +49,23 @@ export default function Header() {
 
       {/* File chips — hidden on the smallest screens, room is too tight to matter there */}
       <div className="hidden md:flex items-center gap-2 flex-1 min-w-0 overflow-hidden">
-        {primary && (
+        {!simple && primary && (
           <span className="flex items-center gap-1.5 bg-signal/10 border border-signal/30 text-signal rounded-full px-2.5 py-0.5 text-[11.5px] font-medium whitespace-nowrap flex-shrink-0">
             <span className="w-1.5 h-1.5 rounded-full bg-success flex-shrink-0" />
             {primary.video.name.split("/").pop()?.slice(0, 28) ?? ""}
           </span>
         )}
-        {primary && (
+        {!simple && primary && (
           <span className="bg-studio-raised border border-studio-border text-ink-secondary rounded-full px-2.5 py-0.5 text-[11.5px] font-medium whitespace-nowrap flex-shrink-0">
             {formatVideoSize(primary.video.size)}
           </span>
         )}
-        {fps != null && (
+        {!simple && fps != null && (
           <span className="bg-studio-raised border border-studio-border text-ink-secondary rounded-full px-2.5 py-0.5 text-[11.5px] font-medium whitespace-nowrap flex-shrink-0">
             {fps.toFixed(2)} fps
           </span>
         )}
-        {totalTime > 0 && (
+        {!simple && totalTime > 0 && (
           <span className="bg-studio-raised border border-studio-border text-ink-secondary rounded-full px-2.5 py-0.5 text-[11.5px] font-medium whitespace-nowrap flex-shrink-0">
             {formatVideoDuration(totalTime)}
           </span>
@@ -101,7 +104,7 @@ export default function Header() {
           </span>
         )}
 
-        {mounted && (
+        {mounted && !simple && (
           <IconButton
             label={theme === "dark" ? "Switch to light mode" : "Switch to dark mode"}
             onClick={toggleTheme}
@@ -110,7 +113,9 @@ export default function Header() {
           </IconButton>
         )}
 
-        <Button
+        {simple && <Button size="sm" onClick={undo} title="Undo (Ctrl+Z)" aria-label="Undo" icon={<Undo2 size={14} />}><span className="hidden sm:inline">Undo</span></Button>}
+
+        {!simple && <Button
           size="sm"
           variant="secondary"
           onClick={() => setIsCompositionSettingsOpen(true)}
@@ -118,7 +123,9 @@ export default function Header() {
           icon={<SlidersHorizontal size={12} strokeWidth={2.2} />}
         >
           <span className="hidden sm:inline">Composition</span>
-        </Button>
+        </Button>}
+
+        {onSwitchView && <Button size="sm" onClick={onSwitchView} title={simple ? "All panels and the timeline" : "One box for everything"}>{simple ? "Advanced" : "Simple"}</Button>}
 
         <RenderButton />
 

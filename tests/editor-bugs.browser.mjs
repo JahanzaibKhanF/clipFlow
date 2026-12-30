@@ -26,7 +26,7 @@ async function open(options = {}) {
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, acceptDownloads: true, extraHTTPHeaders: { 'x-nf-client-connection-ip': 'browser-' + run }, ...options }), page = await context.newPage(); page.setDefaultTimeout(20000); page.dialogs = []; page.errors = [];
   page.on('dialog', (d) => { page.dialogs.push(`${d.type()}: ${d.message()}`); d.accept().catch(() => {}); }); page.on('pageerror', (e) => page.errors.push(e.message));
   await page.addInitScript(() => { window.showOpenFilePicker = async () => { const root = await navigator.storage.getDirectory(); return Promise.all((window.__pick ?? []).map((n) => root.getFileHandle(n))); }; });
-  await page.route(/cloudinary\.com|google\.com|googleapis\.com/, (r) => r.abort()); await page.goto(base + '/editor'); return page;
+  await page.route(/cloudinary\.com|google\.com|googleapis\.com/, (r) => r.abort()); await page.addInitScript(() => { try { localStorage.setItem('clipflow:view', 'advanced'); } catch {} }); await page.goto(base + '/editor'); return page;
 }
 const api = (page, path, body, method = body ? 'POST' : 'GET') => page.evaluate(async ([u, method, b]) => { const r = await fetch(u, { method, ...(b ? { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b) } : {}) }); return { status: r.status, data: await r.json().catch(() => null) }; }, [path, method, body]);
 const account = async (page, name) => { const r = await api(page, '/api/auth/signup', { email: `${name}-${run}@test.invalid`, password: 'password-1' }); assert.equal(r.status, 200); return r.data.user; };

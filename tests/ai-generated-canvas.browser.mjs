@@ -32,7 +32,7 @@ async function open(ratio, code) {
   const sandboxErrors = [], pageErrors = [];
   page.on('console', (m) => { if (m.type() === 'error' && m.text().includes('[generated-canvas]')) sandboxErrors.push(m.text()); });
   page.on('pageerror', (e) => pageErrors.push(e.message));
-  await page.goto(base + '/editor');
+  await page.addInitScript(() => { try { localStorage.setItem('clipflow:view', 'advanced'); } catch {} }); await page.goto(base + '/editor');
   await page.evaluate(([key, code]) => {
     sessionStorage.setItem('clipflow-guest-start-ack', '1');
     sessionStorage.setItem(key, JSON.stringify({ id: 'gc-1', code, prompt: 'test graphic', periodSeconds: 3, x: 0, y: 0, width: 640, height: 360, opacity: 1, startTime: 0, endTime: 5, animation: 'none' }));

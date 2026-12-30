@@ -1,14 +1,8 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect } from "react";
 import { Sparkles, Play, Square, Loader2, Undo2, RefreshCw } from "lucide-react";
-import { useAppDetailsContext, useEngineControls } from "../../context/useAppContext";
-import { applyPlan, executeEditorPlan, sceneForModel, editorDocumentDifference, type EditorDocument, type EditorPlan } from "../../utils/ai/editorPlan";
-import { LocalDirector, recordDirectorMetric, type LocalProgress } from "../../utils/ai/localDirector";
-import { rememberEdit, assertRequestedOutcomes } from "../../utils/ai/conversation";
-import { simpleSatisfied, assertSimpleResult } from "../../utils/ai/simpleCommands";
-import { dispatchCommand } from "../../utils/ai/commandDispatch";
-import type { DirectorInput } from "../../utils/ai/editorProtocol";
+import { useDirector } from "../../context/useDirector";
 import { PanelShell, PanelHeader, PanelBody } from "../ui/Panel";
 
 const EXAMPLES = [
@@ -20,134 +14,12 @@ const EXAMPLES = [
 const control = "w-full rounded-lg border border-studio-border bg-studio-raised px-3 py-2 text-xs text-ink-primary focus:outline-none focus:border-signal disabled:opacity-50";
 
 export default function AiDirectorPanel() {
-  const app = useAppDetailsContext();
-  const engine = useEngineControls();
-  const engineRef = useRef(engine); engineRef.current = engine;
-  const doc: EditorDocument = {
-    clips: app.clipsDetails, texts: app.textsDetails, images: app.imagesDetails, blurs: app.blursDetails,
-    shapes: app.shapesDetails, brushes: app.brushesDetails, audio: app.audioDetails,
-    effects: app.clipEffects, layerOrder: app.layerOrder, totalTime: app.totalTime,
-  };
-  const scene = sceneForModel(doc);
-  const selectedIds = [app.selectedClipId, app.selectedImageID, app.selectedTextId, app.selectedBlurId, app.selectedShapeId, app.selectedBrushId].filter((id): id is string => !!id);
-  const timelineLayers = Object.values(scene).flat();
-  const current = useRef({ doc, canvas: app.containerDimenions, activeTemplate: app.activeTemplate });
-  current.current = { doc, canvas: app.containerDimenions, activeTemplate: app.activeTemplate };
-  const [models, setModels] = useState<{ name: string; size: number }[]>([]);
-  const [model, setModel] = useState("");
-  const [modelError, setModelError] = useState("");
-  const [loadingModels, setLoadingModels] = useState(false);
-  const [modelRefresh, setModelRefresh] = useState(0);
-  useEffect(() => {
-    const controller = new AbortController();
-    setLoadingModels(true); setModelError("");
-    fetch("/api/ai/director", { signal: controller.signal }).then(async response => {
-      if (!response.ok) throw new Error(await response.text());
-      const data = await response.json() as { models: { name: string; size: number }[] };
-      if (controller.signal.aborted) return;
-      setModels(data.models);
-      setModel(previous => data.models.some(m => m.name === previous) ? previous : data.models.find(m => m.name === "qwen2.5:7b")?.name ?? data.models[0]?.name ?? "");
-      if (!data.models.length) setModelError("No local models found. Install one with ollama pull qwen2.5:7b, then refresh this list.");
-    }).catch(error => { if (!controller.signal.aborted) { setModels([]); setModel(""); setModelError(error.message); } })
-      .finally(() => { if (!controller.signal.aborted) setLoadingModels(false); });
-    return () => controller.abort();
-  }, [modelRefresh]);
-  const [prompt, setPrompt] = useState("");
-  const [busy, setBusy] = useState<"generating" | null>(null);
-  const director = useRef<LocalDirector | null>(null);
-  const [progress, setProgress] = useState<LocalProgress>({ label: "Preparing your creative assistant…" });
-  const [elapsed, setElapsed] = useState(0);
-  const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState("");
-  const [autoApply, setAutoApply] = useState(true);
-  const [shortcuts, setShortcuts] = useState(false);
-  const [result, setResult] = useState<{ plan: EditorPlan; before: typeof current.current; applied: boolean; input: DirectorInput } | null>(null);
-  const [playRequest, setPlayRequest] = useState(0);
-  const request = useRef<AbortController | null>(null);
-
-  useEffect(() => () => { request.current?.abort(); director.current?.dispose(); }, []);
-  useEffect(() => {
-    if (!busy) return;
-    setElapsed(0);
-    const start = Date.now();
-    const timer = setInterval(() => setElapsed(Math.floor((Date.now() - start) / 1000)), 1000);
-    return () => clearInterval(timer);
-  }, [busy]);
-  useEffect(() => {
-    if (!playRequest) return;
-    let second = 0;
-    const first = requestAnimationFrame(() => {
-      second = requestAnimationFrame(() => { engineRef.current.seekTo(0); engineRef.current.play(); });
-    });
-    return () => { cancelAnimationFrame(first); cancelAnimationFrame(second); };
-  }, [playRequest]);
-
-  const commit = (plan: EditorPlan, before: typeof current.current, input: DirectorInput) => {
-    const latest = current.current;
-    if (latest.activeTemplate) throw new Error("Finish placing your template's media before applying AI edits.");
-    const changedField = editorDocumentDifference(before.doc, latest.doc)
-      ?? editorDocumentDifference(before.canvas, latest.canvas, "canvas");
-    if (changedField) {
-      recordDirectorMetric({ stage: "conflict", changedField });
-      throw new Error("Your scene changed while AI was working. Nothing was applied. Generate again using the current scene.");
-    }
-    const applyStarted = performance.now();
-    const next = executeEditorPlan(latest.doc, plan, latest.canvas);
-    assertRequestedOutcomes(input, plan, latest.doc, next);
-    engineRef.current.pause();
-    app.applyAiDocument(next);
-    app.aiConversation.current = rememberEdit(app.aiConversation.current, input.prompt, latest.doc, next);
-    if (process.env.NODE_ENV === "development") {
-      recordDirectorMetric({ stage: "commit", executeAndDispatchMs: performance.now() - applyStarted });
-      requestAnimationFrame(() => requestAnimationFrame(() => recordDirectorMetric({ stage: "paint", elapsedMs: performance.now() - applyStarted })));
-    }
-    setResult({ plan, before, applied: true, input });
-    setNotice(`Applied ${plan.operations.length} edits. Every layer is editable; Undo restores your scene.`);
-    setPlayRequest(n => n + 1);
-  };
-
-  const generate = async () => {
-    if (request.current || !prompt.trim()) return;
-    const before = current.current;
-    const controller = new AbortController(); request.current = controller;
-    setBusy("generating"); setError(null); setNotice(""); setResult(null);
-    setProgress({ label: "Preparing your creative assistant…" });
-    try {
-      const started = performance.now();
-      const dispatch = dispatchCommand({ prompt, scene: sceneForModel(before.doc, before.canvas), canvas: before.canvas,
-        totalTime: before.doc.totalTime, playhead: app.currentTime, selectedIds }, before.doc, app.aiConversation.current, shortcuts);
-      const input = dispatch.input;
-      recordDirectorMetric({ stage: "dispatch", mode: dispatch.mode, reason: dispatch.reason,
-        historyTurns: input.conversation?.length ?? 0, routingMs: performance.now() - started });
-      let plan: EditorPlan;
-      if (dispatch.mode === "shortcut") {
-        const direct = dispatch.direct;
-        const satisfied = simpleSatisfied(direct, before.doc);
-        recordDirectorMetric({ stage: "deterministic", command: direct.command.kind, route: direct.route,
-          compileMs: performance.now() - started, inferenceCalls: 0, inferenceCallsAvoided: 1,
-          outcome: satisfied ? "already-satisfied" : "validated" });
-        if (satisfied) {
-          app.aiConversation.current = rememberEdit(app.aiConversation.current, input.prompt, before.doc, before.doc,
-            direct.plan.operations.flatMap(op => op.targetId ? [{ id: op.targetId, layer: op.layer }] : []));
-          setNotice("Already set as requested. No changes were needed."); return;
-        }
-        plan = direct.plan;
-        assertSimpleResult(direct, applyPlan(before.doc, plan, before.canvas));
-      } else {
-        recordDirectorMetric({ stage: "deterministic-fallback", reason: dispatch.reason, routingMs: performance.now() - started });
-        if (!model) throw new Error("This request needs an AI model. Choose an available model. Instant shortcuts can optionally handle some simple edits.");
-        director.current ??= new LocalDirector();
-        plan = await director.current.generate({ ...input, model }, controller.signal, setProgress, plan => { applyPlan(before.doc, plan, before.canvas); });
-      }
-      if (controller.signal.aborted) return;
-      const proposed = executeEditorPlan(before.doc, plan, before.canvas);
-      assertRequestedOutcomes(input, plan, before.doc, proposed);
-      if (autoApply) { setProgress({ label: "Applying validated edits…" }); commit(plan, before, input); }
-      else { setResult({ plan, before, applied: false, input }); setNotice("Validated proposal — not applied. Apply it to preview."); }
-    } catch (err) {
-      setError(controller.signal.aborted ? "Generation stopped. Your project was not changed." : (err as Error).message);
-    } finally { request.current = null; setBusy(null); }
-  };
+  const {
+    timelineLayers, selectedIds, activeTemplate, models, model, setModel, modelError, loadingModels, refreshModels,
+    prompt, setPrompt, busy, progress, elapsed, error, setError, notice, autoApply, setAutoApply, shortcuts, setShortcuts,
+    result, commit, generate, cancel, replay, undo, clearConversation,
+  } = useDirector();
+  useEffect(() => refreshModels(), [refreshModels]);
 
   return (
     <PanelShell>
@@ -165,7 +37,7 @@ export default function AiDirectorPanel() {
           <p className="mt-1">Use these labels to refer to a layer. Linked audio is included with its video; the assistant cannot see or hear media content.</p>
         </details>
         <p className="text-[11px] text-ink-muted">Describe edits naturally. Your selected assistant interprets requests using the current timeline and recent edits.
-          <button type="button" disabled={!!busy} className="ml-2 underline disabled:opacity-50" onClick={() => { app.aiConversation.current = []; setNotice("Conversation cleared. Your scene is unchanged."); }}>Clear conversation</button>
+          <button type="button" disabled={!!busy} className="ml-2 underline disabled:opacity-50" onClick={clearConversation}>Clear conversation</button>
         </p>
         <div className="space-y-2">
           <label htmlFor="ai-prompt" className="text-xs font-semibold text-ink-primary">What would you like to make?</label>
@@ -177,7 +49,7 @@ export default function AiDirectorPanel() {
                 {!models.length && <option value="">{loadingModels ? "Finding models…" : "No models available"}</option>}
                 {models.map(item => <option key={item.name} value={item.name}>{item.name}</option>)}
               </select>
-              <button type="button" aria-label="Refresh installed models" title="Refresh models" disabled={!!busy || loadingModels} onClick={() => setModelRefresh(n => n + 1)} className="shrink-0 rounded-md border border-studio-border bg-studio-raised p-1.5 text-ink-secondary hover:text-ink-primary disabled:opacity-50"><RefreshCw size={12} className={loadingModels ? "animate-spin" : ""} /></button>
+              <button type="button" aria-label="Refresh installed models" title="Refresh models" disabled={!!busy || loadingModels} onClick={() => refreshModels()} className="shrink-0 rounded-md border border-studio-border bg-studio-raised p-1.5 text-ink-secondary hover:text-ink-primary disabled:opacity-50"><RefreshCw size={12} className={loadingModels ? "animate-spin" : ""} /></button>
             </div>
           </div>
           {modelError && <p role="alert" className="text-xs text-danger">{modelError}</p>}
@@ -190,9 +62,9 @@ export default function AiDirectorPanel() {
             <p className="mt-1 text-ink-muted">Optional. Clear single edits may skip the assistant; other requests use your selected model. Shortcuts use a 25% change for “bigger” or “smaller” without an amount.</p>
           </details>
           <label className="flex gap-2 items-center text-xs text-ink-secondary"><input type="checkbox" checked={autoApply} disabled={!!busy} onChange={e => setAutoApply(e.target.checked)} />Apply and play automatically</label>
-          {app.activeTemplate && <p className="text-xs text-ink-muted">Finish placing your template’s media to use AI edits.</p>}
-          {busy === "generating" ? <button type="button" className={`${control} flex justify-center items-center gap-2`} onClick={() => request.current?.abort()}><Square size={13} />Cancel · {elapsed}s</button> :
-            <button type="button" onClick={generate} disabled={!!busy || !prompt.trim() || !!app.activeTemplate} className="w-full rounded-lg bg-signal py-2.5 text-xs font-bold text-white disabled:opacity-40 flex justify-center items-center gap-2"><Sparkles size={14} />Create</button>}
+          {activeTemplate && <p className="text-xs text-ink-muted">Finish placing your template’s media to use AI edits.</p>}
+          {busy === "generating" ? <button type="button" className={`${control} flex justify-center items-center gap-2`} onClick={cancel}><Square size={13} />Cancel · {elapsed}s</button> :
+            <button type="button" onClick={generate} disabled={!!busy || !prompt.trim() || !!activeTemplate} className="w-full rounded-lg bg-signal py-2.5 text-xs font-bold text-white disabled:opacity-40 flex justify-center items-center gap-2"><Sparkles size={14} />Create</button>}
           {busy === "generating" && <div role="status" aria-live="polite" className="space-y-2 text-xs text-ink-secondary">
             <p className="flex items-center gap-2"><Loader2 size={13} className="animate-spin shrink-0" />{progress.label}</p>
             <p className="text-[10px] text-ink-muted">Up to 3 minutes total, including checks. Cancel stops this request.</p>
@@ -206,8 +78,8 @@ export default function AiDirectorPanel() {
           <p className="text-xs leading-relaxed text-ink-primary">{result.applied ? result.plan.summary : "Proposed edits have not been applied yet."}</p>
           {!!result.plan.operations.length && <div className="flex gap-2">
             {!result.applied ? <button type="button" className={control} onClick={() => { try { commit(result.plan, result.before, result.input); } catch (err) { setError((err as Error).message); } }}>Apply & play</button> : <>
-              <button type="button" className={`${control} flex gap-1 items-center justify-center`} onClick={() => setPlayRequest(n => n + 1)}><Play size={12} />Replay</button>
-              <button type="button" className={`${control} flex gap-1 items-center justify-center`} onClick={() => { engineRef.current.pause(); app.undo(); setResult(null); setNotice("Undid the latest edit."); }}><Undo2 size={12} />Undo</button>
+              <button type="button" className={`${control} flex gap-1 items-center justify-center`} onClick={replay}><Play size={12} />Replay</button>
+              <button type="button" className={`${control} flex gap-1 items-center justify-center`} onClick={undo}><Undo2 size={12} />Undo</button>
             </>}
           </div>}
         </div>}

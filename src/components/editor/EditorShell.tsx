@@ -7,6 +7,11 @@ import { useIsTouch } from "../../hooks/useIsTouch";
 import { useBgRemovedRestore } from "../../hooks/useBgRemovedRestore";
 import EditorDesktop from "./EditorDesktop";
 import EditorMobile from "./EditorMobile";
+import EditorSimple from "./EditorSimple";
+import { AssistantProvider } from "../../context/useAssistant";
+import { DirectorProvider } from "../../context/useDirector";
+import { useEngineControls } from "../../context/useAppContext";
+import { aiAvailable, readView, saveView, type EditorView } from "../../utils/editorView";
 import VideoOutputModal from "../modals/VideoOutputModal";
 import RenderingLoader from "../ui/RenderingLoader";
 import Importing from "../ui/Importing";
@@ -41,6 +46,13 @@ export default function EditorShell({ pendingTemplate }: { pendingTemplate?: Tem
     return () => { cancelled = true; };
   }, [imagesDetails, imageRefs, setImageRefs]);
 
+  // Simple or Advanced: two views of the same project, whose state is in the contexts above. A template that
+  // needs footage opens in Advanced, where the files are chosen; that does not change the remembered choice.
+  const engine = useEngineControls();
+  const [view, setView] = useState<EditorView>(() => (pendingTemplate?.needsVideo ? "advanced" : readView()));
+  const switchView = (next: EditorView) => { engine.pause(); saveView(next); setView(next); };
+  const toSimple = aiAvailable() ? () => switchView("simple") : undefined;
+
   const isNarrow = useIsMobile(768);
   const isTouch = useIsTouch();
   const isMobile = isNarrow && isTouch;
@@ -73,14 +85,15 @@ export default function EditorShell({ pendingTemplate }: { pendingTemplate?: Tem
   }, [pendingTemplate, videos.length]);
 
   return (
-    <>
-      {isMobile ? (
-        <EditorMobile pendingTemplate={pendingTemplate} />
+    <DirectorProvider><AssistantProvider>
+      {view === "simple" ? <EditorSimple onAdvanced={() => switchView("advanced")} /> : isMobile ? (
+        <EditorMobile pendingTemplate={pendingTemplate} onSimple={toSimple} />
       ) : (
         <EditorDesktop
           pendingTemplate={pendingTemplate}
           activeTab={activeTab}
           onTabChange={setActiveTab}
+          onSimple={toSimple}
         />
       )}
 
@@ -89,6 +102,6 @@ export default function EditorShell({ pendingTemplate }: { pendingTemplate?: Tem
       <RenderingLoader />
       {isMediaImporting && <Importing />}
       {isCompositionSettingsOpen && <CompositionSettingsModal />}
-    </>
+    </AssistantProvider></DirectorProvider>
   );
 }

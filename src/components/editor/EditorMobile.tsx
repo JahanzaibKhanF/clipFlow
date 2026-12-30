@@ -21,7 +21,7 @@ import type { Template } from "../../utils/templates";
  * hosts the exact same panel component the desktop uses, so no editing
  * logic is duplicated. All state comes from the shared AppContext.
  */
-export default function EditorMobile({ pendingTemplate }: { pendingTemplate?: Template }) {
+export default function EditorMobile({ pendingTemplate, onSimple }: { pendingTemplate?: Template; onSimple?: () => void }) {
   const {
     selectedClipId, selectedTextId, selectedImageID, selectedBlurId, videos,
   } = useAppDetailsContext();
@@ -66,7 +66,7 @@ export default function EditorMobile({ pendingTemplate }: { pendingTemplate?: Te
 
   return (
     <div className="w-screen flex flex-col bg-studio-base overflow-hidden select-none" style={{ height: "100dvh" }}>
-      <Header />
+      <Header onSwitchView={onSimple} />
       <MediaRelinkBanner />
 
       {/* ── Preview + transport ─────────────────────────────────────── */}
