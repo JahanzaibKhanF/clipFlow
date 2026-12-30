@@ -1,7 +1,7 @@
 import { cn } from "@/utils/cn";
 
 /**
- * SectionLabel — the uppercase caption that heads a group inside a panel.
+ * SectionLabel — the caption that heads a group inside a panel.
  * The single source of truth for that element: before this, the same visual
  * label was written five different ways (10px / 10.5px / 11px, ink-muted vs
  * ink-secondary, tracking-[.7px] vs tracking-wide) across MediaPanel,
@@ -33,7 +33,7 @@ export default function SectionLabel({
         className
       )}
     >
-      <span className="flex items-center gap-1.5 text-3xs font-bold uppercase tracking-[0.7px] text-ink-muted">
+      <span className="flex items-center gap-1.5 text-3xs font-bold text-ink-muted">
         {icon}
         {children}
       </span>

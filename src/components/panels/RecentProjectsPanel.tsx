@@ -94,8 +94,8 @@ export default function RecentProjectsPanel() {
       <div className="px-3.5 py-2.5 border-b border-studio-border flex-shrink-0">
         <button
           onClick={() => leaveProject(projectSaver.current)}
-          className="w-full flex items-center justify-center gap-1.5 h-8 rounded-lg text-meta font-bold text-[#07070C]
-            bg-gradient-to-br from-signal to-signal-hover shadow-[0_2px_14px_rgba(139,92,255,.4)]
+          className="w-full flex items-center justify-center gap-1.5 h-8 rounded-lg text-meta font-bold text-signal-ink
+            bg-signal
             hover:opacity-90 active:scale-[.98] transition-[opacity,transform] cursor-pointer"
         >
           <Plus size={14} strokeWidth={2.6} />
@@ -120,7 +120,7 @@ export default function RecentProjectsPanel() {
             <RefreshCw size={16} className="animate-spin" />
           </div>
         ) : error ? (
-          <div className="text-[11px] text-danger bg-danger/10 border border-danger/25 rounded-lg px-2.5 py-2 m-1">
+          <div className="text-[13px] text-danger bg-danger/10 border border-danger/25 rounded-lg px-2.5 py-2 m-1">
             {error}
           </div>
         ) : projects.length === 0 ? (
@@ -151,10 +151,10 @@ export default function RecentProjectsPanel() {
                   )}
                 </div>
                 <div className="flex-1 min-w-0">
-                  <div className={`text-[12px] font-semibold truncate ${isCurrent ? "text-signal" : "text-ink-primary"}`}>
-                    {p.name || "Untitled project"} {isCurrent && <span className="text-[9.5px] font-bold text-signal/70">(current)</span>}
+                  <div className={`text-[13px] font-semibold truncate ${isCurrent ? "text-signal" : "text-ink-primary"}`}>
+                    {p.name || "Untitled project"} {isCurrent && <span className="text-[13px] font-bold text-signal/70">(current)</span>}
                   </div>
-                  <div className="text-[10px] text-ink-faint">
+                  <div className="text-[13px] text-ink-faint">
                     {p.aspect_ratio} · {new Date(p.updated_at).toLocaleDateString()}
                   </div>
                 </div>

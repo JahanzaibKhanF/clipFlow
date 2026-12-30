@@ -75,7 +75,7 @@ export default function CompositionSettingsModal() {
         <div className="flex items-center justify-between mb-5">
           <div>
             <div className="text-[16px] font-bold text-ink-primary">Composition</div>
-            <div className="text-[12px] text-ink-secondary mt-0.5">Project settings for this composition</div>
+            <div className="text-[13px] text-ink-secondary mt-0.5">Project settings for this composition</div>
           </div>
           <button onClick={() => setIsCompositionSettingsOpen(false)}
             className="w-8 h-8 rounded-lg border border-studio-border bg-studio-raised flex items-center justify-center cursor-pointer text-ink-secondary hover:bg-studio-hover transition-all">
@@ -91,7 +91,7 @@ export default function CompositionSettingsModal() {
               <select
                 value={selectedAspectRatio}
                 onChange={e => setSelectedAspectRatio(e.target.value as AspectRatio)}
-                className="bg-studio-void border border-studio-border rounded-lg px-2.5 py-1.5 text-[12.5px] text-ink-primary outline-none focus:border-signal transition-colors"
+                className="bg-studio-void border border-studio-border rounded-lg px-2.5 py-1.5 text-[13px] text-ink-primary outline-none focus:border-signal transition-colors"
               >
                 <option value="original">{RATIO_LABELS.original}</option>
                 {ASPECT_RATIO_OPTIONS.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
@@ -111,9 +111,9 @@ export default function CompositionSettingsModal() {
                   onChange={e => setDurationInput(e.target.value)}
                   onBlur={commitDuration}
                   onKeyDown={e => { if (e.key === "Enter") (e.target as HTMLInputElement).blur(); }}
-                  className="w-20 bg-studio-void border border-studio-border rounded-lg px-2.5 py-1.5 text-[12.5px] text-ink-primary outline-none focus:border-signal transition-colors font-mono"
+                  className="w-20 bg-studio-void border border-studio-border rounded-lg px-2.5 py-1.5 text-[13px] text-ink-primary outline-none focus:border-signal transition-colors font-mono"
                 />
-                <span className="text-[11.5px] text-ink-faint">sec</span>
+                <span className="text-[13px] text-ink-faint">sec</span>
               </div>
             </SettingRow>
           )}
@@ -123,7 +123,7 @@ export default function CompositionSettingsModal() {
 
         <div className="flex items-start gap-2 mt-5 px-3 py-2.5 rounded-lg bg-signal/8 border border-signal/20">
           <Info size={13} className="text-signal flex-shrink-0 mt-0.5" />
-          <p className="text-[11.5px] text-ink-secondary leading-snug">
+          <p className="text-[13px] text-ink-secondary leading-snug">
             {locked
               ? "This project uses a template, so aspect ratio and duration are locked to its layout — start a non-template project to change them."
               : selectedAspectRatio === "original"
@@ -139,8 +139,8 @@ export default function CompositionSettingsModal() {
 function InfoRow({ label, value }: { label: string; value: string }) {
   return (
     <div className="flex items-center justify-between px-3.5 py-2.5 rounded-lg bg-studio-base">
-      <span className="text-[12px] text-ink-muted">{label}</span>
-      <span className="text-[12.5px] font-semibold text-ink-primary font-mono">{value}</span>
+      <span className="text-[13px] text-ink-muted">{label}</span>
+      <span className="text-[13px] font-semibold text-ink-primary font-mono">{value}</span>
     </div>
   );
 }
@@ -148,7 +148,7 @@ function InfoRow({ label, value }: { label: string; value: string }) {
 function SettingRow({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <div className="flex items-center justify-between px-3.5 py-2.5 rounded-lg bg-studio-base">
-      <span className="text-[12px] text-ink-muted">{label}</span>
+      <span className="text-[13px] text-ink-muted">{label}</span>
       {children}
     </div>
   );

@@ -4,7 +4,7 @@ import { cn } from "@/utils/cn";
  * Field primitives — the label + control row, and the helper caption,
  * used inside every inspector card.
  *
- * Replaces the copy-pasted `label = "text-[11px] text-ink-muted font-semibold
+ * Replaces the copy-pasted `label = "text-[13px] text-ink-muted font-semibold
  * min-w-[52px]"` / `row = "flex items-center gap-2.5"` string pairs that were
  * redefined (with slightly different values every time) in PropertiesPanel,
  * ColorAdjustPanel, ClipEffectsPanel and TextEditor.

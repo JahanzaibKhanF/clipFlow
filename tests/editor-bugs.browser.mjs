@@ -42,7 +42,7 @@ const exportVideo = async (page, before) => { const file = page.waitForEvent('do
 const close = (page) => page.getByRole('button', { name: 'Close', exact: true }).click();
 const RED = [224, 32, 32], GREEN = [32, 160, 64];
 const ready = (page) => page.getByTitle('Media', { exact: true }).first().waitFor({ timeout: 45000 });
-async function start(page, ratio = '16:9') { const create = page.getByRole('button', { name: 'Create', exact: true }); await page.getByText(/Your projects|Start creating/).first().waitFor(); if (await create.count()) await create.click(); await page.getByText('New composition', { exact: true }).click(); await page.getByRole('button', { name: new RegExp('^' + ratio) }).click(); await page.getByRole('button', { name: 'Create Project' }).click(); }
+async function start(page, ratio = '16:9') { const create = page.getByRole('button', { name: 'Create', exact: true }); await page.getByText(/Your projects|What do you want to make?/).first().waitFor(); if (await create.count()) await create.click(); await page.getByText('Empty project', { exact: true }).click(); await page.getByRole('button', { name: new RegExp('^' + ratio) }).click(); await page.getByRole('button', { name: 'Create Project' }).click(); }
 /** An account in an empty new project. */
 async function editor(name, { ratio, ...options } = {}) { const page = await open(options); page.user = await account(page, name); await page.reload(); await start(page, ratio); await ready(page); return page; }
 const saved = async (page) => { await page.waitForURL(/project=/, { timeout: 30000 }); await page.getByText('Saved', { exact: true }).waitFor(); return new URL(page.url()).searchParams.get('project'); };
@@ -89,15 +89,15 @@ try {
   }), section('session', async () => {
     const page = await editor('session'); await addText(page); const id = await saved(page);
     // Sign out right after an edit: saved first, then the project is closed.
-    await addText(page); await page.locator('button[aria-haspopup=menu]').click(); await page.getByRole('menuitem', { name: 'Sign out' }).click(); await page.getByText('New composition', { exact: true }).waitFor(); assert.ok(!page.url().includes('project='));
+    await addText(page); await page.locator('button[aria-haspopup=menu]').click(); await page.getByRole('menuitem', { name: 'Sign out' }).click(); await page.getByText('Empty project', { exact: true }).waitFor(); assert.ok(!page.url().includes('project='));
     // The link asks for an account and opens after signing in.
-    await page.goto(`${base}/editor?project=${id}`); await page.getByText('Your projects').or(page.getByText('Start creating')).first().waitFor(); await page.getByRole('button', { name: 'Sign in' }).first().click(); const form = page.locator('form'), send = form.locator('button[type=submit]');
+    await page.goto(`${base}/editor?project=${id}`); await page.getByText('Your projects').or(page.getByText('What do you want to make?')).first().waitFor(); await page.getByRole('button', { name: 'Sign in' }).first().click(); const form = page.locator('form:has(input[type=password])'), send = form.locator('button[type=submit]');
     await form.locator('input[type=email]').fill(page.user.email); await form.locator('input[type=password]').fill('wrong-password'); await send.click(); await page.getByText('Incorrect email or password.').waitFor();
     await page.route('**/api/auth/login', (r) => r.abort(), { times: 1 }); await send.click(); await page.getByText('Could not reach the server.').waitFor(); assert.equal(await send.isEnabled(), true, 'the button is usable again');
     await form.locator('input[type=password]').fill('password-1'); await send.click(); await ready(page); await until(async () => (await texts(page)) === 2, 'the last edit was saved before signing out');
     // The session ends on the server while the project is open.
     const cookies = await page.context().cookies(); await page.context().clearCookies(); await addText(page); await page.getByText(/You were signed out/).waitFor(); assert.equal(await texts(page), 3); await page.context().addCookies(cookies);
-    await page.getByRole('button', { name: 'Sign in' }).first().click(); await page.locator('form input[type=email]').fill(page.user.email); await page.locator('form input[type=password]').fill('password-1'); await page.locator('form button[type=submit]').click(); await until(async () => (await project(page, id)).texts.length === 3, 'saved after signing in again');
+    await page.getByRole('button', { name: 'Sign in' }).first().click(); await page.locator('form input[type=email]').fill(page.user.email); await page.locator('form input[type=password]').fill('password-1'); await page.locator('form:has(input[type=password]) button[type=submit]').click(); await until(async () => (await project(page, id)).texts.length === 3, 'saved after signing in again');
     // The check of the session fails once: told, tried again, and saving starts by itself.
     let down = true; await page.route('**/api/auth/me', (r) => (down ? r.fulfill({ status: 503, json: {} }) : r.continue())); await page.goto(base + '/editor'); await page.getByText(/Could not check your sign-in/).waitFor(); await page.screenshot({ path: `${out}/session.png` }); down = false; await page.getByText('Sign out').waitFor({ timeout: 15000 });
   }),

@@ -49,9 +49,9 @@ export default function BufferedScrubBar() {
       style={{ height: 12 }}
       title="Seek"
     >
-      <div className="relative w-full rounded-full bg-white/10 overflow-visible" style={{ height: 4 }}>
+      <div className="relative w-full rounded-full bg-studio-hover overflow-visible" style={{ height: 4 }}>
         {bufferedRanges.map((r, i) => (
-          <div key={i} className="absolute top-0 bottom-0 rounded-full bg-white/25"
+          <div key={i} className="absolute top-0 bottom-0 rounded-full bg-studio-borderLight"
             style={{ left: `${pct(r.start)}%`, width: `${Math.max(0, pct(r.end) - pct(r.start))}%` }} />
         ))}
         <div className="absolute top-0 bottom-0 rounded-full bg-signal" style={{ width: `${playedPct}%` }} />

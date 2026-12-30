@@ -179,23 +179,23 @@ export default function ImagesRangeSlider({ onlyIds }: { onlyIds?: string[] } = 
               className="video-image"
               style={{
                 position: "absolute", top: 0, height: "100%", left, width,
-                background: isSelected ? "#F472B6" : "#EC4899",
-                outline: isSelected ? "2px solid #B45309" : "none",
+                background: "rgb(var(--chip))", color: "rgb(var(--chip-ink))",
+                outline: isSelected ? "2px solid rgb(var(--signal-line))" : "none",
                 borderRadius: 6, display: "flex", alignItems: "center", justifyContent: "center",
                 cursor: "move", gap: 4, overflow: "hidden",
-                border: img.animation !== "none" ? "1.5px solid rgba(255,255,255,.4)" : "none",
+                border: img.animation !== "none" ? "1.5px solid rgb(var(--chip-ink) / .4)" : "none",
               }}
               onPointerDown={e => handleDrag(e, img.id, "move")}
               onClick={() => { selectInScreen(img.id); }}
             >
               <svg width="10" height="10" viewBox="0 0 10 10" fill="none" style={{ flexShrink: 0 }}>
-                <rect x="0.5" y="1.5" width="9" height="7" rx="1" stroke="white" strokeWidth="1"/>
-                <circle cx="3" cy="4" r="1" fill="white"/>
-                <path d="M1 8l2.5-2.5 2 2 1.5-2L9 8" stroke="white" strokeWidth="0.8" strokeLinejoin="round"/>
+                <rect x="0.5" y="1.5" width="9" height="7" rx="1" stroke="currentColor" strokeWidth="1"/>
+                <circle cx="3" cy="4" r="1" fill="currentColor"/>
+                <path d="M1 8l2.5-2.5 2 2 1.5-2L9 8" stroke="currentColor" strokeWidth="0.8" strokeLinejoin="round"/>
               </svg>
-              {img.animation !== "none" && <MdOutlineAnimation size={10} style={{ color: "white", flexShrink: 0 }} />}
+              {img.animation !== "none" && <MdOutlineAnimation size={10} style={{ color: "rgb(var(--chip-ink))", flexShrink: 0 }} />}
               {(imagesDetails.length > 1 || img.endTime - img.startTime < totalTime) && (
-                <p style={{ color: "rgba(255,255,255,.9)", fontSize: 10, fontWeight: 600, fontFamily: "'JetBrains Mono',monospace", flexShrink: 0 }}>
+                <p style={{ color: "rgb(var(--chip-ink))", fontSize: 13, fontWeight: 600, fontFamily: "inherit", flexShrink: 0 }}>
                   {img.endTime - img.startTime < 60
                     ? (img.endTime - img.startTime).toFixed(1) + "s"
                     : formatVideoDuration(img.endTime - img.startTime)}

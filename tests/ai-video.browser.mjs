@@ -23,7 +23,7 @@ try {
   await route.fulfill({contentType:'application/x-ndjson',body:JSON.stringify({type:'result',text:JSON.stringify(plan)})+'\n'});
  });
  await page.addInitScript(() => { try { localStorage.setItem('clipflow:view', 'advanced'); } catch {} }); await page.goto((process.env.BASE_URL||'http://localhost:3000')+'/editor');await page.waitForTimeout(1500);
- await page.getByText('New composition',{exact:true}).click();await page.getByText('16:9',{exact:true}).click();
+ await page.getByText('Empty project',{exact:true}).click();await page.getByText('16:9',{exact:true}).click();
  await page.getByRole('button',{name:'Create Project'}).click();await page.getByRole('button',{name:/Continue as guest/}).click();
  await page.getByRole('button',{name:'Media',exact:true}).click();
  const chooser=page.waitForEvent('filechooser');await page.getByText('Import your media',{exact:true}).click();await(await chooser).setFiles(process.env.VIDEO_FIXTURE||'/tmp/ai-green-screen.mp4');

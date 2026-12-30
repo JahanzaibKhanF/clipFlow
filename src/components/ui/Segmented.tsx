@@ -11,7 +11,7 @@ import type { LucideIcon } from "@/utils/icons";
  *  - TextEditor's underline "Text / Background / Shadow" tabs
  *  - the ad-hoc category chips in TemplatesPanel
  * All of them are now one component with one active-state look
- * (`bg-signal/12 text-signal`), matching the icon rail's accent.
+ * (`bg-signal/15 text-signal`), matching the icon rail's accent.
  */
 
 export interface SegmentedOption<T extends string> {
@@ -52,7 +52,7 @@ export default function Segmented<T extends string>({
               "transition-[background,color] duration-100 whitespace-nowrap",
               size === "sm" ? "py-1 text-mini" : "py-1.5 text-mini",
               active
-                ? "bg-signal/12 text-signal"
+                ? "bg-signal/15 text-signal"
                 : "text-ink-muted hover:bg-studio-hover hover:text-ink-secondary"
             )}
           >

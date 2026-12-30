@@ -176,7 +176,7 @@ export default function Screen({ plain = false }: { plain?: boolean }) {
           position: "relative",
           flexShrink: 0,
           background: "#000",
-          boxShadow: "0 0 0 1px rgba(0,0,0,.35), 0 30px 70px -10px rgba(0,0,0,.75), 0 0 0 1px rgba(255,255,255,.04) inset",
+          boxShadow: "0 0 0 1px rgb(var(--studio-border)), 0 12px 32px -16px rgba(0,0,0,.5)",
           borderRadius: 4,
           overflow: "hidden",
         }}
@@ -208,11 +208,11 @@ export default function Screen({ plain = false }: { plain?: boolean }) {
             {isBuffering && (
               <div className="absolute inset-0 flex items-center justify-center pointer-events-none" style={{ background: "rgba(0,0,0,.25)" }}>
                 {activeTemplate ? (
-                  <TemplateLoaderBadge color={activeTemplate.accentColor || "#8B5CFF"} />
+                  <TemplateLoaderBadge />
                 ) : (
                   <div className="flex flex-col items-center gap-2.5 px-5 py-4 rounded-xl" style={{ background: "rgba(10,10,19,.75)", backdropFilter: "blur(6px)" }}>
                     <div className="w-7 h-7 rounded-full border-2 border-white/15 border-t-signal animate-spin" />
-                    <span className="text-[11px] font-semibold text-white/70 tracking-wide">Loading…</span>
+                    <span className="text-[13px] font-semibold text-white/70 tracking-wide">Loading…</span>
                   </div>
                 )}
               </div>
@@ -230,14 +230,14 @@ export default function Screen({ plain = false }: { plain?: boolean }) {
               <rect x="4" y="8" width="40" height="32" rx="5" stroke="currentColor" strokeWidth="1.5"/>
               <path d="M19 17l14 7-14 7V17z" fill="currentColor" opacity=".6"/>
             </svg>
-            <p className="text-[14px] font-semibold">{plain ? "Your video appears here" : "No Media"}</p>
-            <p className={plain ? "hidden" : "text-[11px] opacity-60"}>{width}×{height} · {selectedAspectRatio}</p>
+            <p className="text-[15px] font-semibold">{plain ? "Your video appears here" : "No Media"}</p>
+            <p className={plain ? "hidden" : "text-[13px] opacity-60"}>{width}×{height} · {selectedAspectRatio}</p>
           </div>
         )}
       </div>
 
       {/* Zoom percentage indicator */}
-      {!plain && <div className="absolute bottom-3 right-3 bg-studio-surface/90 backdrop-blur-sm border border-studio-border rounded-full px-3 py-1 text-[11px] font-mono font-semibold text-ink-secondary select-none pointer-events-none">
+      {!plain && <div className="absolute bottom-3 right-3 bg-studio-surface/90 backdrop-blur-sm border border-studio-border rounded-full px-3 py-1 text-[13px] font-mono font-semibold text-ink-secondary select-none pointer-events-none">
         {Math.round((previewScale ?? 0.5) * 100)}%
       </div>}
     </div>

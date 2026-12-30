@@ -194,19 +194,19 @@ export default function TextRangeSlider({ onlyTrackZs }: { onlyTrackZs?: number[
                   className="video-text"
                   style={{
                     position: "absolute", top: 0, height: "100%", left: 0, width: "100%",
-                    background: isSelected ? "#A47CFF" : "#8B5CFF",
-                    outline: isSelected ? "2px solid #FFB648" : "none",
+                    background: "rgb(var(--chip))", color: "rgb(var(--chip-ink))",
+                    outline: isSelected ? "2px solid rgb(var(--signal-line))" : "none",
                     borderRadius: 6, display: "flex", alignItems: "center", justifyContent: "center",
                     cursor: "move", gap: 4, overflow: "hidden",
-                    border: text.animation !== "none" ? "1.5px solid rgba(255,255,255,.4)" : "none",
+                    border: text.animation !== "none" ? "1.5px solid rgb(var(--chip-ink) / .4)" : "none",
                   }}
                   onPointerDown={e => handleDrag(e, text.id, "move")}
                   onClick={() => { selectInScreen(text.id); }}
                 >
-                  <span style={{ fontSize: 9, fontWeight: 900, color: "white", flexShrink: 0, fontFamily: "serif" }}>T</span>
-                  {text.animation !== "none" && <MdOutlineAnimation size={10} style={{ color: "white", flexShrink: 0 }} />}
+                  <span style={{ fontSize: 13, fontWeight: 900, color: "rgb(var(--chip-ink))", flexShrink: 0, fontFamily: "serif" }}>T</span>
+                  {text.animation !== "none" && <MdOutlineAnimation size={10} style={{ color: "rgb(var(--chip-ink))", flexShrink: 0 }} />}
                   {(textsDetails.length > 1 || text.endTime - text.startTime < totalTime) && (
-                    <p style={{ color: "rgba(255,255,255,.9)", fontSize: 10, fontWeight: 600, fontFamily: "'JetBrains Mono',monospace", flexShrink: 0 }}>
+                    <p style={{ color: "rgb(var(--chip-ink))", fontSize: 13, fontWeight: 600, fontFamily: "inherit", flexShrink: 0 }}>
                       {text.endTime - text.startTime < 60
                         ? (text.endTime - text.startTime).toFixed(1) + "s"
                         : formatVideoDuration(text.endTime - text.startTime)}

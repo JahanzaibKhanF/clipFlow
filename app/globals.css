@@ -7,38 +7,64 @@
   --font-body: "Inter", system-ui, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, monospace;
 
-  /* ── Dark theme (default) — "R G B" space-separated for Tailwind's
-     rgb(var(...) / <alpha-value>) opacity-modifier support ── */
-  --studio-void: 7 7 12;
-  --studio-base: 10 10 19;
-  --studio-surface: 17 17 32;
-  --studio-raised: 23 23 40;
-  --studio-hover: 31 31 53;
-  --studio-border: 33 31 51;
-  --studio-border-light: 53 51 79;
-  --ink-primary: 243 241 250;
-  --ink-secondary: 184 180 209;
-  --ink-muted: 137 133 159;
-  --ink-faint: 82 78 104;
+  /* All colours live here, as "R G B" for Tailwind's rgb(var(...) / <alpha-value>).
+     Neutral charcoal plus ONE accent, marigold. The accent has three roles:
+     --signal       a filled surface (button, selected tab), always with --signal-ink on it
+     --signal-text  words and icons in the accent (near-black in light mode, never marigold)
+     --signal-line  borders, focus rings, selection outlines */
+  --studio-void: 18 18 20;
+  --studio-base: 23 23 26;
+  --studio-surface: 28 28 31;
+  --studio-raised: 38 38 42;
+  --studio-hover: 50 50 55;
+  --studio-border: 48 48 53;
+  --studio-border-light: 74 74 81;
+  --ink-primary: 244 244 245;
+  --ink-secondary: 208 208 213;
+  --ink-muted: 168 168 176;
+  --ink-faint: 143 143 152;
+
+  --signal: 255 197 49;
+  --signal-hover: 255 212 102;
+  --signal-ink: 23 23 26;
+  --signal-text: 255 197 49;
+  --signal-line: 255 197 49;
+  --playhead: 255 255 255;
+  --danger-text: 255 128 146;
+  --success-text: 74 214 160;
+  --warning-text: 244 244 245;
+
+  /* Timeline clips: neutral, told apart by their name and icon. */
+  --chip: 66 66 73;
+  --chip-quiet: 48 48 54;
+  --chip-ink: 244 244 245;
 }
 
-/* Light theme — elevation direction flips naturally (white cards pop above
-   a light gray backdrop, instead of dark-mode's lighter-on-darker), same
-   as every other light UI theme. Accent colors (signal/scrub/danger/
-   success/warning) deliberately stay identical across both themes for
-   brand consistency — only the neutral studio/ink tokens flip. */
+/* Light theme: white cards on a light grey backdrop. */
 html.light {
-  --studio-void: 247 247 250;
+  --studio-void: 244 244 245;
   --studio-base: 255 255 255;
-  --studio-surface: 243 243 247;
-  --studio-raised: 255 255 255;
-  --studio-hover: 235 235 242;
-  --studio-border: 226 226 234;
-  --studio-border-light: 207 207 220;
-  --ink-primary: 20 20 31;
-  --ink-secondary: 74 74 94;
-  --ink-muted: 117 117 140;
-  --ink-faint: 163 163 184;
+  --studio-surface: 250 250 250;
+  --studio-raised: 238 238 240;
+  --studio-hover: 226 226 229;
+  --studio-border: 222 222 226;
+  --studio-border-light: 176 176 184;
+  --ink-primary: 23 23 26;
+  --ink-secondary: 62 62 69;
+  --ink-muted: 91 91 100;
+  --ink-faint: 104 104 114;
+
+  --signal-hover: 245 184 26;
+  --signal-text: 23 23 26;
+  --signal-line: 23 23 26;
+  --playhead: 0 0 0;
+  --danger-text: 184 24 54;
+  --success-text: 10 110 74;
+  --warning-text: 23 23 26;
+
+  --chip: 206 206 212;
+  --chip-quiet: 224 224 229;
+  --chip-ink: 23 23 26;
 }
 
 @layer base {
@@ -50,6 +76,8 @@ html.light {
     @apply h-full bg-studio-void text-ink-primary antialiased;
     font-family: var(--font-body);
   }
+  /* Not on html: that would change every rem. */
+  body { font-size: 15px; }
   h1, h2, h3, h4 {
     font-family: var(--font-display);
     letter-spacing: -0.01em;
@@ -62,7 +90,7 @@ html.light {
      leave a lingering outline. Was entirely absent before. */
   :focus-visible {
     outline: none;
-    box-shadow: 0 0 0 2px rgb(var(--studio-surface)), 0 0 0 4px rgba(139, 92, 255, 0.6);
+    box-shadow: 0 0 0 2px rgb(var(--studio-surface)), 0 0 0 4px rgb(var(--signal-line));
     border-radius: 6px;
   }
   button, [role="button"], a, input, select, textarea {
@@ -124,7 +152,7 @@ html, body, #root {
 }
 .resizer-v::after { width: 22px; height: 3px; background-repeat: repeat-x; }
 .resizer-h:hover::before, .resizer-h:active::before,
-.resizer-v:hover::before, .resizer-v:active::before { background: #8B5CFF; }
+.resizer-v:hover::before, .resizer-v:active::before { background: rgb(var(--signal-line)); }
 .resizer-h:hover::after, .resizer-v:hover::after { opacity: 1; }
 
 .player-bar {
@@ -174,10 +202,9 @@ html.light .preview-stage {
 .player-tbtn:disabled:active { transform: none; }
 
 .player-tbtn-large {
-  background: linear-gradient(135deg, #8B5CFF 0%, #A47CFF 100%) !important;
+  background: rgb(var(--signal)) !important;
   border: 1px solid transparent !important;
-  color: #07070C !important;
-  box-shadow: 0 2px 16px rgba(139,92,255,.45);
+  color: rgb(var(--signal-ink)) !important;
 }
 .player-tbtn-large:hover { opacity: .92; }
 .player-tbtn-large:active { transform: scale(.94); }
@@ -185,7 +212,7 @@ html.light .preview-stage {
 .player-time-display {
   padding: 4px 10px; border-radius: 7px;
   font-family: var(--font-mono);
-  font-size: 11px; font-weight: 500; letter-spacing: .5px; white-space: nowrap;
+  font-size: 13px; font-weight: 500; letter-spacing: .5px; white-space: nowrap;
   font-variant-numeric: tabular-nums;
   background: rgb(var(--studio-void));
   border: 1px solid rgb(var(--studio-border));
@@ -204,21 +231,21 @@ html.light .preview-stage {
 .ctrl-btn:active { transform: scale(.9); }
 
 .ctrl-label {
-  font-size: 11px; font-weight: 600;
+  font-size: 13px; font-weight: 600;
   color: rgb(var(--ink-muted));
 }
 
-.ctrl-range { accent-color: #8B5CFF; cursor: pointer; }
+.ctrl-range { accent-color: rgb(var(--signal-line)); cursor: pointer; }
 
 .ctrl-select {
-  font-size: 11.5px; padding: 3px 22px 3px 8px; border-radius: 7px;
+  font-size: 13px; padding: 3px 22px 3px 8px; border-radius: 7px;
   font-family: inherit; appearance: none; font-weight: 600; cursor: pointer;
   background: rgba(255,255,255,.05) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M1 1l4 4 4-4' stroke='rgba(237,239,242,.6)' stroke-width='1.5' fill='none' stroke-linecap='round'/%3E%3C/svg%3E") no-repeat right 6px center;
   border: 1px solid rgb(var(--studio-border));
   color: rgb(var(--ink-primary));
   transition: border-color .12s;
 }
-.ctrl-select:focus { outline: none; border-color: #8B5CFF; }
+.ctrl-select:focus { outline: none; border-color: rgb(var(--signal-line)); }
 .ctrl-select option { background: rgb(var(--studio-raised)); color: rgb(var(--ink-primary)); }
 
 .grid-background {
@@ -238,7 +265,7 @@ html.light .preview-stage {
   display: flex;
   align-items: center;
   justify-content: center;
-  background: #07070C;
+  background: rgb(var(--studio-void));
   z-index: 9999;
   opacity: 1;
   transition: opacity .25s ease;
@@ -257,96 +284,6 @@ html.light .preview-stage {
 .startup-overlay.closing {
   opacity: 0;
   pointer-events: none;
-}
-
-/* ── Animated aurora background — drifting, color-shifting blobs behind the
-   glass card, plus a slow dust/snow particle layer. Pure CSS, no images. ── */
-.aurora-field {
-  position: absolute;
-  inset: 0;
-  overflow: hidden;
-  pointer-events: none;
-  z-index: 0;
-}
-.aurora-blob {
-  position: absolute;
-  border-radius: 50%;
-  filter: blur(80px);
-  mix-blend-mode: screen;
-  opacity: .55;
-  will-change: transform;
-}
-.aurora-blob.b1 {
-  width: 52vmax; height: 52vmax; left: -12vmax; top: -18vmax;
-  background: radial-gradient(circle, #8B5CFF 0%, transparent 70%);
-  animation: aurora-drift-1 16s ease-in-out infinite;
-}
-.aurora-blob.b2 {
-  width: 44vmax; height: 44vmax; right: -14vmax; top: -10vmax;
-  background: radial-gradient(circle, #FF4F70 0%, transparent 70%);
-  animation: aurora-drift-2 19s ease-in-out infinite;
-}
-.aurora-blob.b3 {
-  width: 48vmax; height: 48vmax; left: -8vmax; bottom: -20vmax;
-  background: radial-gradient(circle, #33D8A0 0%, transparent 70%);
-  animation: aurora-drift-3 18s ease-in-out infinite;
-}
-.aurora-blob.b4 {
-  width: 40vmax; height: 40vmax; right: -6vmax; bottom: -16vmax;
-  background: radial-gradient(circle, #4C8CFF 0%, transparent 70%);
-  animation: aurora-drift-4 14s ease-in-out infinite;
-}
-/* Bigger translate amplitude + rotation + scale pulsing so the clouds read as
-   obviously, continuously moving instead of a barely-perceptible slow drift
-   that looked static next to the faster star/dust layer. */
-@keyframes aurora-drift-1 {
-  0%   { transform: translate(0, 0) rotate(0deg) scale(1); }
-  25%  { transform: translate(14vmax, 9vmax) rotate(8deg) scale(1.18); }
-  50%  { transform: translate(4vmax, 18vmax) rotate(-4deg) scale(0.9); }
-  75%  { transform: translate(-10vmax, 6vmax) rotate(6deg) scale(1.08); }
-  100% { transform: translate(0, 0) rotate(0deg) scale(1); }
-}
-@keyframes aurora-drift-2 {
-  0%   { transform: translate(0, 0) rotate(0deg) scale(1); }
-  30%  { transform: translate(-16vmax, 11vmax) rotate(-10deg) scale(1.15); }
-  60%  { transform: translate(-6vmax, -10vmax) rotate(5deg) scale(0.92); }
-  100% { transform: translate(0, 0) rotate(0deg) scale(1); }
-}
-@keyframes aurora-drift-3 {
-  0%   { transform: translate(0, 0) rotate(0deg) scale(1); }
-  35%  { transform: translate(12vmax, -13vmax) rotate(9deg) scale(1.14); }
-  70%  { transform: translate(-9vmax, -5vmax) rotate(-7deg) scale(0.93); }
-  100% { transform: translate(0, 0) rotate(0deg) scale(1); }
-}
-@keyframes aurora-drift-4 {
-  0%   { transform: translate(0, 0) rotate(0deg) scale(1); }
-  40%  { transform: translate(-11vmax, -14vmax) rotate(-8deg) scale(1.1); }
-  75%  { transform: translate(8vmax, -4vmax) rotate(6deg) scale(0.95); }
-  100% { transform: translate(0, 0) rotate(0deg) scale(1); }
-}
-
-/* Fine drifting dust/snow, like fog rolling across a window */
-.aurora-dust {
-  position: absolute;
-  inset: -10%;
-  background-image:
-    radial-gradient(1.5px 1.5px at 20% 30%, rgba(255,255,255,.35) 50%, transparent 51%),
-    radial-gradient(1px 1px at 65% 15%, rgba(255,255,255,.25) 50%, transparent 51%),
-    radial-gradient(2px 2px at 80% 60%, rgba(255,255,255,.2) 50%, transparent 51%),
-    radial-gradient(1px 1px at 35% 75%, rgba(255,255,255,.3) 50%, transparent 51%),
-    radial-gradient(1.5px 1.5px at 90% 85%, rgba(255,255,255,.22) 50%, transparent 51%),
-    radial-gradient(1px 1px at 10% 90%, rgba(255,255,255,.28) 50%, transparent 51%);
-  background-repeat: repeat;
-  background-size: 480px 480px;
-  animation: dust-drift 90s linear infinite;
-  opacity: .5;
-}
-@keyframes dust-drift {
-  from { transform: translate(0, 0); }
-  to   { transform: translate(-240px, -160px); }
-}
-@media (prefers-reduced-motion: reduce) {
-  .aurora-blob, .aurora-dust { animation: none; }
 }
 
 @layer utilities {

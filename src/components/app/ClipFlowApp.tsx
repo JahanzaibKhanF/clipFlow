@@ -28,8 +28,8 @@ interface ResumeData {
 }
 
 function EditorWithSetup({
-  initialAspect, template, resumeData,
-}: { initialAspect: AspectRatio; template?: Template; resumeData?: ResumeData }) {
+  initialAspect, template, prompt, resumeData,
+}: { initialAspect: AspectRatio; template?: Template; prompt?: string; resumeData?: ResumeData }) {
   const app = useAppDetailsContext();
   const {
     setSelectedAspectRatio, setTextsDetails, setBlursDetails,
@@ -108,7 +108,7 @@ function EditorWithSetup({
     setGeneratedCanvasesDetails(prev => mergeHandoff(prev, { ...fitToComposition(pending, width, height), zIndex: frontmostZ(allLayerZs(app)) }));
   }, [restored, containerDimenions, generatedCanvasesDetails]);
 
-  return <Editor pendingTemplate={template} />;
+  return <Editor pendingTemplate={template} initialPrompt={prompt} />;
 }
 
 function ClipFlowAppInner() {
@@ -117,6 +117,7 @@ function ClipFlowAppInner() {
   const searchParams = useSearchParams();
   const [initialAspect, setInitialAspect] = useState<AspectRatio | null>(null);
   const [template, setTemplate] = useState<Template | undefined>(undefined);
+  const [prompt, setPrompt] = useState<string | undefined>(undefined);
   const [resumeData, setResumeData] = useState<ResumeData | undefined>(undefined);
   const [resuming, setResuming] = useState(false);
   const [resumeError, setResumeError] = useState<string | null>(null);
@@ -223,10 +224,11 @@ function ClipFlowAppInner() {
       {initialAspect === null ? (
         <>
           <StartupScreen
-            onStart={(aspect, tpl) => {
+            onStart={(aspect, tpl, said) => {
               setResumeData(undefined);
               setResumeError(null);
               setTemplate(tpl);
+              setPrompt(said);
               setInitialAspect(tpl ? tpl.aspectRatio : aspect);
               if (searchParams.get("project")) router.replace("/editor", { scroll: false });
             }}
@@ -238,7 +240,7 @@ function ClipFlowAppInner() {
       ) : (
         <AppContextProvider>
           <EngineControlsProvider>
-            <EditorWithSetup initialAspect={initialAspect} template={template} resumeData={resumeData} />
+            <EditorWithSetup initialAspect={initialAspect} template={template} prompt={prompt} resumeData={resumeData} />
           </EngineControlsProvider>
         </AppContextProvider>
       )}

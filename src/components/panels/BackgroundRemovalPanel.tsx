@@ -188,9 +188,9 @@ export default function BackgroundRemovalPanel({ clip }: { clip: ClipDetails }) 
   };
 
   const chip = (Icon: any, text: string) => (
-    <div className="flex items-center gap-1.5 bg-white/15 rounded-full px-2.5 py-1">
-      <Icon size={10} color="white" />
-      <span className="text-[9.5px] font-semibold text-white/90">{text}</span>
+    <div className="flex items-center gap-1.5 bg-studio-hover rounded-full px-2.5 py-1">
+      <Icon size={10} className="text-ink-primary" />
+      <span className="text-[13px] font-semibold text-ink-secondary">{text}</span>
     </div>
   );
 
@@ -201,15 +201,15 @@ export default function BackgroundRemovalPanel({ clip }: { clip: ClipDetails }) 
           modal behind it. */}
       {status === "choosing" && (
         <div className="rounded-xl p-4 relative overflow-hidden"
-          style={{ background: "linear-gradient(135deg,#8B5CFF 0%,#4C8CFF 60%,#33D8A0 100%)" }}>
+          style={{ background: "rgb(var(--studio-raised))" }}>
           <div className="flex items-center gap-3 mb-3">
-            <div className="w-11 h-11 rounded-lg bg-white/20 flex items-center justify-center flex-shrink-0 relative">
-              <Scissors size={20} color="white" />
-              <span className="absolute -top-1.5 -right-1.5 text-[7.5px] font-black bg-white text-signal rounded-full px-1.5 py-px leading-tight">AI</span>
+            <div className="w-11 h-11 rounded-lg bg-studio-hover flex items-center justify-center flex-shrink-0 relative">
+              <Scissors size={20} className="text-ink-primary" />
+              <span className="absolute -top-1.5 -right-1.5 text-[13px] font-black bg-signal text-signal-ink rounded-full px-1.5 py-px leading-tight">AI</span>
             </div>
             <div>
-              <div className="text-[14.5px] font-bold text-white">Remove Background</div>
-              <div className="text-[11px] text-white/80">Cut out the subject on this clip</div>
+              <div className="text-[15px] font-bold text-ink-primary">Remove Background</div>
+              <div className="text-[13px] text-ink-secondary">Cut out the subject on this clip</div>
             </div>
           </div>
           <div className="flex flex-wrap gap-1.5">
@@ -231,7 +231,7 @@ export default function BackgroundRemovalPanel({ clip }: { clip: ClipDetails }) 
         <div className="rounded-lg bg-danger/10 border border-danger/30 px-3 py-2.5">
           <div className="flex items-start gap-2">
             <AlertTriangle size={14} className="text-danger flex-shrink-0 mt-0.5" />
-            <div className="text-[11px] text-danger leading-snug">
+            <div className="text-[13px] text-danger leading-snug">
               <span className="font-bold">
                 {alphaCheck.reason === "no-webcodecs"
                   ? "This browser doesn't support WebCodecs at all."
@@ -240,12 +240,12 @@ export default function BackgroundRemovalPanel({ clip }: { clip: ClipDetails }) 
               You can still try — this is just a heads-up, not a hard block.
             </div>
           </div>
-          <ul className="text-[10.5px] text-danger/90 leading-snug mt-2 ml-5 list-disc space-y-0.5">
+          <ul className="text-[13px] text-danger/90 leading-snug mt-2 ml-5 list-disc space-y-0.5">
             <li>Works best on desktop Chrome or Edge, latest version</li>
             <li>Not supported on Firefox, Safari, or most mobile browsers</li>
             <li>Some Linux/older-GPU setups lack this even in Chrome — check <span className="font-mono">chrome://gpu</span> for "Video Encode"</li>
           </ul>
-          <button onClick={runAlphaCheck} className="mt-2 text-[10.5px] font-bold text-danger underline hover:no-underline">
+          <button onClick={runAlphaCheck} className="mt-2 text-[13px] font-bold text-danger underline hover:no-underline">
             Check again
           </button>
         </div>
@@ -256,20 +256,20 @@ export default function BackgroundRemovalPanel({ clip }: { clip: ClipDetails }) 
         style={{ background: "repeating-conic-gradient(#2a2a38 0% 25%, #1c1c26 0% 50%) 50% / 16px 16px" }}>
         <canvas ref={canvasRef} className="w-full h-full object-contain" />
         {status === "choosing" && (
-          <div className="absolute inset-0 flex items-center justify-center text-ink-faint text-[11px] italic text-center px-4">
+          <div className="absolute inset-0 flex items-center justify-center text-ink-faint text-[13px] italic text-center px-4">
             Preview will appear here once processing starts
           </div>
         )}
         {status === "running" && (
           <div className="absolute bottom-2 left-2 right-2 flex items-center gap-2 bg-black/60 rounded-lg px-2.5 py-1.5 backdrop-blur-sm">
-            <Loader2 size={12} className="animate-spin text-white flex-shrink-0" />
-            <span className="text-[10px] text-white/85 truncate">{label}</span>
+            <Loader2 size={12} className="animate-spin text-ink-primary flex-shrink-0" />
+            <span className="text-[13px] text-ink-secondary truncate">{label}</span>
           </div>
         )}
         {status === "done" && (
           <div className="absolute bottom-2 left-2 right-2 flex items-center gap-1.5 bg-success/20 border border-success/40 rounded-lg px-2.5 py-1.5 backdrop-blur-sm">
             <CheckCircle2 size={12} className="text-success flex-shrink-0" />
-            <span className="text-[10px] text-white/90">Done — transparent background</span>
+            <span className="text-[13px] text-ink-secondary">Done — transparent background</span>
           </div>
         )}
       </div>
@@ -278,20 +278,20 @@ export default function BackgroundRemovalPanel({ clip }: { clip: ClipDetails }) 
       {status === "running" && (
         <div>
           <div className="h-1.5 rounded-full bg-studio-void overflow-hidden">
-            <div className="h-full transition-all" style={{ width: `${Math.round(progress * 100)}%`, background: "linear-gradient(90deg,#8B5CFF,#4C8CFF)" }} />
+            <div className="h-full transition-all" style={{ width: `${Math.round(progress * 100)}%`, background: "rgb(var(--signal))" }} />
           </div>
-          <div className="text-[10.5px] text-ink-faint text-right mt-1">{Math.round(progress * 100)}%</div>
+          <div className="text-[13px] text-ink-faint text-right mt-1">{Math.round(progress * 100)}%</div>
         </div>
       )}
 
       {status === "error" && (
         <div className="flex items-start gap-2 rounded-lg bg-danger/10 border border-danger/30 px-3 py-2.5">
           <AlertTriangle size={14} className="text-danger flex-shrink-0 mt-0.5" />
-          <div className="text-[11.5px] text-danger leading-snug">{errorMsg}</div>
+          <div className="text-[13px] text-danger leading-snug">{errorMsg}</div>
         </div>
       )}
       {status === "cancelled" && (
-        <div className="rounded-lg bg-studio-hover px-3 py-2 text-[11.5px] text-ink-secondary">
+        <div className="rounded-lg bg-studio-hover px-3 py-2 text-[13px] text-ink-secondary">
           Cancelled — no changes were made to your clip.
         </div>
       )}
@@ -300,21 +300,21 @@ export default function BackgroundRemovalPanel({ clip }: { clip: ClipDetails }) 
           plain toggle buttons */}
       {status === "choosing" && (
         <div>
-          <div className="text-[11px] font-semibold text-ink-secondary mb-1.5">Quality</div>
+          <div className="text-[13px] font-semibold text-ink-secondary mb-1.5">Quality</div>
           <div className="grid grid-cols-2 gap-2">
             <button onClick={() => setQuality("fast")}
               className={`flex flex-col items-start gap-1.5 p-3 rounded-xl text-left transition-all ${quality === "fast" ? "ring-2 ring-signal" : "hover:brightness-110"}`}
-              style={{ background: "linear-gradient(135deg,#4C4C5E,#2E2E3A)" }}>
-              <Zap size={15} className="text-white" />
-              <span className="text-[12px] font-bold text-white">Fast</span>
-              <span className="text-[9.5px] text-white/70">Quick cutout, good for most clips</span>
+              style={{ background: "rgb(var(--studio-raised))" }}>
+              <Zap size={15} className="text-ink-primary" />
+              <span className="text-[13px] font-bold text-ink-primary">Fast</span>
+              <span className="text-[13px] text-ink-secondary">Quick cutout, good for most clips</span>
             </button>
             <button onClick={() => setQuality("quality")}
               className={`flex flex-col items-start gap-1.5 p-3 rounded-xl text-left transition-all ${quality === "quality" ? "ring-2 ring-signal" : "hover:brightness-110"}`}
-              style={{ background: "linear-gradient(135deg,#8B5CFF,#4C8CFF)" }}>
-              <Gem size={15} className="text-white" />
-              <span className="text-[12px] font-bold text-white">Perfect</span>
-              <span className="text-[9.5px] text-white/70">Cleaner edges, slower</span>
+              style={{ background: "rgb(var(--studio-raised))" }}>
+              <Gem size={15} className="text-ink-primary" />
+              <span className="text-[13px] font-bold text-ink-primary">Perfect</span>
+              <span className="text-[13px] text-ink-secondary">Cleaner edges, slower</span>
             </button>
           </div>
         </div>
@@ -324,8 +324,8 @@ export default function BackgroundRemovalPanel({ clip }: { clip: ClipDetails }) 
       <div className="flex gap-2">
         {status === "choosing" && (
           <button onClick={start}
-            className="flex-1 flex items-center justify-center gap-1.5 py-2.5 rounded-xl text-[13px] font-bold text-white transition-all"
-            style={{ background: "linear-gradient(135deg,#8B5CFF,#A47CFF)" }}>
+            className="flex-1 flex items-center justify-center gap-1.5 py-2.5 rounded-xl text-[13px] font-bold text-signal-ink transition-all"
+            style={{ background: "rgb(var(--signal))" }}>
             <Scissors size={13} /> Start
           </button>
         )}
@@ -341,8 +341,8 @@ export default function BackgroundRemovalPanel({ clip }: { clip: ClipDetails }) 
               Discard
             </button>
             <button onClick={applyResult}
-              className="flex-[2] py-2.5 rounded-xl text-[13px] font-bold text-white transition-all"
-              style={{ background: "linear-gradient(135deg,#8B5CFF,#A47CFF)" }}>
+              className="flex-[2] py-2.5 rounded-xl text-[13px] font-bold text-signal-ink transition-all"
+              style={{ background: "rgb(var(--signal))" }}>
               Apply to clip
             </button>
           </>

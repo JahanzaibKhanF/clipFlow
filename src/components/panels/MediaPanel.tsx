@@ -216,11 +216,11 @@ export default function MediaPanel({ activeTab, pendingTemplate }: { activeTab: 
 
   const rowBase = "flex items-center gap-2.5 px-3 py-2 cursor-pointer transition-colors border-l-2";
 
-  const addGradBtn = (onClick: () => void, disabled = false, grad = "linear-gradient(135deg,#8B5CFF,#A47CFF)") => (
+  const addGradBtn = (onClick: () => void, disabled = false) => (
     <button onClick={onClick} disabled={disabled}
-      style={{ width: 30, height: 30, borderRadius: 9, background: disabled ? undefined : grad, border: "none", display: "flex", alignItems: "center", justifyContent: "center", cursor: disabled ? "not-allowed" : "pointer", opacity: disabled ? .4 : 1, flexShrink: 0 }}
+      style={{ width: 30, height: 30, borderRadius: 9, background: disabled ? undefined : "rgb(var(--signal))", border: "none", display: "flex", alignItems: "center", justifyContent: "center", cursor: disabled ? "not-allowed" : "pointer", opacity: disabled ? .4 : 1, flexShrink: 0 }}
       className="bg-studio-raised disabled:bg-studio-raised">
-      <Plus size={13} color="white" strokeWidth={2.4} />
+      <Plus size={15} strokeWidth={2.4} className={disabled ? "text-ink-faint" : "text-signal-ink"} />
     </button>
   );
 
@@ -239,19 +239,19 @@ export default function MediaPanel({ activeTab, pendingTemplate }: { activeTab: 
           <div className={`m-4 border-[1.5px] border-dashed rounded-xl p-6 text-center transition-all ${activeTemplate ? "border-studio-border opacity-40 cursor-not-allowed" : "border-studio-borderLight cursor-pointer hover:border-signal hover:bg-signal/5"}`} onClick={activeTemplate ? undefined : handleImport}>
             <Upload size={22} className="mx-auto mb-2 text-ink-faint" />
             <div className="text-[13px] font-semibold text-ink-secondary">Import your media</div>
-            <div className="text-[11px] text-ink-secondary mt-1">Click to browse files</div>
+            <div className="text-[13px] text-ink-secondary mt-1">Click to browse files</div>
           </div>
         ) : (<>
           {videos.length > 0 && <>
             <SectionLabel>Videos ({videos.length})</SectionLabel>
             {videos.map((v, i) => (
               <div key={i} className={`${rowBase} border-transparent hover:bg-studio-hover`}>
-                <div className="w-8 h-8 rounded-lg flex items-center justify-center flex-shrink-0 bg-gradient-to-br from-studio-hover to-studio-void border border-studio-border">
+                <div className="w-8 h-8 rounded-lg flex items-center justify-center flex-shrink-0 bg-studio-raised border border-studio-border">
                   <Film size={13} className="text-ink-secondary" />
                 </div>
                 <div className="flex-1 min-w-0">
-                  <div className="text-[12px] font-semibold text-ink-primary truncate">{v.video.name.slice(0, 26)}{v.video.name.length > 26 ? "…" : ""}</div>
-                  <div className="text-[10.5px] text-ink-secondary">{formatVideoSize(v.video.size)}</div>
+                  <div className="text-[13px] font-semibold text-ink-primary truncate">{v.video.name.slice(0, 26)}{v.video.name.length > 26 ? "…" : ""}</div>
+                  <div className="text-[13px] text-ink-secondary">{formatVideoSize(v.video.size)}</div>
                 </div>
                 <button title="Add to timeline" onClick={() => addClipToTimeline({ video: v, setTotalTime, clipsDetails, setClipsDetails, setPrimaryVideoDimensions, setAudioDetails })}
                   className="w-6 h-6 rounded-md flex items-center justify-center cursor-pointer bg-signal/15 text-signal border-none hover:bg-signal/25 transition-all">
@@ -305,8 +305,8 @@ export default function MediaPanel({ activeTab, pendingTemplate }: { activeTab: 
                   <Type size={14} className="text-signal" />
                 </div>
                 <div className="flex-1 min-w-0">
-                  <div className="text-[12px] font-semibold text-ink-primary truncate">{t.text.slice(0, 24)}{t.text.length > 24 ? "…" : ""}</div>
-                  <div className="text-[10.5px] text-ink-secondary">{t.fontFamily} · {Math.trunc(t.fontSize)}px</div>
+                  <div className="text-[13px] font-semibold text-ink-primary truncate">{t.text.slice(0, 24)}{t.text.length > 24 ? "…" : ""}</div>
+                  <div className="text-[13px] text-ink-secondary">{t.fontFamily} · {Math.trunc(t.fontSize)}px</div>
                 </div>
                 <button aria-label="Delete text" className="w-6 h-6 flex items-center justify-center flex-shrink-0 text-ink-faint hover:text-danger hover:bg-danger/10 rounded-md transition-colors"
                   onClick={e => { e.stopPropagation(); setTextsDetails(prev => prev.filter(d => d.id !== t.id)); }}>
@@ -343,7 +343,7 @@ export default function MediaPanel({ activeTab, pendingTemplate }: { activeTab: 
 
         {/* ── Blur Regions ─────────────────────────────────── */}
         <div>
-          <SectionLabel inset={false} right={addGradBtn(addBlur, !!activeTemplate, "linear-gradient(135deg,#10B981,#06B6D4)")}>
+          <SectionLabel inset={false} right={addGradBtn(addBlur, !!activeTemplate)}>
             Blur Regions
           </SectionLabel>
           {blursDetails.length === 0 ? <EmptyState compact icon={<Droplets size={18} strokeWidth={1.7} />} title="No blur regions" hint="Click + to add one." />
@@ -357,8 +357,8 @@ export default function MediaPanel({ activeTab, pendingTemplate }: { activeTab: 
                     <Droplets size={14} className="text-success" />
                   </div>
                   <div className="flex-1 min-w-0">
-                    <div className="text-[12px] font-semibold text-ink-primary">Blur Region {i + 1}</div>
-                    <div className="text-[10.5px] text-ink-secondary">Intensity {b.blurAmount}</div>
+                    <div className="text-[13px] font-semibold text-ink-primary">Blur Region {i + 1}</div>
+                    <div className="text-[13px] text-ink-secondary">Intensity {b.blurAmount}</div>
                   </div>
                   <button aria-label="Delete blur" className="w-6 h-6 flex items-center justify-center flex-shrink-0 text-ink-faint hover:text-danger hover:bg-danger/10 rounded-md transition-colors"
                     onClick={e => { e.stopPropagation(); setBlursDetails(prev => prev.filter(d => d.id !== b.id)); }}>
@@ -503,7 +503,7 @@ export default function MediaPanel({ activeTab, pendingTemplate }: { activeTab: 
           { label: "Split",  icon: <SplitSquareHorizontal size={13}/>, onClick: () => splitLayer(selectedClipId, clipsDetails, setClipsDetails, currentTime, audioDetails, setAudioDetails), disabled: videos.length === 0 },
         ].map(btn => (
           <button key={btn.label} onClick={btn.onClick} disabled={btn.disabled}
-            className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-studio-border bg-studio-raised text-ink-secondary text-[11px] font-semibold cursor-pointer hover:bg-signal/10 hover:border-signal/40 disabled:opacity-40 disabled:cursor-not-allowed transition-all font-[inherit]">
+            className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-studio-border bg-studio-raised text-ink-secondary text-[13px] font-semibold cursor-pointer hover:bg-signal/10 hover:border-signal/40 disabled:opacity-40 disabled:cursor-not-allowed transition-all font-[inherit]">
             {btn.icon}{btn.label}
           </button>
         ))}
@@ -515,12 +515,12 @@ export default function MediaPanel({ activeTab, pendingTemplate }: { activeTab: 
             {clipsDetails.length > 0 && <SectionLabel>Video Clips</SectionLabel>}
             {clipsDetails.map(c => (
               <div key={c.id} className={`${rowBase} border-transparent`}>
-                <div className="w-8 h-8 rounded-lg flex items-center justify-center flex-shrink-0 bg-gradient-to-br from-signal/25 to-scrub/15 border border-studio-border">
+                <div className="w-8 h-8 rounded-lg flex items-center justify-center flex-shrink-0 bg-studio-raised border border-studio-border">
                   <Film size={13} className="text-ink-primary" />
                 </div>
                 <div className="flex-1 min-w-0">
-                  <div className="text-[12px] font-semibold text-ink-primary truncate">{c.sourceFileName ?? c.name}</div>
-                  <div className="text-[10.5px] text-ink-secondary">{(c.endPosition - c.startPosition).toFixed(1)}s</div>
+                  <div className="text-[13px] font-semibold text-ink-primary truncate">{c.sourceFileName ?? c.name}</div>
+                  <div className="text-[13px] text-ink-secondary">{(c.endPosition - c.startPosition).toFixed(1)}s</div>
                 </div>
               </div>
             ))}
@@ -532,8 +532,8 @@ export default function MediaPanel({ activeTab, pendingTemplate }: { activeTab: 
                   <Type size={13} className="text-signal" />
                 </div>
                 <div className="flex-1 min-w-0">
-                  <div className="text-[12px] font-semibold text-ink-primary truncate">{t.text.slice(0, 20)}</div>
-                  <div className="text-[10.5px] text-ink-secondary">{t.fontFamily}</div>
+                  <div className="text-[13px] font-semibold text-ink-primary truncate">{t.text.slice(0, 20)}</div>
+                  <div className="text-[13px] text-ink-secondary">{t.fontFamily}</div>
                 </div>
                 <button aria-label="Delete text" className="w-6 h-6 flex items-center justify-center flex-shrink-0 text-ink-faint hover:text-danger hover:bg-danger/10 rounded-md transition-colors"
                   onClick={e => { e.stopPropagation(); setTextsDetails(prev => prev.filter(d => d.id !== t.id)); }}>
@@ -549,8 +549,8 @@ export default function MediaPanel({ activeTab, pendingTemplate }: { activeTab: 
                   <Droplets size={13} className="text-success" />
                 </div>
                 <div className="flex-1 min-w-0">
-                  <div className="text-[12px] font-semibold text-ink-primary">Blur {i + 1}</div>
-                  <div className="text-[10.5px] text-ink-secondary">Intensity {b.blurAmount}</div>
+                  <div className="text-[13px] font-semibold text-ink-primary">Blur {i + 1}</div>
+                  <div className="text-[13px] text-ink-secondary">Intensity {b.blurAmount}</div>
                 </div>
                 <button aria-label="Delete blur" className="w-6 h-6 flex items-center justify-center flex-shrink-0 text-ink-faint hover:text-danger hover:bg-danger/10 rounded-md transition-colors"
                   onClick={e => { e.stopPropagation(); setBlursDetails(prev => prev.filter(d => d.id !== b.id)); }}>
@@ -566,8 +566,8 @@ export default function MediaPanel({ activeTab, pendingTemplate }: { activeTab: 
                   <Sparkles size={13} className="text-signal" />
                 </div>
                 <div className="flex-1 min-w-0">
-                  <div className="text-[12px] font-semibold text-ink-primary truncate">{g.prompt || `Graphic ${i + 1}`}</div>
-                  <div className="text-[10.5px] text-ink-secondary">{(g.endTime - g.startTime).toFixed(1)}s</div>
+                  <div className="text-[13px] font-semibold text-ink-primary truncate">{g.prompt || `Graphic ${i + 1}`}</div>
+                  <div className="text-[13px] text-ink-secondary">{(g.endTime - g.startTime).toFixed(1)}s</div>
                 </div>
                 <button aria-label="Delete graphic" className="w-6 h-6 flex items-center justify-center flex-shrink-0 text-ink-faint hover:text-danger hover:bg-danger/10 rounded-md transition-colors"
                   onClick={e => { e.stopPropagation(); setGeneratedCanvasesDetails(prev => prev.filter(d => d.id !== g.id)); }}>

@@ -76,10 +76,10 @@ export default function ColorAdjustPanel({ adjustments, onChange }: Props) {
               }`}>
               <div className="w-8 h-8 rounded-full"
                 style={{
-                  background: "linear-gradient(135deg, #FFB648, #8B5CFF)",
+                  background: "rgb(var(--signal))",
                   filter: `brightness(${preset.adjustments.brightness}) contrast(${preset.adjustments.contrast}) saturate(${preset.adjustments.saturation})`,
                 }} />
-              <span className="text-[9px] font-semibold text-ink-secondary truncate w-full text-center">{preset.name}</span>
+              <span className="text-[13px] font-semibold text-ink-secondary truncate w-full text-center">{preset.name}</span>
             </button>
           );
         })}

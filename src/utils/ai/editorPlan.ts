@@ -281,7 +281,7 @@ export function applyPlan(doc: EditorDocument, plan: EditorPlan, canvas: { width
       if (op.targetId || op.at !== undefined || op.sourceStart !== undefined || op.sourceEnd !== undefined) throw new Error("Unsupported fields for add.");
       const base = { id: crypto.randomUUID(), x: canvas.width * 0.4, y: canvas.height * 0.4, width: canvas.width * 0.2, height: canvas.height * 0.2, startTime: 0, endTime: Math.max(5, doc.totalTime), zIndex: --z };
       let added: Record<string, any>;
-      if (op.layer === "shape") added = { ...base, kind: "ellipse", fill: "#8B5CFF", opacity: 1, animation: "none", ...values };
+      if (op.layer === "shape") added = { ...base, kind: "ellipse", fill: "#FFC531", opacity: 1, animation: "none", ...values };
       else if (op.layer === "brush") {
         if (!values.points) throw new Error("A brush needs at least two points.");
         added = { ...base, color: "#FFFFFF", strokeWidth: 5, opacity: 1, animation: "none", ...values };

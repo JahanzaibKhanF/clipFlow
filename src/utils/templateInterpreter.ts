@@ -164,7 +164,7 @@ export function buildTemplateFromRecord(record: TemplateRecord): Template {
     videoSlots,
     aspectRatio,
     coverImage: record.cover_image ?? null,
-    accentColor: json.accentColor ?? "#8B5CFF",
+    accentColor: json.accentColor ?? "#FFC531",
     buildTexts: (w: number, h: number, duration: number): TextDetails[] =>
       jsonTexts.map((t) => ({
         id: uuidv4(),
@@ -210,7 +210,7 @@ export function buildTemplateFromRecord(record: TemplateRecord): Template {
         y: s.yFrac * h,
         width: s.wFrac * w,
         height: s.hFrac * h,
-        fill: s.fill ?? "#8B5CFF",
+        fill: s.fill ?? "#FFC531",
         stroke: s.stroke ?? "transparent",
         strokeWidth: s.strokeWidth ?? 0,
         sides: s.sides,

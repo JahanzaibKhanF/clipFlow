@@ -63,15 +63,15 @@ export default function CurveField({ ease, onChange, size = 116, showPresets = t
         <rect x={pad} y={pad} width={inner} height={inner} fill="none" stroke="currentColor" className="text-studio-border" />
         <line x1={pad} y1={sy(0.5)} x2={pad + inner} y2={sy(0.5)} stroke="currentColor" className="text-studio-border" strokeDasharray="2 3" />
         {isHold ? (
-          <polyline points={`${sx(0)},${sy(0)} ${sx(1)},${sy(0)} ${sx(1)},${sy(1)}`} fill="none" stroke="#8B5CFF" strokeWidth={2} />
+          <polyline points={`${sx(0)},${sy(0)} ${sx(1)},${sy(0)} ${sx(1)},${sy(1)}`} fill="none" stroke="rgb(var(--signal-line))" strokeWidth={2} />
         ) : (
           <>
             <path d={`M ${sx(0)} ${sy(0)} C ${sx(x1)} ${sy(y1)}, ${sx(x2)} ${sy(y2)}, ${sx(1)} ${sy(1)}`}
-              fill="none" stroke="#8B5CFF" strokeWidth={2} />
-            <line x1={sx(0)} y1={sy(0)} x2={sx(x1)} y2={sy(y1)} stroke="#8B5CFF" strokeOpacity={0.4} />
-            <line x1={sx(1)} y1={sy(1)} x2={sx(x2)} y2={sy(y2)} stroke="#8B5CFF" strokeOpacity={0.4} />
-            <circle cx={sx(x1)} cy={sy(y1)} r={5} fill="#8B5CFF" className="cursor-grab" onPointerDown={drag(1)} />
-            <circle cx={sx(x2)} cy={sy(y2)} r={5} fill="#8B5CFF" className="cursor-grab" onPointerDown={drag(2)} />
+              fill="none" stroke="rgb(var(--signal-line))" strokeWidth={2} />
+            <line x1={sx(0)} y1={sy(0)} x2={sx(x1)} y2={sy(y1)} stroke="rgb(var(--signal-line))" strokeOpacity={0.4} />
+            <line x1={sx(1)} y1={sy(1)} x2={sx(x2)} y2={sy(y2)} stroke="rgb(var(--signal-line))" strokeOpacity={0.4} />
+            <circle cx={sx(x1)} cy={sy(y1)} r={5} fill="rgb(var(--signal-line))" className="cursor-grab" onPointerDown={drag(1)} />
+            <circle cx={sx(x2)} cy={sy(y2)} r={5} fill="rgb(var(--signal-line))" className="cursor-grab" onPointerDown={drag(2)} />
           </>
         )}
         <circle cx={sx(0)} cy={sy(0)} r={2.5} fill="currentColor" className="text-ink-faint" />
@@ -82,7 +82,7 @@ export default function CurveField({ ease, onChange, size = 116, showPresets = t
         <div className="flex flex-wrap gap-1">
           {EASE_PRESET_LABELS.map(({ key, label }) => (
             <button key={key} onClick={() => onChange(EASING_PRESETS[key as EasePreset])}
-              className={`text-[9.5px] font-bold px-1.5 py-0.5 rounded border transition-colors ${
+              className={`text-[13px] font-bold px-1.5 py-0.5 rounded border transition-colors ${
                 preset === key ? "border-signal bg-signal/15 text-signal" : "border-studio-border text-ink-secondary hover:text-ink-primary"
               }`}>
               {label}

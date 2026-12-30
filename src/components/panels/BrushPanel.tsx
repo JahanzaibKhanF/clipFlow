@@ -17,7 +17,7 @@ import Slider from "../ui/Slider";
 import { FieldRow, FieldValue, FieldHint } from "../ui/Field";
 import { PenTool, Pencil, X } from "@/utils/icons";
 
-const SWATCHES = ["#FF4D6D", "#F97316", "#FACC15", "#22C55E", "#3B82F6", "#8B5CFF", "#FFFFFF", "#111827"];
+const SWATCHES = ["#FF4D6D", "#F97316", "#22C55E", "#3B82F6", "#FFC531", "#FFFFFF", "#111827"];
 
 export default function BrushPanel() {
   const {
@@ -51,7 +51,7 @@ export default function BrushPanel() {
             {SWATCHES.map((c) => (
               <button key={c} onClick={() => setBrushDraft(d => ({ ...d, color: c }))}
                 className="w-6 h-6 rounded-full flex-shrink-0 transition-transform"
-                style={{ background: c, border: brushDraft.color === c ? "2px solid #8B5CFF" : "1.5px solid rgba(255,255,255,.25)", transform: brushDraft.color === c ? "scale(1.15)" : "none" }} />
+                style={{ background: c, border: brushDraft.color === c ? "2px solid rgb(var(--signal-line))" : "1.5px solid rgba(255,255,255,.25)", transform: brushDraft.color === c ? "scale(1.15)" : "none" }} />
             ))}
             <input type="color" value={brushDraft.color} onChange={(e) => setBrushDraft(d => ({ ...d, color: e.target.value }))}
               className="w-6 h-6 rounded-full bg-transparent border-none cursor-pointer flex-shrink-0" />
@@ -68,7 +68,7 @@ export default function BrushPanel() {
         <button
           disabled={!!activeTemplate}
           onClick={() => setIsDrawingBrush((v) => !v)}
-          className={`flex items-center justify-center gap-2 py-2.5 rounded-lg text-[12.5px] font-bold transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${
+          className={`flex items-center justify-center gap-2 py-2.5 rounded-lg text-[13px] font-bold transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${
             isDrawingBrush ? "bg-warning/15 text-warning border border-warning/40" : "bg-signal/15 text-signal border border-signal/40 hover:bg-signal/20"
           }`}
         >
@@ -91,7 +91,7 @@ export default function BrushPanel() {
                       selected ? "border-signal bg-signal/10" : "border-studio-border hover:bg-studio-hover"
                     }`}>
                     <span className="w-6 h-6 rounded-full flex-shrink-0 border border-white/15" style={{ background: b.color }} />
-                    <span className="flex-1 min-w-0 text-[12px] font-semibold text-ink-primary truncate">
+                    <span className="flex-1 min-w-0 text-[13px] font-semibold text-ink-primary truncate">
                       Stroke · {b.strokeWidth}px
                     </span>
                     <button onClick={(e) => { e.stopPropagation(); removeBrush(b.id); }}

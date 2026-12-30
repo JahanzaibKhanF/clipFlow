@@ -60,19 +60,19 @@ export default function MobileToolRail({
               className={`relative flex flex-col items-center justify-center gap-1 rounded-xl flex-shrink-0
                 transition-[background,color,transform] duration-150 active:scale-90 touch-manipulation
                 ${active
-                  ? "bg-signal/12 text-signal"
+                  ? "bg-signal/15 text-signal"
                   : "text-ink-muted hover:text-ink-primary"}`}
               style={{ width: 62, height: 50 }}
             >
               <span className="relative">
                 <tool.Icon size={19} strokeWidth={active ? 2.4 : 2} />
                 {tool.badge && (
-                  <span className="absolute -top-1.5 -right-3 text-[6px] font-black bg-signal text-white rounded-full px-1 leading-tight">
+                  <span className="absolute -top-1.5 -right-3 text-[13px] font-black bg-signal text-signal-ink rounded-full px-1 leading-tight">
                     {tool.badge}
                   </span>
                 )}
               </span>
-              <span className="text-[8.5px] font-bold tracking-wide leading-none">{tool.label}</span>
+              <span className="text-[13px] font-bold tracking-wide leading-none">{tool.label}</span>
             </button>
           );
         })}

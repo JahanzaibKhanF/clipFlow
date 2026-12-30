@@ -34,9 +34,6 @@ import { aspectRatioDimensions } from "../../utils/aspectRatios";
 import { PanelShell, PanelHeader } from "../ui/Panel";
 
 const CATEGORIES = ["all", "title", "lower-third", "social", "minimal", "text"] as const;
-const catColors: Record<string, string> = {
-  title: "#8B5CFF", "lower-third": "#4C8CFF", social: "#FFB648", minimal: "#33D8A0", text: "#8B5CFF",
-};
 
 export default function TemplatesPanel({ initialTemplate }: { initialTemplate?: Template } = {}) {
   const {
@@ -324,13 +321,10 @@ export default function TemplatesPanel({ initialTemplate }: { initialTemplate?: 
       <div className="flex gap-1.5 px-3 py-2.5 border-b border-studio-border flex-shrink-0 overflow-x-auto scrollbar-thin">
         {CATEGORIES.map(cat => (
           <button key={cat} onClick={() => setActiveCategory(cat)}
-            className={`flex-shrink-0 px-2.5 py-1 rounded-full text-[10.5px] font-bold cursor-pointer border transition-all font-[inherit]
+            className={`flex-shrink-0 px-2.5 py-1 rounded-full text-[13px] font-bold cursor-pointer border transition-all font-[inherit]
               ${activeCategory === cat
-                ? "text-white border-transparent shadow-glow"
-                : "bg-transparent text-ink-secondary border-studio-border hover:border-signal/40 hover:text-signal"}`}
-            style={activeCategory === cat
-              ? { background: cat === "all" ? "linear-gradient(135deg,#8B5CFF,#A47CFF)" : catColors[cat] ?? "#8B5CFF" }
-              : {}}>
+                ? "bg-signal text-signal-ink border-transparent"
+                : "bg-transparent text-ink-secondary border-studio-border hover:border-signal/40 hover:text-signal"}`}>
             {cat.charAt(0).toUpperCase() + cat.slice(1)}
           </button>
         ))}
@@ -340,7 +334,6 @@ export default function TemplatesPanel({ initialTemplate }: { initialTemplate?: 
       <div ref={gridRef} className="flex-1 min-h-0 overflow-y-auto scrollbar-thin p-2.5 grid gap-2.5 auto-rows-max"
         style={{ gridTemplateColumns: `repeat(${gridCols}, minmax(0, 1fr))` }}>
         {filtered.map(tpl => {
-          const color = catColors[tpl.category] ?? "#8B5CFF";
           const textCount = tpl.buildTexts(100, 100, 10).length;
           const hasAnim = tpl.buildTexts(100, 100, 10).some(t => t.animation !== "none");
 
@@ -359,17 +352,16 @@ export default function TemplatesPanel({ initialTemplate }: { initialTemplate?: 
                     className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
                   />
                 ) : (
-                  <div className="w-full h-full flex items-center justify-center bg-gradient-to-br from-studio-raised to-studio-base">
+                  <div className="w-full h-full flex items-center justify-center bg-studio-raised">
                     <ImageIcon size={22} className="text-ink-faint" />
                   </div>
                 )}
                 <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-black/10 to-transparent" />
-                <span className="absolute top-2 left-2 text-[9px] font-bold px-1.5 py-0.5 rounded-full backdrop-blur-sm"
-                  style={{ background: `${color}30`, color: "#fff", border: `1px solid ${color}55` }}>
+                <span className="absolute top-2 left-2 text-[13px] font-bold px-1.5 py-0.5 rounded-full bg-black/60 text-white">
                   {tpl.aspectRatio}
                 </span>
                 {tpl.videoSlots.length === 0 && (
-                  <span className="absolute top-2 right-2 text-[9px] font-bold px-1.5 py-0.5 rounded-full bg-success/25 text-white border border-success/50 backdrop-blur-sm">
+                  <span className="absolute top-2 right-2 text-[13px] font-bold px-1.5 py-0.5 rounded-full bg-black/60 text-white">
                     No video
                   </span>
                 )}
@@ -380,20 +372,20 @@ export default function TemplatesPanel({ initialTemplate }: { initialTemplate?: 
 
               {/* Meta row */}
               <div className="px-3 py-2.5">
-                <p className="text-[10.5px] text-ink-secondary leading-snug mb-1.5 line-clamp-2">{tpl.description}</p>
+                <p className="text-[13px] text-ink-secondary leading-snug mb-1.5 line-clamp-2">{tpl.description}</p>
                 <div className="flex flex-wrap gap-1">
                   {textCount > 0 && (
-                    <span className="flex items-center gap-1 text-[9px] px-1.5 py-0.5 rounded bg-studio-base text-ink-muted">
+                    <span className="flex items-center gap-1 text-[13px] px-1.5 py-0.5 rounded bg-studio-base text-ink-muted">
                       <span className="font-mono">T×{textCount}</span>
                     </span>
                   )}
                   {hasAnim && (
-                    <span className="flex items-center gap-1 text-[9px] px-1.5 py-0.5 rounded bg-signal/10 text-signal">
+                    <span className="flex items-center gap-1 text-[13px] px-1.5 py-0.5 rounded bg-signal/10 text-signal">
                       <Sparkles size={9} /> animated
                     </span>
                   )}
                   {tpl.videoSlots.length > 1 && (
-                    <span className="flex items-center gap-1 text-[9px] px-1.5 py-0.5 rounded bg-warning/10 text-warning">
+                    <span className="flex items-center gap-1 text-[13px] px-1.5 py-0.5 rounded bg-warning/10 text-warning">
                       <Film size={9} /> {tpl.videoSlots.length} clips
                     </span>
                   )}
@@ -411,7 +403,7 @@ export default function TemplatesPanel({ initialTemplate }: { initialTemplate?: 
             <div className="flex items-center gap-2">
               <LayoutTemplate size={16} className="text-signal" />
               <span className="text-[15px] font-bold text-ink-primary font-display">Browse templates</span>
-              <span className="text-[12px] text-ink-muted">· {allTemplates.length} available</span>
+              <span className="text-[13px] text-ink-muted">· {allTemplates.length} available</span>
             </div>
             <button
               onClick={() => setBrowseOpen(false)}
@@ -424,13 +416,10 @@ export default function TemplatesPanel({ initialTemplate }: { initialTemplate?: 
           <div className="flex gap-1.5 px-6 py-3 border-b border-studio-border flex-shrink-0 overflow-x-auto scrollbar-thin">
             {CATEGORIES.map(cat => (
               <button key={cat} onClick={() => setActiveCategory(cat)}
-                className={`flex-shrink-0 px-3.5 py-1.5 rounded-full text-[11.5px] font-bold cursor-pointer border transition-all font-[inherit]
+                className={`flex-shrink-0 px-3.5 py-1.5 rounded-full text-[13px] font-bold cursor-pointer border transition-all font-[inherit]
                   ${activeCategory === cat
-                    ? "text-white border-transparent shadow-glow"
-                    : "bg-transparent text-ink-secondary border-studio-border hover:border-signal/40 hover:text-signal"}`}
-                style={activeCategory === cat
-                  ? { background: cat === "all" ? "linear-gradient(135deg,#8B5CFF,#A47CFF)" : catColors[cat] ?? "#8B5CFF" }
-                  : {}}>
+                    ? "bg-signal text-signal-ink border-transparent"
+                    : "bg-transparent text-ink-secondary border-studio-border hover:border-signal/40 hover:text-signal"}`}>
                 {cat.charAt(0).toUpperCase() + cat.slice(1)}
               </button>
             ))}
@@ -439,7 +428,6 @@ export default function TemplatesPanel({ initialTemplate }: { initialTemplate?: 
           <div className="flex-1 min-h-0 overflow-y-auto scrollbar-thin p-6">
             <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-4 max-w-[1200px] mx-auto">
               {filtered.map(tpl => {
-                const color = catColors[tpl.category] ?? "#8B5CFF";
                 return (
                   <button key={tpl.id}
                     onClick={() => { setBrowseOpen(false); requestOpenTemplate(tpl); }}
@@ -450,23 +438,22 @@ export default function TemplatesPanel({ initialTemplate }: { initialTemplate?: 
                       <img src={tpl.coverImage} alt={tpl.name}
                         className="absolute inset-0 w-full h-full object-cover group-hover:scale-105 transition-transform duration-300" />
                     ) : (
-                      <div className="absolute inset-0 bg-gradient-to-br from-studio-raised to-studio-base flex items-center justify-center">
+                      <div className="absolute inset-0 bg-studio-raised flex items-center justify-center">
                         <ImageIcon size={22} className="text-ink-faint" />
                       </div>
                     )}
                     <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/10 to-transparent" />
-                    <span className="absolute top-2.5 left-2.5 text-[9.5px] font-bold px-2 py-0.5 rounded-full backdrop-blur-sm"
-                      style={{ background: `${color}35`, color: "white", border: `1px solid ${color}60` }}>
+                    <span className="absolute top-2.5 left-2.5 text-[13px] font-bold px-2 py-0.5 rounded-full bg-black/60 text-white">
                       {tpl.aspectRatio}
                     </span>
                     {!tpl.needsVideo && (
-                      <span className="absolute top-2.5 right-2.5 flex items-center gap-1 text-[9.5px] font-bold px-2 py-0.5 rounded-full backdrop-blur-sm bg-success/30 text-white border border-success/50">
+                      <span className="absolute top-2.5 right-2.5 flex items-center gap-1 text-[13px] font-bold px-2 py-0.5 rounded-full bg-black/60 text-white">
                         <Sparkles size={9} /> No video
                       </span>
                     )}
                     <div className="absolute bottom-0 left-0 right-0 p-3.5">
-                      <div className="text-[14px] font-bold text-white leading-tight drop-shadow mb-1">{tpl.name}</div>
-                      <div className="text-[11px] leading-snug text-white/70 line-clamp-2">{tpl.description}</div>
+                      <div className="text-[15px] font-bold text-white leading-tight drop-shadow mb-1">{tpl.name}</div>
+                      <div className="text-[13px] leading-snug text-white/70 line-clamp-2">{tpl.description}</div>
                     </div>
                   </button>
                 );
@@ -487,15 +474,14 @@ export default function TemplatesPanel({ initialTemplate }: { initialTemplate?: 
               <Sparkles size={18} className="text-warning" />
             </div>
             <div className="text-[15px] font-bold text-ink-primary font-display mb-1.5">Replace your current work?</div>
-            <p className="text-[12.5px] text-ink-secondary leading-relaxed mb-5">
+            <p className="text-[13px] text-ink-secondary leading-relaxed mb-5">
               You have clips, text, or images already on the canvas. Applying <strong className="text-ink-primary">{confirmReplaceTpl.name}</strong> will
               clear all of it and start fresh from the template.
             </p>
             <div className="flex flex-col gap-2">
               <button
                 onClick={() => { const tpl = confirmReplaceTpl; setConfirmReplaceTpl(null); if (tpl) openTemplate(tpl); }}
-                className="w-full py-2.5 rounded-xl text-[13px] font-bold text-white transition-all"
-                style={{ background: "linear-gradient(135deg, #FF4F70, #FF7A93)" }}>
+                className="w-full py-2.5 rounded-xl text-[15px] font-bold bg-danger text-white transition-all">
                 Replace with template
               </button>
               <button
@@ -526,10 +512,7 @@ export default function TemplatesPanel({ initialTemplate }: { initialTemplate?: 
                 </>
               )}
               {!pendingTpl.coverImage && (
-                <div
-                  className="absolute inset-0"
-                  style={{ background: `linear-gradient(135deg, ${catColors[pendingTpl.category] ?? "#8B5CFF"}, #A47CFF)` }}
-                />
+                <div className="absolute inset-0 bg-black/60" />
               )}
               <button
                 onClick={() => setPendingTpl(null)}
@@ -539,7 +522,7 @@ export default function TemplatesPanel({ initialTemplate }: { initialTemplate?: 
               </button>
               <div className="relative">
                 <div className="text-[16px] font-bold text-white font-display">{pendingTpl.name}</div>
-                <div className="text-[11.5px] text-white/80 mt-0.5">{pendingTpl.description}</div>
+                <div className="text-[13px] text-white/80 mt-0.5">{pendingTpl.description}</div>
               </div>
             </div>
 
@@ -547,7 +530,7 @@ export default function TemplatesPanel({ initialTemplate }: { initialTemplate?: 
               {/* Video slots */}
               {pendingTpl.videoSlots.length > 0 && (
                 <div className="mb-4">
-                  <div className="text-[11px] font-bold text-ink-muted mb-2.5 tracking-wide uppercase">
+                  <div className="text-[13px] font-bold text-ink-muted mb-2.5">
                     Add videos ({pendingTpl.videoSlots.length} clip{pendingTpl.videoSlots.length !== 1 ? "s" : ""} needed)
                   </div>
                   <div className="flex flex-col gap-2">
@@ -562,8 +545,8 @@ export default function TemplatesPanel({ initialTemplate }: { initialTemplate?: 
                           {slotFiles[i] ? <Check size={14} /> : <Plus size={14} />}
                         </div>
                         <div className="flex-1 min-w-0">
-                          <div className="text-[11.5px] font-bold text-ink-primary">{slot.label}</div>
-                          <div className="text-[10px] text-ink-faint truncate">
+                          <div className="text-[13px] font-bold text-ink-primary">{slot.label}</div>
+                          <div className="text-[13px] text-ink-faint truncate">
                             {slotFiles[i] ? slotFiles[i]!.name.slice(0, 28) : `~${slot.durationSecs}s · tap to pick`}
                           </div>
                         </div>
@@ -580,23 +563,23 @@ export default function TemplatesPanel({ initialTemplate }: { initialTemplate?: 
 
               {pendingTpl.videoSlots.length === 0 && (
                 <div className="mb-4 px-3.5 py-3 rounded-xl bg-success/10 border border-success/25">
-                  <div className="flex items-center gap-1.5 text-[12px] font-bold text-success">
+                  <div className="flex items-center gap-1.5 text-[13px] font-bold text-success">
                     <Sparkles size={12} /> Text-only template
                   </div>
-                  <div className="text-[11px] text-ink-muted mt-0.5">No video required — text layers will be added instantly.</div>
+                  <div className="text-[13px] text-ink-muted mt-0.5">No video required — text layers will be added instantly.</div>
                 </div>
               )}
 
               {/* Template info chips */}
               <div className="flex gap-1.5 flex-wrap mb-4">
-                <span className="text-[10px] px-2 py-0.5 rounded-md bg-studio-base text-ink-muted">
+                <span className="text-[13px] px-2 py-0.5 rounded-md bg-studio-base text-ink-muted">
                   {pendingTpl.aspectRatio}
                 </span>
-                <span className="text-[10px] px-2 py-0.5 rounded-md bg-studio-base text-ink-muted">
+                <span className="text-[13px] px-2 py-0.5 rounded-md bg-studio-base text-ink-muted">
                   T×{pendingTpl.buildTexts(100, 100, 10).length} text layers
                 </span>
                 {pendingTpl.buildTexts(100, 100, 10).some(t => t.animation !== "none") && (
-                  <span className="flex items-center gap-1 text-[10px] px-2 py-0.5 rounded-md bg-signal/10 text-signal">
+                  <span className="flex items-center gap-1 text-[13px] px-2 py-0.5 rounded-md bg-signal/10 text-signal">
                     <Sparkles size={9} /> animated
                   </span>
                 )}
@@ -611,8 +594,8 @@ export default function TemplatesPanel({ initialTemplate }: { initialTemplate?: 
                 <button
                   onClick={applyTemplate}
                   disabled={applying || (pendingTpl.videoSlots.length > 0 && slotFiles.some(f => !f))}
-                  className="flex-[2] py-2.5 rounded-xl text-[13px] font-bold text-white transition-all disabled:opacity-40 disabled:cursor-not-allowed"
-                  style={{ background: "linear-gradient(135deg, #8B5CFF, #A47CFF)" }}>
+                  className="flex-[2] py-2.5 rounded-xl text-[13px] font-bold text-signal-ink transition-all disabled:opacity-40 disabled:cursor-not-allowed"
+                  style={{ background: "rgb(var(--signal))" }}>
                   {applying ? "Applying…" : "Apply Template"}
                 </button>
               </div>

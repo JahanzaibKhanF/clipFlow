@@ -58,10 +58,10 @@ export default function RenderButton() {
   const activeJob = activeJobId ? renderJobs.find(j => j.jobId === activeJobId) : null;
   const isDone = activeJob?.processName === "Completed" || activeJob?.processName === "Failed" || activeJob?.processName === "Cancelled";
 
-  const barColor = activeJob?.processName === "Completed" ? "#10B981"
-    : activeJob?.processName === "Failed" ? "#EF4444"
-    : activeJob?.processName === "Cancelled" ? "#6B7280"
-    : "#8B5CFF";
+  const barColor = activeJob?.processName === "Completed" ? "rgb(var(--success-text))"
+    : activeJob?.processName === "Failed" ? "rgb(var(--danger-text))"
+    : activeJob?.processName === "Cancelled" ? "rgb(var(--ink-muted))"
+    : "rgb(var(--signal-text))";
 
   const handleExport = async () => {
     const [old, storage] = await Promise.all([listOwnExports(user?.id ?? null).then(exportsToRemove).catch(() => []), readStorage()]);
@@ -169,14 +169,13 @@ export default function RenderButton() {
       <button
         onClick={handleExport}
         disabled={disabled}
-        className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-[12.5px] font-bold border-none cursor-pointer font-[inherit] transition-all flex-shrink-0
+        className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-[13px] font-bold border-none cursor-pointer font-[inherit] transition-all flex-shrink-0
           ${disabled
-            ? "bg-[rgba(255,255,255,.08)] text-[rgba(255,255,255,.3)] cursor-not-allowed"
-            : "text-white hover:opacity-90 active:scale-95"
+            ? "bg-studio-raised text-ink-faint cursor-not-allowed"
+            : "text-signal-ink hover:opacity-90 active:scale-95"
           }`}
         style={disabled ? {} : {
-          background: "linear-gradient(135deg,#8B5CFF 0%,#A47CFF 40%,#8B5CFF 100%)",
-          boxShadow: "0 2px 10px rgba(139,92,255,.35)",
+          background: "rgb(var(--signal))",
         }}
       >
         <Download size={13} strokeWidth={2.2} />
@@ -185,7 +184,7 @@ export default function RenderButton() {
 
       {before && (
         <div role="dialog" aria-label="Before you export" className="fixed inset-0 z-[1000] bg-black/55 backdrop-blur-sm flex items-center justify-center px-4">
-          <div className="w-[420px] max-w-full max-h-[85vh] overflow-y-auto rounded-[20px] shadow-pop bg-studio-surface border border-studio-border px-6 py-5 text-[12.5px] text-ink-secondary leading-relaxed">
+          <div className="w-[420px] max-w-full max-h-[85vh] overflow-y-auto rounded-[20px] shadow-pop bg-studio-surface border border-studio-border px-6 py-5 text-[13px] text-ink-secondary leading-relaxed">
             <h2 className="text-lg font-extrabold text-ink-primary mb-2">Before you export</h2>
             {before.missing.length > 0 && (
               <p className="mb-3 px-3 py-2.5 rounded-[10px] bg-warning/10 border border-warning/25 text-warning break-words">
@@ -201,7 +200,7 @@ export default function RenderButton() {
                     <li key={v.id} className="flex items-center gap-2 px-3 py-2 rounded-[10px] bg-studio-raised border border-studio-border">
                       <span className="flex-1 min-w-0">
                         <span className="block truncate font-semibold text-ink-primary">{v.name}</span>
-                        <span className="text-[11px] text-ink-muted">{new Date(v.createdAt).toLocaleString()} · {formatVideoSize(v.sizeBytes)}</span>
+                        <span className="text-[13px] text-ink-muted">{new Date(v.createdAt).toLocaleString()} · {formatVideoSize(v.sizeBytes)}</span>
                       </span>
                       <button onClick={() => saveFile(v.blob, v.name)} className="flex-shrink-0 font-bold text-signal hover:underline cursor-pointer">Download</button>
                     </li>
@@ -211,7 +210,7 @@ export default function RenderButton() {
             )}
             <div className="flex gap-2">
               <button onClick={() => setBefore(null)} className="flex-1 py-2.5 rounded-[10px] border-[1.5px] border-studio-border bg-transparent cursor-pointer font-bold">Cancel</button>
-              <button onClick={() => handleRender(before.old.map((v) => v.id))} className="flex-1 py-2.5 rounded-[10px] border-none cursor-pointer font-bold text-white" style={{ background: "linear-gradient(135deg,#8B5CFF,#A47CFF)" }}>Export anyway</button>
+              <button onClick={() => handleRender(before.old.map((v) => v.id))} className="flex-1 py-2.5 rounded-[10px] border-none cursor-pointer font-bold text-signal-ink" style={{ background: "rgb(var(--signal))" }}>Export anyway</button>
             </div>
           </div>
         </div>
@@ -223,25 +222,25 @@ export default function RenderButton() {
           <div className="w-[420px] max-w-full rounded-[20px] overflow-hidden shadow-pop bg-studio-surface border border-studio-border">
 
             {/* Header — background is genuinely dynamic (depends on job state), stays inline */}
-            <div className="px-6 pt-5 pb-4 flex items-start justify-between" style={{
+            <div className={`px-6 pt-5 pb-4 flex items-start justify-between ${isDone ? "text-white" : "text-ink-primary"}`} style={{
               background: isDone
-                ? (activeJob?.processName === "Completed" ? "linear-gradient(135deg,#059669,#10B981)" : "linear-gradient(135deg,#EF4444,#F87171)")
-                : "linear-gradient(135deg,#8B5CFF,#A47CFF,#8B5CFF)",
+                ? (activeJob?.processName === "Completed" ? "#0B7A53" : "#B3213C")
+                : "rgb(var(--studio-raised))",
             }}>
               <div>
-                <div className="text-lg font-extrabold text-white mb-1 flex items-center gap-2">
+                <div className="text-lg font-bold mb-1 flex items-center gap-2">
                   {!activeJob ? "Starting export…"
                     : activeJob.processName === "Completed" ? (<><CheckCircle2 size={17} /> Export complete!</>)
                     : activeJob.processName === "Failed" ? (<><XCircle size={17} /> Export failed</>)
                     : activeJob.processName === "Cancelled" ? (<><Ban size={17} /> Cancelled</>)
                     : (<><Film size={16} /> {activeJob.processName}…</>)}
                 </div>
-                <div className="text-xs text-white/80 font-medium">
+                <div className="text-xs opacity-80 font-medium">
                   {activeJob?.name ?? videos[0]?.video.name ?? "export"}
                 </div>
               </div>
               {/* X button — always visible, always cancels+closes */}
-              <button onClick={handleClose} className="bg-white/20 border-none rounded-full w-7 h-7 cursor-pointer text-white flex items-center justify-center flex-shrink-0">
+              <button onClick={handleClose} className="bg-black/20 border-none rounded-full w-7 h-7 cursor-pointer flex items-center justify-center flex-shrink-0">
                 <X size={14} strokeWidth={2.4} />
               </button>
             </div>
@@ -252,7 +251,7 @@ export default function RenderButton() {
                 <div style={{
                   height: "100%", borderRadius: 4,
                   width: `${activeJob?.progress ?? 0}%`,
-                  background: isDone ? barColor : "linear-gradient(90deg,#8B5CFF,#A47CFF)",
+                  background: isDone ? barColor : "rgb(var(--signal))",
                   transition: "width .4s ease",
                 }} />
               </div>
@@ -269,13 +268,13 @@ export default function RenderButton() {
               {/* Action buttons */}
               {/* On-screen error detail — never let a failure show only a generic status pill */}
               {isDone && activeJob?.processName === "Failed" && activeJob?.error && (
-                <div className="mb-3.5 px-3 py-2.5 rounded-[10px] bg-danger/10 border border-danger/25 text-[11.5px] text-danger leading-relaxed break-words">
+                <div className="mb-3.5 px-3 py-2.5 rounded-[10px] bg-danger/10 border border-danger/25 text-[13px] text-danger leading-relaxed break-words">
                   {activeJob.error}
                 </div>
               )}
 
               {activeJob?.processName === "Completed" && activeJob.note && (
-                <div className="mb-3.5 px-3 py-2.5 rounded-[10px] bg-warning/10 border border-warning/25 text-[11.5px] text-warning leading-relaxed">
+                <div className="mb-3.5 px-3 py-2.5 rounded-[10px] bg-warning/10 border border-warning/25 text-[13px] text-warning leading-relaxed">
                   {activeJob.note}
                 </div>
               )}
@@ -283,26 +282,26 @@ export default function RenderButton() {
               <div className="flex gap-2">
                 {!isDone && (
                   <button onClick={handleSeeLater}
-                    className="flex-1 py-2.5 rounded-[10px] border-[1.5px] border-studio-border bg-transparent cursor-pointer text-[12.5px] font-bold text-ink-secondary">
+                    className="flex-1 py-2.5 rounded-[10px] border-[1.5px] border-studio-border bg-transparent cursor-pointer text-[13px] font-bold text-ink-secondary">
                     See Later
                   </button>
                 )}
                 {isDone && activeJob?.processName === "Completed" && (
                   <>
                     <button onClick={handleWatch}
-                      className="flex-1 py-2.5 rounded-[10px] border-none cursor-pointer text-[12.5px] font-bold text-white"
-                      style={{ background: "linear-gradient(135deg,#8B5CFF,#A47CFF)" }}>
+                      className="flex-1 py-2.5 rounded-[10px] border-none cursor-pointer text-[13px] font-bold text-signal-ink"
+                      style={{ background: "rgb(var(--signal))" }}>
                       Watch Video
                     </button>
                     <button onClick={handleDone}
-                      className="flex-1 py-2.5 rounded-[10px] border-[1.5px] border-studio-border bg-transparent cursor-pointer text-[12.5px] font-bold text-ink-secondary">
+                      className="flex-1 py-2.5 rounded-[10px] border-[1.5px] border-studio-border bg-transparent cursor-pointer text-[13px] font-bold text-ink-secondary">
                       Close
                     </button>
                   </>
                 )}
                 {isDone && activeJob?.processName !== "Completed" && (
                   <button onClick={handleDone}
-                    className="flex-1 py-2.5 rounded-[10px] border-[1.5px] border-studio-border bg-transparent cursor-pointer text-[12.5px] font-bold text-ink-secondary">
+                    className="flex-1 py-2.5 rounded-[10px] border-[1.5px] border-studio-border bg-transparent cursor-pointer text-[13px] font-bold text-ink-secondary">
                     Close
                   </button>
                 )}

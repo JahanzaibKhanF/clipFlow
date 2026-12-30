@@ -8,11 +8,11 @@
  * than in a regular single-clip edit — worth a loader with a bit more
  * personality than "spinner + Loading…".
  */
-export default function TemplateLoaderBadge({ color = "#8B5CFF" }: { color?: string }) {
+export default function TemplateLoaderBadge({ color = "#FFC531" }: { color?: string }) {
   return (
     <div
       className="flex flex-col items-center gap-3 px-6 py-5 rounded-2xl"
-      style={{ background: "rgba(10,10,19,.78)", backdropFilter: "blur(8px)", border: `1px solid ${color}30` }}
+      style={{ background: "rgba(18,18,20,.88)" }}
     >
       <div className="relative w-14 h-14">
         {/* Three dots orbiting at staggered phase, each a shade of the template's own accent color */}
@@ -36,8 +36,8 @@ export default function TemplateLoaderBadge({ color = "#8B5CFF" }: { color?: str
           <path d="M10 1l1.8 5.7L17.5 8.5 11.8 10.3 10 16l-1.8-5.7L2.5 8.5l5.7-1.8L10 1z" fill={color} />
         </svg>
       </div>
-      <span className="text-[11px] font-bold tracking-wide" style={{ color: `${color}` }}>
-        Assembling your template…
+      <span className="text-[13px] font-bold tracking-wide" style={{ color: `${color}` }}>
+        Getting your template ready…
       </span>
       <style>{`
         @keyframes tplOrbit {

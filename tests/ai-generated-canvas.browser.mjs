@@ -18,9 +18,9 @@ const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH 
 // The start screen can be visible before it is interactive, and a click is then lost. Its template
 // cards also say "16:9", so wait for the ratio step itself before choosing a ratio.
 async function newProject(page, ratio) {
-  const step = page.getByText('Choose an aspect ratio');
+  const step = page.getByText('Choose a shape for your video');
   await until(async () => {
-    if (!await step.isVisible()) await page.getByText('New composition', { exact: true }).click({ timeout: 2000 }).catch(() => {});
+    if (!await step.isVisible()) await page.getByText('Empty project', { exact: true }).click({ timeout: 2000 }).catch(() => {});
     await page.waitForTimeout(200); return step.isVisible();
   }, 'the ratio step should open');
   await page.getByRole('button', { name: new RegExp('^' + ratio) }).click();
@@ -185,7 +185,7 @@ try {
     await page.getByText(/Satisfied after round/).waitFor();
     await page.waitForTimeout(300);
     const authored = await thumb(page, 640, 360);
-    await page.evaluate(() => sessionStorage.setItem('clipflow-guest-start-ack', '1'));
+    await page.evaluate(() => { sessionStorage.setItem('clipflow-guest-start-ack', '1'); localStorage.setItem('clipflow:view', 'advanced'); });
     await page.getByRole('button', { name: 'Add to timeline' }).first().click();
     await newProject(page, '16:9');
     await page.locator('.video-generated-canvas').waitFor();

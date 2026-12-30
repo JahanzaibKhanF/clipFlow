@@ -25,8 +25,6 @@ export default function TemplateBar() {
 
   if (!activeTemplate) return null;
 
-  const color = activeTemplate.accentColor || "#8B5CFF";
-
   const exitTemplate = () => {
     setActiveTemplate(null);
     setTextsDetails([]);
@@ -41,11 +39,7 @@ export default function TemplateBar() {
 
   return (
     <div
-      className="flex items-center gap-2.5 px-3 py-2 border-b flex-shrink-0"
-      style={{
-        background: `linear-gradient(135deg, ${color}1c, ${color}08)`,
-        borderColor: `${color}30`,
-      }}
+      className="flex items-center gap-2.5 px-3 py-2 border-b border-studio-border bg-studio-raised flex-shrink-0"
     >
       {/* Template badge */}
       <div className="flex items-center gap-2 flex-shrink-0">
@@ -54,26 +48,24 @@ export default function TemplateBar() {
           <img
             src={activeTemplate.coverImage}
             alt=""
-            className="w-7 h-7 rounded-md object-cover border"
-            style={{ borderColor: `${color}45` }}
+            className="w-7 h-7 rounded-md object-cover"
           />
         ) : (
           <div
-            className="w-7 h-7 rounded-md flex items-center justify-center border"
-            style={{ background: `${color}18`, borderColor: `${color}45` }}
+            className="w-7 h-7 rounded-md flex items-center justify-center bg-studio-hover"
           >
-            <LayoutTemplate size={13} color={color} />
+            <LayoutTemplate size={13} />
           </div>
         )}
         <div>
-          <div className="text-[10.5px] font-bold leading-tight" style={{ color }}>
+          <div className="text-[13px] font-bold leading-tight text-ink-primary">
             {activeTemplate.templateName}
           </div>
-          <div className="text-[9px] text-ink-faint">template mode · text only</div>
+          <div className="text-[13px] text-ink-muted">Template: only text can be edited</div>
         </div>
       </div>
 
-      <div className="w-px h-7 flex-shrink-0" style={{ background: `${color}30` }} />
+      <div className="w-px h-7 flex-shrink-0 bg-studio-borderLight" />
 
       {/* Slot thumbnails */}
       <div className="flex gap-1.5 overflow-x-auto scrollbar-thin flex-1">
@@ -82,15 +74,14 @@ export default function TemplateBar() {
             key={i}
             onClick={() => setRangeModalSlot(i)}
             title={`Edit ${slot.label} — pick range or replace`}
-            className="w-12 h-8 rounded-md flex-shrink-0 cursor-pointer bg-studio-base border flex items-center justify-center overflow-hidden relative transition-colors"
-            style={{ borderColor: `${color}40` }}
+            className="w-20 h-11 rounded-md flex-shrink-0 cursor-pointer bg-studio-base border border-studio-borderLight flex items-center justify-center overflow-hidden relative transition-colors"
           >
             {slot.objectUrl ? (
               <video src={slot.objectUrl} className="w-full h-full object-cover" muted />
             ) : (
               <Plus size={14} className="text-ink-faint" />
             )}
-            <div className="absolute bottom-0 left-0 right-0 bg-black/60 text-[7.5px] font-bold text-white text-center py-px">
+            <div className="absolute bottom-0 left-0 right-0 bg-black/60 text-[13px] font-bold text-white text-center py-px">
               {slot.label.slice(0, 8)}
             </div>
           </div>
@@ -99,12 +90,12 @@ export default function TemplateBar() {
 
       {/* Info + exit */}
       <div className="flex items-center gap-1.5 flex-shrink-0">
-        <span className="text-[9.5px] text-ink-muted bg-studio-hover px-1.5 py-0.5 rounded font-mono">
+        <span className="text-[13px] text-ink-muted bg-studio-hover px-1.5 py-0.5 rounded font-mono">
           {activeTemplate.aspectRatio}
         </span>
         <button
           onClick={exitTemplate}
-          className="flex items-center gap-1 px-2.5 py-1 rounded-lg border border-danger/30 bg-danger/10 text-[10.5px] font-bold text-danger flex-shrink-0 hover:bg-danger/15 transition-colors"
+          className="flex items-center gap-1 px-2.5 py-1 rounded-lg border border-danger/30 bg-danger/10 text-[13px] font-bold text-danger flex-shrink-0 hover:bg-danger/15 transition-colors"
         >
           <X size={11} /> Exit
         </button>

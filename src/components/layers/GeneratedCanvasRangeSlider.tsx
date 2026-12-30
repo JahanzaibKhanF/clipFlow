@@ -128,18 +128,18 @@ export default function GeneratedCanvasRangeSlider({ onlyIds }: { onlyIds?: stri
               className="video-generated-canvas"
               style={{
                 position: "absolute", top: 0, height: "100%", left, width,
-                background: isSelected ? "#C026D3" : "#D946EF",
-                outline: isSelected ? "2px solid #A21CAF" : "none",
+                background: "rgb(var(--chip))", color: "rgb(var(--chip-ink))",
+                outline: isSelected ? "2px solid rgb(var(--signal-line))" : "none",
                 borderRadius: 6, display: "flex", alignItems: "center", justifyContent: "center",
                 cursor: "move", gap: 4, overflow: "hidden",
-                border: gc.animation && gc.animation !== "none" ? "1.5px solid rgba(255,255,255,.4)" : "none",
+                border: gc.animation && gc.animation !== "none" ? "1.5px solid rgb(var(--chip-ink) / .4)" : "none",
               }}
               onPointerDown={e => handleDrag(e, gc.id, "move")}
               onClick={() => selectInScreen(gc.id)}
             >
-              <Sparkles size={10} color="white" style={{ flexShrink: 0 }} />
+              <Sparkles size={10} color="currentColor" style={{ flexShrink: 0 }} />
               {(generatedCanvasesDetails.length > 1 || gc.endTime - gc.startTime < totalTime) && (
-                <p style={{ color: "rgba(255,255,255,.9)", fontSize: 10, fontWeight: 600, fontFamily: "'JetBrains Mono',monospace", flexShrink: 0 }}>
+                <p style={{ color: "rgb(var(--chip-ink))", fontSize: 13, fontWeight: 600, fontFamily: "inherit", flexShrink: 0 }}>
                   {gc.endTime - gc.startTime < 60
                     ? (gc.endTime - gc.startTime).toFixed(1) + "s"
                     : formatVideoDuration(gc.endTime - gc.startTime)}

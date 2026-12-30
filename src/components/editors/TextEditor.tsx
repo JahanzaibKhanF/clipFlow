@@ -41,7 +41,7 @@ const colors = [
   { value:"#27ae60", cls:"bg-[#27ae60]" },
 ];
 
-const inputCls = "w-full text-center rounded-lg border border-studio-border bg-studio-surface text-ink-primary py-1 px-2 outline-none text-[11.5px] font-[inherit] focus:border-signal";
+const inputCls = "w-full text-center rounded-lg border border-studio-border bg-studio-surface text-ink-primary py-1 px-2 outline-none text-[13px] font-[inherit] focus:border-signal";
 
 export default function TextEditor() {
   const { selectedTextId, setTextsDetails, textsDetails } = useAppDetailsContext();
@@ -60,7 +60,7 @@ export default function TextEditor() {
   const [lineHeight, setLineHeight] = useState(1);
   const [colorMode, setColorMode] = useState<"text" | "background" | "shadow">("text");
   const [fillMode, setFillMode] = useState<"solid" | "gradient">("solid");
-  const [gradientColorStart, setGradientColorStart] = useState("#8b5cff");
+  const [gradientColorStart, setGradientColorStart] = useState("#FFC531");
   const [gradientColorEnd, setGradientColorEnd] = useState("#ff6b81");
   const [gradientAngle, setGradientAngle] = useState(0);
   const [strokeColor, setStrokeColor] = useState("transparent");
@@ -78,7 +78,7 @@ export default function TextEditor() {
         setShadowOffsetY(t.shadowOffsetY); setIsBold(t.isBold); setIsItalic(t.isItalic); setIsUnderline(t.isUnderline);
         setOpacity(t.opacity); setFontSize(Math.trunc(t.fontSize)); setLineHeight(t.lineHeight);
         setFillMode(t.fillMode ?? "solid");
-        setGradientColorStart(t.gradientColorStart ?? "#8b5cff"); setGradientColorEnd(t.gradientColorEnd ?? "#ff6b81");
+        setGradientColorStart(t.gradientColorStart ?? "#FFC531"); setGradientColorEnd(t.gradientColorEnd ?? "#ff6b81");
         setGradientAngle(t.gradientAngle ?? 0);
         setStrokeColor(t.strokeColor ?? "transparent"); setStrokeWidth(t.strokeWidth ?? 0);
         setCurve(t.curve ?? 0);
@@ -144,14 +144,14 @@ export default function TextEditor() {
         <span className="text-mini text-ink-secondary font-medium min-w-[48px]">Opacity</span>
         <div className="flex-1"><Slider min={0} max={1} step={0.01} value={opacity} onChange={setOpacity} /></div>
         <input type="number" step={0.01} min={0} max={1} value={opacity} onChange={e => { const v = parseFloat(e.target.value); if (!isNaN(v) && v >= 0 && v <= 1) setOpacity(v); }}
-          className="w-12 text-center rounded-lg border border-studio-border bg-studio-surface text-ink-primary py-1 px-1.5 outline-none text-[10.5px] font-mono" />
+          className="w-12 text-center rounded-lg border border-studio-border bg-studio-surface text-ink-primary py-1 px-1.5 outline-none text-[13px] font-mono" />
       </div>
 
       {/* Font */}
       <div className="mb-2.5">
         <span className="text-mini text-ink-secondary font-medium block mb-1">Font Family</span>
         <select value={fontFamily} onChange={e => setFontFamily(e.target.value)}
-          className="w-full rounded-lg border border-studio-border bg-studio-surface text-ink-primary py-1 px-2 text-[11.5px] outline-none font-[inherit] focus:border-signal cursor-pointer">
+          className="w-full rounded-lg border border-studio-border bg-studio-surface text-ink-primary py-1 px-2 text-[13px] outline-none font-[inherit] focus:border-signal cursor-pointer">
           {fontFamilies.map(f => <option key={f} value={f} style={{ fontFamily: f }}>{f}</option>)}
         </select>
       </div>
@@ -193,7 +193,7 @@ export default function TextEditor() {
           {colorMode === "background" && (
             <div onClick={() => setBackgroundColor("transparent")}
               className={`w-5 h-5 rounded-[5px] cursor-pointer relative overflow-hidden border-[1.5px] bg-studio-raised
-                ${backgroundColor === "transparent" ? "border-signal shadow-[0_0_0_2px_rgba(139,92,255,0.25)]" : "border-studio-borderLight"}`}>
+                ${backgroundColor === "transparent" ? "border-signal ring-2 ring-signal/40" : "border-studio-borderLight"}`}>
               <div className="absolute top-1/2 left-0 w-full h-[1.5px] bg-red-500 rotate-[-35deg]" />
             </div>
           )}
@@ -201,7 +201,7 @@ export default function TextEditor() {
             const sel = colorMode === "text" ? c.value === textColor : c.value === backgroundColor;
             return (
               <div key={c.value} className={`${c.cls} w-5 h-5 rounded-[5px] cursor-pointer transition-all border-[1.5px]
-                ${sel ? "border-signal shadow-[0_0_0_2px_rgba(139,92,255,0.25)]" : (c.value === "black" || c.value === "white") ? "border-studio-borderLight" : "border-transparent"}
+                ${sel ? "border-signal ring-2 ring-signal/40" : (c.value === "black" || c.value === "white") ? "border-studio-borderLight" : "border-transparent"}
                 hover:scale-110`}
                 onClick={() => colorMode === "text" ? setTextColor(c.value) : setBackgroundColor(c.value)} />
             );
@@ -219,7 +219,7 @@ export default function TextEditor() {
             </div>
             {colors.map(c => (
               <div key={c.value} className={`${c.cls} w-5 h-5 rounded-[5px] cursor-pointer transition-all border-[1.5px] hover:scale-110
-                ${c.value === shadowColor ? "border-signal shadow-[0_0_0_2px_rgba(139,92,255,0.25)]" : (c.value === "black" || c.value === "white") ? "border-studio-borderLight" : "border-transparent"}`}
+                ${c.value === shadowColor ? "border-signal ring-2 ring-signal/40" : (c.value === "black" || c.value === "white") ? "border-studio-borderLight" : "border-transparent"}`}
                 onClick={() => setShadowColor(c.value)} />
             ))}
           </div>

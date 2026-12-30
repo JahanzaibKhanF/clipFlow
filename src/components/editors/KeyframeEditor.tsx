@@ -111,12 +111,12 @@ export default function KeyframeEditor({
           <span className="w-6 h-6 rounded-md flex items-center justify-center flex-shrink-0 bg-warning/20 text-warning">
             <Sparkles size={12} />
           </span>
-          <span className="flex-1 min-w-0 text-[11px] font-semibold text-ink-primary truncate">
+          <span className="flex-1 min-w-0 text-[13px] font-semibold text-ink-primary truncate">
             Animation: {animationLabel ?? animation}
           </span>
           {onAnimationClear && (
             <button onClick={onAnimationClear} title="Remove this animation"
-              className="w-6 h-6 rounded-md flex items-center justify-center text-danger/70 hover:bg-danger/12 hover:text-danger flex-shrink-0">
+              className="w-6 h-6 rounded-md flex items-center justify-center text-danger/70 hover:bg-danger/15 hover:text-danger flex-shrink-0">
               <X size={12} />
             </button>
           )}
@@ -137,7 +137,7 @@ export default function KeyframeEditor({
                 <Clock size={12} />
               </button>
               <button disabled={!on} onClick={() => setExpanded(isExp ? null : meta.prop)}
-                className="flex items-center gap-1 text-[11px] font-semibold text-ink-primary flex-1 min-w-0 disabled:text-ink-faint">
+                className="flex items-center gap-1 text-[13px] font-semibold text-ink-primary flex-1 min-w-0 disabled:text-ink-faint">
                 {on && <ChevronRight size={11} className={`transition-transform ${isExp ? "rotate-90" : ""}`} />}
                 <span className="truncate">{meta.label}</span>
               </button>
@@ -150,12 +150,12 @@ export default function KeyframeEditor({
                     onChange={(v) => addKeyAt(meta.prop, fromField(meta.prop, v, mode))}
                   />
                   <button onClick={() => addKeyAt(meta.prop, live)} title="Add / update key at playhead"
-                    className="w-6 h-6 rounded-md flex items-center justify-center text-signal hover:bg-signal/12 flex-shrink-0">
+                    className="w-6 h-6 rounded-md flex items-center justify-center text-signal hover:bg-signal/15 flex-shrink-0">
                     <Diamond size={12} />
                   </button>
                 </>
               ) : (
-                <span className="text-[10px] text-ink-faint font-mono">{toField(meta.prop, meta.neutral, mode)}{unitLabel(meta.prop)}</span>
+                <span className="text-[13px] text-ink-faint font-mono">{toField(meta.prop, meta.neutral, mode)}{unitLabel(meta.prop)}</span>
               )}
             </div>
 
@@ -164,13 +164,13 @@ export default function KeyframeEditor({
                 {[...tr.keys].sort((a, b) => a.t - b.t).map((k) => (
                   <div key={k.id} className="flex items-center gap-2">
                     <button onClick={() => onSeek?.(k.t)} title="Go to keyframe"
-                      className="text-[9.5px] font-mono text-ink-faint hover:text-signal flex-shrink-0 w-10 text-right">
+                      className="text-[13px] font-mono text-ink-faint hover:text-signal flex-shrink-0 w-10 text-right">
                       {k.t.toFixed(2)}s
                     </button>
                     <NumberInput value={toField(meta.prop, k.value, mode)}
                       step={meta.step} min={meta.min} max={meta.max} suffix={unitLabel(meta.prop)} width={64}
                       onChange={(v) => onChange(upsertTrack(tracks, setKeyValue(tr, k.id, fromField(meta.prop, v, mode))))} />
-                    <span className="text-[9px] text-ink-faint flex-1">{easePresetOf(k.ease)}</span>
+                    <span className="text-[13px] text-ink-faint flex-1">{easePresetOf(k.ease)}</span>
                     <button onClick={() => onChange(upsertTrack(tracks, removeKey(tr, k.id)))}
                       disabled={tr.keys.length <= 1}
                       className="text-danger/60 hover:text-danger disabled:opacity-30 flex-shrink-0">
@@ -178,7 +178,7 @@ export default function KeyframeEditor({
                     </button>
                   </div>
                 ))}
-                <p className="text-[9px] text-ink-faint">Full curve editing — presets, bezier handles — lives in "Open graph editor" below.</p>
+                <p className="text-[13px] text-ink-faint">Full curve editing — presets, bezier handles — lives in "Open graph editor" below.</p>
               </div>
             )}
           </div>
@@ -187,7 +187,7 @@ export default function KeyframeEditor({
 
       {(tracks?.length ?? 0) > 0 && (
         <button onClick={() => setGraphOpen(true)}
-          className="mt-0.5 flex items-center justify-center gap-1.5 text-[10.5px] font-bold text-signal border border-signal/35 rounded-lg py-1.5 hover:bg-signal/10 transition-colors">
+          className="mt-0.5 flex items-center justify-center gap-1.5 text-[13px] font-bold text-signal border border-signal/35 rounded-lg py-1.5 hover:bg-signal/10 transition-colors">
           <Spline size={12} /> Open graph editor
         </button>
       )}

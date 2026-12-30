@@ -53,7 +53,7 @@ export const TRANS_PREVIEW_DUR = 2.0;
 const TRANS_WINDOW_END = 1.3;
 
 export default function MotionPresetPreviewStage({
-  kind, engineKey, keyframes, accentColor = "#8B5CFF", compact = false,
+  kind, engineKey, keyframes, accentColor = "#FFC531", compact = false,
   time: timeProp, onSeek, playing: playingProp, onPlayingChange,
 }: Props) {
   const controlled = timeProp !== undefined && onSeek !== undefined;
@@ -104,13 +104,13 @@ export default function MotionPresetPreviewStage({
       {!compact && (
         <div className="w-full flex items-center gap-2" style={{ maxWidth: stageW }}>
           <button onClick={() => setPlaying(!playing)}
-            className="w-7 h-7 rounded-lg bg-signal text-studio-void flex items-center justify-center flex-shrink-0">
+            className="w-7 h-7 rounded-lg bg-signal text-signal-ink flex items-center justify-center flex-shrink-0">
             {playing ? <Pause size={12} /> : <Play size={12} />}
           </button>
           <input type="range" min={0} max={totalDur} step={0.02} value={time}
             onChange={(e) => { setPlaying(false); setTime(Number(e.target.value)); }}
             className="flex-1 accent-signal" />
-          <span className="text-[10px] font-mono text-ink-faint w-10 text-right">{time.toFixed(1)}s</span>
+          <span className="text-[13px] font-mono text-ink-faint w-10 text-right">{time.toFixed(1)}s</span>
         </div>
       )}
     </div>

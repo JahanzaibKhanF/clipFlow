@@ -34,7 +34,7 @@ export default function NumberInput({ value, onChange, min, max, step = 1, suffi
           borderRadius: 8,
           border: "1px solid",
           outline: "none",
-          fontSize: 12,
+          fontSize: 13,
           fontFamily: "'JetBrains Mono', monospace",
           textAlign: "center",
           appearance: "textfield",
@@ -47,7 +47,7 @@ export default function NumberInput({ value, onChange, min, max, step = 1, suffi
       {suffix && (
         <span style={{
           position: "absolute", right: 6,
-          fontSize: 10, fontWeight: 600, pointerEvents: "none",
+          fontSize: 13, fontWeight: 600, pointerEvents: "none",
         }}
           className="text-ink-muted dark:text-[rgba(255,255,255,.35)]">
           {suffix}

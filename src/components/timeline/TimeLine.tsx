@@ -26,7 +26,7 @@ import TemplateBar from "./TemplateBar";
 import { Lock as LockIcon, VolumeX, Volume2 } from "@/utils/icons";
 import { buildMergedEntries, groupIntoRuns } from "../../utils/layerStack";
 
-export const LABEL_W = 80;
+export const LABEL_W = 104;
 const RULER_H = 28;
 
 export default function TimeLine({ compact = false }: { compact?: boolean }) {
@@ -107,12 +107,11 @@ export default function TimeLine({ compact = false }: { compact?: boolean }) {
       <div className="flex-shrink-0 h-[34px] flex items-center bg-studio-base border-b border-studio-border">
         <div style={{ width: LABEL_W, minWidth: LABEL_W, flexShrink: 0 }}
           className="h-full flex items-center px-3 border-r border-studio-border">
-          <span className="text-3xs font-bold uppercase tracking-[0.7px] text-ink-muted">Layers</span>
+          <span className="text-3xs font-bold text-ink-muted">Layers</span>
         </div>
         <div className="flex-1 flex items-center px-3 gap-2">
           {clipsDetails.length > 0 && (
-            <span className="inline-flex items-center gap-1 bg-[rgba(139,92,255,.08)] dark:bg-[rgba(139,92,255,.2)] border border-[rgba(139,92,255,.2)] text-signal dark:text-[#A5B4FC] rounded-full px-2 py-px text-[10.5px] font-semibold">
-              <span className="w-1.5 h-1.5 rounded-full bg-[#10B981]" />
+            <span className="inline-flex items-center gap-1 text-ink-muted text-[13px] font-semibold">
               {clipsDetails.length} clip{clipsDetails.length !== 1 ? "s" : ""}
             </span>
           )}
@@ -137,13 +136,12 @@ export default function TimeLine({ compact = false }: { compact?: boolean }) {
             <div style={{
               position: "sticky", top: 0, zIndex: 20,
               display: "flex", flexShrink: 0,
-              background: "var(--ruler-bg, #F2F4F7)",
+              background: "rgb(var(--studio-base))",
             }}
-              className="dark:[--ruler-bg:#07070C]"
             >
               {/* Corner cell */}
               <div style={{ width: LABEL_W, minWidth: LABEL_W, flexShrink: 0, height: RULER_H,
-                borderRight: "1px solid", borderBottom: "1px solid", borderColor: "rgba(255,255,255,.07)" }}
+                borderRight: "1px solid", borderBottom: "1px solid", borderColor: "rgb(var(--studio-border))" }}
                 className="bg-studio-base"
               />
               {/* Ruler */}
@@ -159,16 +157,15 @@ export default function TimeLine({ compact = false }: { compact?: boolean }) {
                     position: "absolute", top: 0,
                     left: "50%", transform: "translateX(-50%)",
                     width: 13, height: 17,
-                    background: "linear-gradient(180deg,#8B5CFF,#A47CFF)",
+                    background: "rgb(var(--playhead))",
                     borderRadius: "3px 3px 5px 5px",
-                    boxShadow: "0 2px 6px -1px rgba(139,92,255,.6)",
                     cursor: "ew-resize", pointerEvents: "all",
                     touchAction: "none",
                   }} />
                   <div style={{
                     position: "absolute", top: 0, bottom: 0,
                     left: "50%", transform: "translateX(-50%)",
-                    width: 2, background: "#8B5CFF", opacity: 0.9,
+                    width: 2, background: "rgb(var(--playhead))",
                   }} />
                 </div>
               </div>
@@ -193,14 +190,14 @@ export default function TimeLine({ compact = false }: { compact?: boolean }) {
                 <div style={{
                   position: "absolute", top: 0, bottom: 0, zIndex: 5,
                   left: `${needlePct}%`,
-                  width: 1.5, background: "#8B5CFF", opacity: 0.7,
+                  width: 1.5, background: "rgb(var(--playhead))",
                   pointerEvents: "none",
                 }} />
                 <Layers />
                 {activeTemplate && (
                   <div className="flex items-center justify-center gap-2 py-6 text-ink-faint">
                     <LockIcon size={13} />
-                    <span className="text-[11.5px] font-medium">
+                    <span className="text-[13px] font-medium">
                       Clips are locked to this template — use the slots above to pick ranges or replace footage
                     </span>
                   </div>
@@ -262,7 +259,7 @@ function Ruler({ totalTime }: { totalTime: number }) {
             left: `${(t / totalTime) * 100}%`,
             width: nearMain ? 1.5 : 1,
             height: nearMain ? 10 : 5,
-            background: nearMain ? "#9DA3B4" : "#C5CAD4",
+            background: "rgb(var(--ink-faint))",
             opacity: nearMain ? 0.8 : 0.45,
           }} />
         );
@@ -275,6 +272,8 @@ function Ruler({ totalTime }: { totalTime: number }) {
           if (i % every !== 0) return null;
           if (divs - i < every * 0.75) return null;
         }
+        // A short video has several marks in one second: the same time is written once.
+        if (!isLast && i > 0 && formatVideoDuration(steps[i - every]) === formatVideoDuration(t)) return null;
         const edge = i === 0 ? "left" : isLast ? "right" : "center";
         return (
           <div key={i} style={{
@@ -282,7 +281,7 @@ function Ruler({ totalTime }: { totalTime: number }) {
             left: edge === "right" ? undefined : `${(t / totalTime) * 100}%`,
             right: edge === "right" ? 2 : undefined,
             transform: edge === "center" ? "translateX(-50%)" : edge === "left" ? "translateX(2px)" : undefined,
-            fontSize: 9.5, fontWeight: 600, color: "#89859F", whiteSpace: "nowrap",
+            fontSize: 13, fontWeight: 600, color: "rgb(var(--ink-muted))", whiteSpace: "nowrap",
             fontVariantNumeric: "tabular-nums",
           }}>
             {formatVideoDuration(t)}
@@ -315,20 +314,20 @@ function LabelColumn() {
   if (activeTemplate) return null;
 
   const CFG = {
-    blur:  { label: "Blur",  color: "#33D8A0" },
-    text:  { label: "Text",  color: "#8B5CFF" },
-    image: { label: "Image", color: "#EC4899" },
-    audio: { label: "Audio", color: "#4C8CFF" },
-    video: { label: "Video", color: "#FFB648" },
-    shape: { label: "Shape", color: "#14B8A6" },
-    brush: { label: "Brush", color: "#F97316" },
-    generatedCanvas: { label: "Graphic", color: "#D946EF" },
+    blur:  { label: "Blur" },
+    text:  { label: "Text" },
+    image: { label: "Image" },
+    audio: { label: "Audio" },
+    video: { label: "Video" },
+    shape: { label: "Shape" },
+    brush: { label: "Brush" },
+    generatedCanvas: { label: "Graphic" },
   } as const;
 
   const entries = buildMergedEntries(clipsDetails, imagesDetails, textsDetails, blursDetails, shapesDetails, brushesDetails, generatedCanvasesDetails);
   const runs = groupIntoRuns(entries);
 
-  const rows: { key: string; type: LayerType; label: string; color: string; sub?: string; trackZ?: number }[] = [];
+  const rows: { key: string; type: LayerType; label: string; sub?: string; trackZ?: number }[] = [];
   runs.forEach((run, runIdx) => {
     if (run.kind === "video") {
       run.entries.forEach(entry => {
@@ -340,41 +339,41 @@ function LabelColumn() {
         const label = trackClips.length === 1
           ? (trackClips[0].sourceFileName ?? trackClips[0].name)?.slice(0, 10)
           : `${trackClips.length} clips`;
-        rows.push({ key: `run-${runIdx}-track-${z}`, type: "video", label: "Video", color: CFG.video.color, sub: label });
+        rows.push({ key: `run-${runIdx}-track-${z}`, type: "video", label: "Video", sub: label });
         const hasAudio = trackClips.some(c => audioDetails.some(a => a.clipId === c.id));
         if (hasAudio) {
-          rows.push({ key: `run-${runIdx}-audio-${z}`, type: "audio", label: "Audio", color: CFG.audio.color, sub: label, trackZ: z });
+          rows.push({ key: `run-${runIdx}-audio-${z}`, type: "audio", label: "Audio", sub: label, trackZ: z });
         }
       });
     } else if (run.kind === "image") {
       run.entries.forEach(entry => {
         const img = imagesDetails.find(i => i.id === entry.id);
-        rows.push({ key: `run-${runIdx}-image-${entry.id}`, type: "image", label: CFG.image.label, color: CFG.image.color, sub: img?.sourceFileName });
+        rows.push({ key: `run-${runIdx}-image-${entry.id}`, type: "image", label: CFG.image.label, sub: img?.sourceFileName });
       });
     } else if (run.kind === "text") {
       run.entries.forEach(entry => {
         const z = entry.trackZ!;
         const trackTexts = textsDetails.filter(t => (t.zIndex ?? 0) === z).sort((a, b) => (a.startTime ?? 0) - (b.startTime ?? 0));
         const sub = trackTexts.length === 1 ? trackTexts[0].text : `${trackTexts.length} captions`;
-        rows.push({ key: `run-${runIdx}-text-${z}`, type: "text", label: CFG.text.label, color: CFG.text.color, sub });
+        rows.push({ key: `run-${runIdx}-text-${z}`, type: "text", label: CFG.text.label, sub });
       });
     } else if (run.kind === "shape") {
       run.entries.forEach(entry => {
         const s = shapesDetails.find(sh => sh.id === entry.id);
-        rows.push({ key: `run-${runIdx}-shape-${entry.id}`, type: "shape", label: CFG.shape.label, color: CFG.shape.color, sub: s?.kind });
+        rows.push({ key: `run-${runIdx}-shape-${entry.id}`, type: "shape", label: CFG.shape.label, sub: s?.kind });
       });
     } else if (run.kind === "brush") {
       run.entries.forEach(entry => {
-        rows.push({ key: `run-${runIdx}-brush-${entry.id}`, type: "brush", label: CFG.brush.label, color: CFG.brush.color });
+        rows.push({ key: `run-${runIdx}-brush-${entry.id}`, type: "brush", label: CFG.brush.label });
       });
     } else if (run.kind === "generatedCanvas") {
       run.entries.forEach(entry => {
         const g = generatedCanvasesDetails.find(gc => gc.id === entry.id);
-        rows.push({ key: `run-${runIdx}-generatedCanvas-${entry.id}`, type: "generatedCanvas", label: CFG.generatedCanvas.label, color: CFG.generatedCanvas.color, sub: g?.prompt });
+        rows.push({ key: `run-${runIdx}-generatedCanvas-${entry.id}`, type: "generatedCanvas", label: CFG.generatedCanvas.label, sub: g?.prompt });
       });
     } else {
       run.entries.forEach(entry => {
-        rows.push({ key: `run-${runIdx}-blur-${entry.id}`, type: "blur", label: CFG.blur.label, color: CFG.blur.color });
+        rows.push({ key: `run-${runIdx}-blur-${entry.id}`, type: "blur", label: CFG.blur.label });
       });
     }
   });
@@ -393,18 +392,11 @@ function LabelColumn() {
           <div key={row.key} style={{
             height: ROW_H, flexShrink: 0,
             display: "flex", alignItems: "center", gap: 6,
-            background: `${row.color}14`,
-            borderLeft: `3px solid ${row.color}`,
-            borderRadius: "0 6px 6px 0",
-            paddingLeft: 7, paddingRight: 4,
+            paddingLeft: 12, paddingRight: 4,
           }}>
-            <span style={{
-              width: 6, height: 6, borderRadius: "50%", flexShrink: 0,
-              background: row.color, boxShadow: `0 0 0 2px ${row.color}22`,
-            }} />
-            <div style={{ flex: 1, minWidth: 0 }}>
-              <div style={{ fontSize: 9.5, fontWeight: 800, letterSpacing: ".02em", color: row.color, lineHeight: 1.15, textTransform: "uppercase" }}>{row.label}</div>
-              {row.sub && <div className="text-ink-muted" style={{ fontSize: 8.5, lineHeight: 1.2, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{row.sub}</div>}
+            <div className="flex min-w-0 flex-1 items-baseline gap-1.5 text-[13px] leading-tight">
+              <span className="flex-shrink-0 font-semibold text-ink-primary">{row.label}</span>
+              {row.sub && <span className="hidden truncate text-ink-muted sm:inline" title={row.sub}>{row.sub}</span>}
             </div>
             {row.trackZ != null && trackAudios.length > 0 && (
               <button
@@ -415,8 +407,8 @@ function LabelColumn() {
                 style={{
                   flexShrink: 0, width: 16, height: 16, borderRadius: 4, border: "none",
                   display: "grid", placeItems: "center", cursor: "pointer",
-                  background: trackMuted ? "rgba(255,79,112,.16)" : "transparent",
-                  color: trackMuted ? "#FF4F70" : "#89859F",
+                  background: trackMuted ? "rgb(var(--studio-hover))" : "transparent",
+                  color: trackMuted ? "rgb(var(--danger-text))" : "rgb(var(--ink-muted))",
                 }}
               >
                 {trackMuted ? <VolumeX size={10} /> : <Volume2 size={10} />}

@@ -96,7 +96,7 @@ export default function KeyframeLane() {
   const selKey = sel ? trk.find(t => t.prop === sel.prop)?.keys.find(k => k.id === sel.id) : undefined;
 
   return (
-    <div style={{ marginTop: 4, borderTop: "1px solid rgba(255,255,255,.07)", position: "relative" }}>
+    <div style={{ marginTop: 4, borderTop: "1px solid rgb(var(--studio-border))", position: "relative" }}>
       <div ref={laneRef} style={{ position: "relative" }}>
         {trk.map((track, ti) => (
           <div
@@ -110,7 +110,7 @@ export default function KeyframeLane() {
           >
             <span
               className="text-ink-faint"
-              style={{ position: "absolute", left: 4, top: 2, fontSize: 8, fontWeight: 700, letterSpacing: 0.3, pointerEvents: "none", textShadow: "0 0 3px #000" }}
+              style={{ position: "absolute", left: 4, top: 2, fontSize: 13, fontWeight: 700, letterSpacing: 0.3, pointerEvents: "none", textShadow: "0 0 3px #000" }}
             >
               {propMeta(track.prop).label}
             </span>
@@ -126,8 +126,8 @@ export default function KeyframeLane() {
                     position: "absolute", top: ROW_H / 2 - (on ? 5 : 4),
                     width: on ? 10 : 8, height: on ? 10 : 8,
                     left: `calc(${(k.t / totalTime) * 100}% - ${on ? 5 : 4}px)`,
-                    background: on ? "#fff" : "#8B5CFF", transform: "rotate(45deg)",
-                    cursor: "grab", border: `1px solid ${on ? "#8B5CFF" : "#fff"}`, borderRadius: 1,
+                    background: on ? "rgb(var(--signal))" : "rgb(var(--chip-ink))", transform: "rotate(45deg)",
+                    cursor: "grab", border: `1px solid rgb(var(--studio-base))`, borderRadius: 1,
                     boxShadow: "0 1px 3px rgba(0,0,0,.4)",
                   }}
                 />
@@ -143,7 +143,7 @@ export default function KeyframeLane() {
       {selKey && sel && (
         <button
           onClick={() => { commit(upsertTrack(trk, removeKey(trk.find(t => t.prop === sel.prop)!, sel.id))); setSel(null); }}
-          className="absolute right-1 top-0 flex items-center gap-1 text-[8.5px] font-bold text-danger bg-danger/15 border border-danger/30 rounded px-1 py-px hover:bg-danger/25 transition-colors"
+          className="absolute right-1 top-0 flex items-center gap-1 text-[13px] font-bold text-danger bg-danger/15 border border-danger/30 rounded px-1 py-px hover:bg-danger/25 transition-colors"
           style={{ lineHeight: 1.2 }}
         >
           <X size={9} /> {propMeta(sel.prop).label} @ {selKey.t.toFixed(2)}s

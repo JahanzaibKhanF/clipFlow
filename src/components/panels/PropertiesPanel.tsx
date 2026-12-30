@@ -61,17 +61,17 @@ function ChangeRow({
   catalog: string;
 }) {
   return (
-    <div className="flex items-center gap-2.5 p-2.5 rounded-xl bg-studio-raised border border-studio-border">
-      <span className="w-6 h-6 rounded-md bg-signal/12 text-signal flex items-center justify-center flex-shrink-0">
+    <div className="flex items-center gap-2.5 p-2.5 rounded-xl bg-studio-raised">
+      <span className="w-6 h-6 rounded-md bg-signal/15 text-signal flex items-center justify-center flex-shrink-0">
         {icon}
       </span>
       <div className="min-w-0 flex-1">
         <div className="text-label font-semibold text-ink-primary truncate">{value}</div>
-        <div className="text-micro font-bold uppercase tracking-[0.6px] text-ink-faint">{kind}</div>
+        <div className="text-micro font-bold text-ink-faint">{kind}</div>
       </div>
       <button
         onClick={() => openCatalog(catalog)}
-        className="flex-shrink-0 text-mini font-bold text-signal border border-signal/35 rounded-lg px-2.5 py-1 hover:bg-signal/12 transition-colors"
+        className="flex-shrink-0 text-mini font-bold text-signal border border-signal/35 rounded-lg px-2.5 py-1 hover:bg-signal/15 transition-colors"
       >
         Change
       </button>
@@ -104,7 +104,7 @@ function FitToCompButton({ onClick }: { onClick: () => void }) {
     <button
       title="Resize and reposition to exactly fill the composition — stretches/shrinks non-uniformly if the aspect ratios don't match"
       onClick={onClick}
-      className="flex items-center justify-center gap-1.5 py-1.5 rounded-lg border border-signal/35 text-signal text-[11.5px] font-bold hover:bg-signal/10 transition-colors"
+      className="flex items-center justify-center gap-1.5 py-1.5 rounded-lg border border-signal/35 text-signal text-[13px] font-bold hover:bg-signal/10 transition-colors"
     >
       <Maximize2 size={12} /> Fit to composition
     </button>
@@ -373,7 +373,7 @@ export default function PropertiesPanel() {
                     className="w-8 h-8 rounded-md bg-studio-void border border-studio-border cursor-pointer flex-shrink-0" />
                   <button
                     onClick={() => setShapesDetails(prev => prev.map(s => s.id === selectedShapeId
-                      ? { ...s, fill: s.fill && s.fill !== "transparent" ? "transparent" : "#8B5CFF" } : s))}
+                      ? { ...s, fill: s.fill && s.fill !== "transparent" ? "transparent" : "#FFC531" } : s))}
                     className="text-mini font-bold text-ink-faint hover:text-signal transition-colors">
                     {shape.fill && shape.fill !== "transparent" ? "Remove fill" : "Add fill"}
                   </button>

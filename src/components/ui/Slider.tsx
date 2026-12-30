@@ -17,7 +17,7 @@ interface SliderProps {
 }
 
 export default function Slider({
-  value, min, max, step = 0.01, onChange, color = "#8B5CFF", disabled = false,
+  value, min, max, step = 0.01, onChange, color = "rgb(var(--signal))", disabled = false,
 }: SliderProps) {
   const trackRef = useRef<HTMLDivElement>(null);
   const pct = max === min ? 0 : ((value - min) / (max - min)) * 100;
@@ -48,7 +48,7 @@ export default function Slider({
       ref={trackRef}
       onMouseDown={onMouseDown}
       style={{
-        position: "relative", height: 18, flex: 1, minWidth: 0,
+        position: "relative", height: 18, flex: 1, minWidth: 0, margin: "0 8px",
         display: "flex", alignItems: "center",
         cursor: disabled ? "not-allowed" : "pointer",
         opacity: disabled ? 0.4 : 1,
@@ -58,13 +58,13 @@ export default function Slider({
       {/* Track background */}
       <div style={{
         position: "absolute", left: 0, right: 0,
-        height: 4, borderRadius: 2,
-        background: "rgba(255,255,255,.1)",
+        height: 5, borderRadius: 2,
+        background: "rgb(var(--studio-border-light))",
       }} />
       {/* Fill */}
       <div style={{
         position: "absolute", left: 0, width: `${pct}%`,
-        height: 4, borderRadius: 2,
+        height: 5, borderRadius: 2,
         background: color,
       }} />
       {/* Thumb */}

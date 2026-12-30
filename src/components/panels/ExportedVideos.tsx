@@ -55,18 +55,18 @@ export default function ExportedVideos() {
       >
         Exported videos
       </SectionLabel>
-      <p className="px-1 text-[11px] text-ink-muted leading-snug">
+      <p className="px-1 text-[13px] text-ink-muted leading-snug">
         {failed ? "Exported videos could not be read in this browser."
           : `${videos?.length ?? 0} of ${MAX_EXPORTS} kept in this browser · ${formatVideoSize(used)}`}
         {storage && <><br />All browser storage of ClipFlow: {formatVideoSize(storage.usage)} of {formatVideoSize(storage.quota)}</>}
       </p>
-      {storage?.low && <p role="alert" className="mx-1 mt-2 px-2.5 py-2 rounded-lg bg-warning/10 border border-warning/25 text-[11px] text-warning leading-relaxed">{lowStorageText(storage)}</p>}
+      {storage?.low && <p role="alert" className="mx-1 mt-2 px-2.5 py-2 rounded-lg bg-warning/10 border border-warning/25 text-[13px] text-warning leading-relaxed">{lowStorageText(storage)}</p>}
       <ul className="mt-1.5 flex flex-col gap-1">
         {(videos ?? []).map((v) => (
           <li key={v.id} className="flex items-center gap-0.5 p-1.5 rounded-lg bg-studio-raised">
             <span className="flex-1 min-w-0">
-              <span className="block truncate text-[12px] font-semibold text-ink-primary">{v.name}</span>
-              <span className="text-[10px] text-ink-muted">{new Date(v.createdAt).toLocaleString()} · {formatVideoSize(v.sizeBytes)}</span>
+              <span className="block truncate text-[13px] font-semibold text-ink-primary">{v.name}</span>
+              <span className="text-[13px] text-ink-muted">{new Date(v.createdAt).toLocaleString()} · {formatVideoSize(v.sizeBytes)}</span>
             </span>
             <button aria-label={`Watch ${v.name}`} title="Watch" onClick={() => watch(v)} className={ICON_BUTTON}><Play size={13} /></button>
             <button aria-label={`Download ${v.name}`} title="Download" onClick={() => saveFile(v.blob, v.name)} className={ICON_BUTTON}><Download size={13} /></button>

@@ -41,19 +41,11 @@ export default function LoadingScreen({
 
   return (
     <div className="startup-overlay">
-      <div className="aurora-field" aria-hidden="true">
-        <div className="aurora-blob b1" />
-        <div className="aurora-blob b2" />
-        <div className="aurora-blob b3" />
-        <div className="aurora-blob b4" />
-        <div className="aurora-dust" />
-      </div>
-
       <div className="relative z-10 flex flex-col items-center gap-5 text-center px-6">
-        <div className="w-14 h-14 rounded-2xl bg-signal flex items-center justify-center shadow-glow">
+        <div className="w-14 h-14 rounded-2xl bg-signal flex items-center justify-center">
           <svg width="26" height="26" viewBox="0 0 14 14" fill="none">
-            <rect x="1" y="3" width="12" height="8" rx="1.5" stroke="#07070C" strokeWidth="1.4" />
-            <path d="M5.5 5l4 2-4 2V5z" fill="#07070C" />
+            <rect x="1" y="3" width="12" height="8" rx="1.5" stroke="#17171A" strokeWidth="1.4" />
+            <path d="M5.5 5l4 2-4 2V5z" fill="#17171A" />
           </svg>
         </div>
 
@@ -80,7 +72,7 @@ export default function LoadingScreen({
             </div>
             <div className="w-[180px] h-1 rounded-full bg-studio-raised overflow-hidden">
               <div
-                className="h-full bg-gradient-to-r from-signal to-signal-hover transition-[width] duration-700 ease-out"
+                className="h-full bg-signal transition-[width] duration-700 ease-out"
                 style={{ width: `${pct}%` }}
               />
             </div>

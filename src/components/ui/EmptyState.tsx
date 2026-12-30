@@ -31,8 +31,8 @@ export default function EmptyState({
           {icon}
         </div>
       )}
-      <p className="text-[12px] font-semibold text-ink-muted leading-snug">{title}</p>
-      {hint && <p className="text-[11px] text-ink-faint leading-snug">{hint}</p>}
+      <p className="text-[13px] font-semibold text-ink-muted leading-snug">{title}</p>
+      {hint && <p className="text-[13px] text-ink-faint leading-snug">{hint}</p>}
     </div>
   );
 }

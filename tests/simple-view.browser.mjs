@@ -39,8 +39,8 @@ async function open({ device = { viewport: { width: 1440, height: 900 } }, host 
   });
   await page.goto(url ?? host + '/editor' + (resume ? '?project=p1' : ''));
   if (!resume && !url) {
-    const step = page.getByText('Choose an aspect ratio');
-    await until(async () => { if (!await step.isVisible()) await page.getByText('New composition', { exact: true }).click({ timeout: 2000 }).catch(() => {}); await sleep(200); return step.isVisible(); }, 'ratio step', 60000);
+    const step = page.getByText('Choose a shape for your video');
+    await until(async () => { if (!await step.isVisible()) await page.getByText('Empty project', { exact: true }).click({ timeout: 2000 }).catch(() => {}); await sleep(200); return step.isVisible(); }, 'ratio step', 60000);
     await page.getByRole('button', { name: /^16:9/ }).click(); await page.getByRole('button', { name: 'Create Project' }).click();
   }
   return page;
@@ -81,6 +81,7 @@ try {
   }), section('live', async () => {
     const page = await open({ host: base.replace('localhost', 'clipflow.test') }); await page.getByTitle('Shapes', { exact: true }).waitFor();
     assert.equal(await page.getByRole('button', { name: 'Simple', exact: true }).count(), 0); assert.equal(await box(page).count(), 0);
+    await page.goto(base.replace('localhost', 'clipflow.test') + '/editor'); await page.getByText('Empty project').waitFor(); await sleep(500); assert.equal(await page.getByLabel('Describe your video').count(), 0, 'no prompt box on the start page');
   }), section('phone', async () => {
     const page = await open({ device: devices['Pixel 7'] }); await box(page).waitFor(); const { width, height } = page.viewportSize();
     for (const what of [box(page), create(page), ...['Play', 'Undo', 'Export', 'Advanced'].map((name) => page.getByRole('button', { name, exact: true }))]) { const b = await what.boundingBox(); assert.ok(b.x >= 0 && b.x + b.width <= width && b.y >= 0 && b.y + b.height <= height, 'everything fits on the screen'); }

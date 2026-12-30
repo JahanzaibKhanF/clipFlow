@@ -7,13 +7,8 @@
  * of components consume those tokens through Tailwind classes rather than
  * hardcoded hex.
  *
- * Scope, stated plainly: accent colors (violet signal, amber scrub, danger/
- * success/warning) deliberately stay identical in both themes — that's a
- * design choice, not a gap. A handful of surfaces that were always
- * intentionally dark regardless of app theme (the startup screen's aurora
- * background, the export/render modals) stay dark in both modes, the same
- * way many professional creative tools keep certain chrome fixed — this is
- * common, not a mistake.
+ * The accent is marigold in both themes; as words or lines it turns near-black in
+ * light mode (see --signal-text and --signal-line in globals.css).
  */
 import { useEffect, useState, useCallback } from "react";
 

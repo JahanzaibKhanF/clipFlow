@@ -29,8 +29,8 @@ interface Props {
 }
 
 const TRACK_COLORS: Record<KfProp, string> = {
-  x: "#4C8CFF", y: "#33D8A0", scale: "#FFB648", scaleX: "#FFB648", scaleY: "#FF9D4C",
-  rotation: "#FF4F70", opacity: "#8B5CFF", blur: "#A78BFA", curve: "#33D8A0",
+  x: "#4C8CFF", y: "#33D8A0", scale: "#FFC531", scaleX: "#FFC531", scaleY: "#FF9D4C",
+  rotation: "#FF4F70", opacity: "#E4E4E7", blur: "#9CA3AF", curve: "#33D8A0",
 };
 
 const W = 720, H = 380, PAD_L = 46, PAD_R = 16, PAD_T = 18, PAD_B = 28;
@@ -130,7 +130,7 @@ export default function GraphEditorModal({ tracks, onChange, duration, time, onS
       onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
       <div className="w-full max-w-[820px] rounded-2xl overflow-hidden bg-studio-surface border border-studio-border shadow-pop animate-rise-in">
         <div className="flex items-center justify-between px-5 py-3 border-b border-studio-border">
-          <div className="text-[14px] font-bold text-ink-primary font-display">Graph editor</div>
+          <div className="text-[15px] font-bold text-ink-primary font-display">Graph editor</div>
           <button onClick={onClose} className="w-7 h-7 rounded-full bg-studio-hover flex items-center justify-center text-ink-secondary hover:text-ink-primary">
             <X size={14} />
           </button>
@@ -141,7 +141,7 @@ export default function GraphEditorModal({ tracks, onChange, duration, time, onS
           {tracks.map((tr) => (
             <button key={tr.prop}
               onClick={() => setHidden((h) => { const n = new Set(h); n.has(tr.prop) ? n.delete(tr.prop) : n.add(tr.prop); return n; })}
-              className={`flex items-center gap-1.5 text-[10.5px] font-bold px-2 py-1 rounded-lg border transition-opacity ${hidden.has(tr.prop) ? "opacity-40" : ""}`}
+              className={`flex items-center gap-1.5 text-[13px] font-bold px-2 py-1 rounded-lg border transition-opacity ${hidden.has(tr.prop) ? "opacity-40" : ""}`}
               style={{ borderColor: TRACK_COLORS[tr.prop] + "80", color: TRACK_COLORS[tr.prop] }}>
               <span className="w-2 h-2 rounded-full" style={{ background: TRACK_COLORS[tr.prop] }} />
               {propMeta(tr.prop).label} · {tr.keys.length}
@@ -158,7 +158,7 @@ export default function GraphEditorModal({ tracks, onChange, duration, time, onS
             {[0, 0.25, 0.5, 0.75, 1].map((f) => (
               <g key={f}>
                 <line x1={PAD_L + f * GW} x2={PAD_L + f * GW} y1={PAD_T} y2={PAD_T + GH} stroke="currentColor" className="text-studio-border" strokeDasharray="2 4" />
-                <text x={PAD_L + f * GW} y={H - 10} textAnchor="middle" className="fill-ink-faint" style={{ fontSize: 9 }}>{(f * tMax).toFixed(1)}s</text>
+                <text x={PAD_L + f * GW} y={H - 10} textAnchor="middle" className="fill-ink-faint" style={{ fontSize: 13 }}>{(f * tMax).toFixed(1)}s</text>
               </g>
             ))}
             {/* playhead */}
@@ -208,7 +208,7 @@ export default function GraphEditorModal({ tracks, onChange, duration, time, onS
                         onDoubleClick={() => onSeek?.(k.t)} />
                     );
                   })}
-                  <text x={PAD_L - 6} y={y(keys[0].value) + 3} textAnchor="end" fill={color} style={{ fontSize: 9, fontWeight: 700 }}>
+                  <text x={PAD_L - 6} y={y(keys[0].value) + 3} textAnchor="end" fill={color} style={{ fontSize: 13, fontWeight: 700 }}>
                     {propMeta(tr.prop).label.split(" ").pop()}
                   </text>
                 </g>
@@ -219,26 +219,26 @@ export default function GraphEditorModal({ tracks, onChange, duration, time, onS
           {/* selected key controls */}
           {selKey && sel && (
             <div className="mt-3 flex items-center gap-2 flex-wrap">
-              <span className="text-[11px] font-bold" style={{ color: TRACK_COLORS[sel.prop] }}>
+              <span className="text-[13px] font-bold" style={{ color: TRACK_COLORS[sel.prop] }}>
                 {propMeta(sel.prop).label} @ {selKey.t.toFixed(2)}s
               </span>
-              <span className="text-[10px] text-ink-faint">ease: {easePresetOf(selKey.ease)}</span>
+              <span className="text-[13px] text-ink-faint">ease: {easePresetOf(selKey.ease)}</span>
               <div className="flex gap-1 ml-1">
                 {EASE_PRESET_LABELS.map(({ key, label }) => (
                   <button key={key} onClick={() => patchTrack(sel.prop, (tr) => setKeyEase(tr, sel.id, EASING_PRESETS[key as EasePreset]))}
-                    className={`text-[9.5px] font-bold px-1.5 py-0.5 rounded border transition-colors ${
+                    className={`text-[13px] font-bold px-1.5 py-0.5 rounded border transition-colors ${
                       easePresetOf(selKey.ease) === key ? "border-signal bg-signal/15 text-signal" : "border-studio-border text-ink-secondary"
                     }`}>{label}</button>
                 ))}
               </div>
               <button
                 onClick={() => { patchTrack(sel.prop, (tr) => removeKey(tr, sel.id)); setSel(null); }}
-                className="ml-auto flex items-center gap-1 text-[10px] font-bold text-danger border border-danger/30 rounded px-2 py-1 hover:bg-danger/10">
+                className="ml-auto flex items-center gap-1 text-[13px] font-bold text-danger border border-danger/30 rounded px-2 py-1 hover:bg-danger/10">
                 <Trash2 size={11} /> Delete key
               </button>
             </div>
           )}
-          <p className="text-[10px] text-ink-faint mt-2">
+          <p className="text-[13px] text-ink-faint mt-2">
             Drag a diamond to retime / revalue · drag a handle to shape the curve · double-click a diamond to jump the playhead · double-click a line to add a key.
             {mode === "template" && " (X/Y values are fractions of the canvas.)"}
           </p>

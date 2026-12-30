@@ -137,24 +137,24 @@ export default function ShapesRangeSlider({ onlyIds }: { onlyIds?: string[] } = 
               className="video-shape"
               style={{
                 position: "absolute", top: 0, height: "100%", left, width,
-                background: isSelected ? "#0D9488" : "#14B8A6",
-                outline: isSelected ? "2px solid #0F766E" : "none",
+                background: "rgb(var(--chip))", color: "rgb(var(--chip-ink))",
+                outline: isSelected ? "2px solid rgb(var(--signal-line))" : "none",
                 borderRadius: 6, display: "flex", alignItems: "center", justifyContent: "center",
                 cursor: "move", gap: 4, overflow: "hidden",
-                border: shape.animation && shape.animation !== "none" ? "1.5px solid rgba(255,255,255,.4)" : "none",
+                border: shape.animation && shape.animation !== "none" ? "1.5px solid rgb(var(--chip-ink) / .4)" : "none",
               }}
               onPointerDown={e => handleDrag(e, shape.id, "move")}
               onClick={() => selectInScreen(shape.id)}
             >
               <svg width="10" height="10" viewBox="0 0 10 10" fill="none" style={{ flexShrink: 0 }}>
                 {shape.kind === "ellipse"
-                  ? <circle cx="5" cy="5" r="4" stroke="white" strokeWidth="1" />
+                  ? <circle cx="5" cy="5" r="4" stroke="currentColor" strokeWidth="1" />
                   : shape.kind === "polygon"
-                    ? <path d="M5 1l4 7H1z" stroke="white" strokeWidth="1" strokeLinejoin="round" />
-                    : <rect x="1" y="1.5" width="8" height="7" rx="1" stroke="white" strokeWidth="1" />}
+                    ? <path d="M5 1l4 7H1z" stroke="currentColor" strokeWidth="1" strokeLinejoin="round" />
+                    : <rect x="1" y="1.5" width="8" height="7" rx="1" stroke="currentColor" strokeWidth="1" />}
               </svg>
               {(shapesDetails.length > 1 || shape.endTime - shape.startTime < totalTime) && (
-                <p style={{ color: "rgba(255,255,255,.9)", fontSize: 10, fontWeight: 600, fontFamily: "'JetBrains Mono',monospace", flexShrink: 0 }}>
+                <p style={{ color: "rgb(var(--chip-ink))", fontSize: 13, fontWeight: 600, fontFamily: "inherit", flexShrink: 0 }}>
                   {shape.endTime - shape.startTime < 60
                     ? (shape.endTime - shape.startTime).toFixed(1) + "s"
                     : formatVideoDuration(shape.endTime - shape.startTime)}

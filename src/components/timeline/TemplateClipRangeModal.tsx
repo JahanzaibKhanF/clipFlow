@@ -131,7 +131,7 @@ export default function TemplateClipRangeModal({ slotIndex, onClose }: Props) {
         <div className="flex items-center justify-between px-5 pt-5 pb-3">
           <div>
             <div className="text-[15px] font-bold text-ink-primary font-display">{slot.label}</div>
-            <div className="text-[11px] text-ink-muted mt-0.5">
+            <div className="text-[13px] text-ink-muted mt-0.5">
               Pick which {slotDuration.toFixed(1)}s of this clip plays in this slot
             </div>
           </div>
@@ -153,7 +153,7 @@ export default function TemplateClipRangeModal({ slotIndex, onClose }: Props) {
 
         {/* Range scrubber — fixed-width window slid across the full source */}
         <div className="px-5 pt-4">
-          <div className="flex items-center justify-between text-[10px] text-ink-faint mb-1.5 font-mono">
+          <div className="flex items-center justify-between text-[13px] text-ink-faint mb-1.5 font-mono">
             <span>0:00</span>
             <span>Source: {sourceDuration.toFixed(1)}s</span>
           </div>
@@ -166,8 +166,8 @@ export default function TemplateClipRangeModal({ slotIndex, onClose }: Props) {
               style={{
                 left: `${sourceDuration > 0 ? (trimStart / sourceDuration) * 100 : 0}%`,
                 width: `${sourceDuration > 0 ? (Math.min(slotDuration, sourceDuration) / sourceDuration) * 100 : 100}%`,
-                borderColor: activeTemplate?.accentColor ?? "#8B5CFF",
-                background: `${activeTemplate?.accentColor ?? "#8B5CFF"}30`,
+                borderColor: "rgb(var(--signal-line))",
+                background: "rgb(var(--signal) / .2)",
               }}
             />
           </div>
@@ -181,7 +181,7 @@ export default function TemplateClipRangeModal({ slotIndex, onClose }: Props) {
             onChange={e => setTrimStart(parseFloat(e.target.value))}
             className="w-full mt-2 accent-signal disabled:opacity-40"
           />
-          <div className="text-[10px] text-ink-faint mt-1">
+          <div className="text-[13px] text-ink-faint mt-1">
             {maxStart <= 0
               ? "This clip is exactly (or barely over) the required length — no room to slide."
               : `In-point: ${trimStart.toFixed(2)}s → ${(trimStart + slotDuration).toFixed(2)}s`}
@@ -193,7 +193,7 @@ export default function TemplateClipRangeModal({ slotIndex, onClose }: Props) {
           <button
             onClick={() => fileInputRef.current?.click()}
             disabled={replacing}
-            className="w-full flex items-center justify-center gap-2 py-2.5 rounded-xl border border-studio-border text-ink-secondary text-[12.5px] font-bold hover:bg-studio-hover transition-colors disabled:opacity-50"
+            className="w-full flex items-center justify-center gap-2 py-2.5 rounded-xl border border-studio-border text-ink-secondary text-[13px] font-bold hover:bg-studio-hover transition-colors disabled:opacity-50"
           >
             <RefreshCw size={13} className={replacing ? "animate-spin" : ""} />
             {replacing ? "Loading…" : pendingFile ? `Replaced: ${pendingFile.name.slice(0, 24)}` : "Replace clip"}
@@ -212,8 +212,8 @@ export default function TemplateClipRangeModal({ slotIndex, onClose }: Props) {
             Cancel
           </button>
           <button onClick={apply}
-            className="flex-[2] flex items-center justify-center gap-1.5 py-2.5 rounded-xl text-[13px] font-bold text-white transition-all"
-            style={{ background: `linear-gradient(135deg, ${activeTemplate?.accentColor ?? "#8B5CFF"}, #A47CFF)` }}>
+            className="flex-[2] flex items-center justify-center gap-1.5 py-2.5 rounded-xl text-[13px] font-bold text-signal-ink transition-all"
+            style={{ background: "rgb(var(--signal))" }}>
             <Check size={13} /> Use this range
           </button>
         </div>

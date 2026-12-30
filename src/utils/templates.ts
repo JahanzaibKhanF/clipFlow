@@ -68,7 +68,7 @@ const cinematicTitleJson: TemplateJson = {
   description: "Bold centered title with subtitle — great for cinematic intros",
   category: "title",
   aspectRatio: "16:9",
-  accentColor: "#8B5CFF",
+  accentColor: "#FFC531",
   videoSlots: [{ label: "Main clip", durationSecs: 10 }],
   texts: [
     {
@@ -210,7 +210,7 @@ const speedRampReelJson: TemplateJson = {
       label: "Ramp payoff", durationSecs: 3, speed: SPEED_PRESETS.slowToFast.speed, transition: "zoom",
       effects: [
         { type: "colorBurst", startFraction: 0.55, endFraction: 1, intensity: 0.85, color: "#FF4F70" },
-        { type: "gradientOverlay", startFraction: 0, endFraction: 1, intensity: 0.4, color: "#8B5CFF", secondaryColor: "#FF4F70" },
+        { type: "gradientOverlay", startFraction: 0, endFraction: 1, intensity: 0.4, color: "#FFC531", secondaryColor: "#FF4F70" },
       ],
     },
     {

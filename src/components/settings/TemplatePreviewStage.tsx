@@ -117,7 +117,7 @@ export default function TemplatePreviewStage({
   const texts = Array.isArray(json.texts) ? json.texts : [];
   const shapes = Array.isArray(json.shapes) ? json.shapes : [];
   const brushes = Array.isArray(json.brushes) ? json.brushes : [];
-  const accent = json.accentColor || "#8B5CFF";
+  const accent = json.accentColor || "#FFC531";
 
   // Which slot is playing at `time`?
   let acc = 0;
@@ -184,7 +184,7 @@ export default function TemplatePreviewStage({
         }}
       >
         {/* slot strip */}
-        <div className="absolute inset-x-0 bottom-0 flex h-6 text-[8px] font-bold">
+        <div className="absolute inset-x-0 bottom-0 flex h-6 text-[13px] font-bold">
           {slots.map((sl, i) => (
             <div key={i}
               className="flex items-center justify-center border-r border-white/15 last:border-r-0 overflow-hidden whitespace-nowrap px-1"
@@ -305,7 +305,7 @@ export default function TemplatePreviewStage({
           );
         })}
       </div>
-      <div className="text-[10px] text-ink-faint font-mono">
+      <div className="text-[13px] text-ink-faint font-mono">
         {dispW | 0}×{dispH | 0} preview · {canvasW}×{canvasH} canvas · {totalDur.toFixed(1)}s
       </div>
     </div>

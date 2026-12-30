@@ -20,7 +20,7 @@ const VARIANTS: Record<Variant, string> = {
   danger:
     "text-ink-faint border-transparent bg-transparent hover:bg-danger/10 hover:text-danger",
   active:
-    "text-signal border-signal/30 bg-signal/12",
+    "text-signal border-signal/30 bg-signal/15",
 };
 
 const SIZES: Record<Size, string> = {

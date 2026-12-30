@@ -16,7 +16,7 @@ interface ButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {
 
 const VARIANTS: Record<Variant, string> = {
   primary:
-    "text-[#07070C] border-transparent bg-gradient-to-br from-signal to-signal-hover shadow-[0_2px_16px_rgba(139,92,255,.4)] hover:opacity-90 active:scale-[.97]",
+    "text-signal-ink border-transparent bg-signal hover:opacity-90 active:scale-[.97]",
   secondary:
     "text-ink-secondary border-studio-border bg-studio-raised hover:bg-studio-hover hover:text-ink-primary hover:border-studio-borderLight active:scale-[.97]",
   ghost:
@@ -26,8 +26,8 @@ const VARIANTS: Record<Variant, string> = {
 };
 
 const SIZES: Record<Size, string> = {
-  sm: "h-7 px-2.5 text-[11.5px] gap-1.5 rounded-lg",
-  md: "h-9 px-3.5 text-[12.5px] gap-2 rounded-xl",
+  sm: "h-7 px-2.5 text-[13px] gap-1.5 rounded-lg",
+  md: "h-9 px-3.5 text-[13px] gap-2 rounded-xl",
 };
 
 /**

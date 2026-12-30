@@ -9,8 +9,8 @@ export default function TimeLineZoom() {
   const pct = ((timelineZoom - 1) / (max - 1)) * 100;
 
   return (
-    <div className="flex items-center gap-1.5 flex-shrink-0">
-      <span className="text-[9px] text-ink-muted font-semibold tracking-wide select-none">ZOOM</span>
+    <div className="flex items-center gap-3 flex-shrink-0">
+      <span className="text-[13px] text-ink-muted font-semibold tracking-wide select-none">Zoom</span>
       <div style={{ width: 72 }}>
         <Slider
           min={0}
@@ -23,7 +23,7 @@ export default function TimeLineZoom() {
           }}
         />
       </div>
-      <span className="text-[9.5px] text-ink-muted font-mono select-none" style={{ minWidth: 26 }}>
+      <span className="text-[13px] text-ink-muted font-mono select-none" style={{ minWidth: 26 }}>
         {timelineZoom.toFixed(1)}×
       </span>
     </div>

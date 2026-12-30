@@ -1,7 +1,7 @@
 "use client";
 
 type Style = { smooth?: boolean; closed?: boolean; fill?: string };
-export default function BrushStyleControls({ value, onChange, color = "#8B5CFF" }: {
+export default function BrushStyleControls({ value, onChange, color = "#FFC531" }: {
   value: Style; onChange: (patch: Style) => void; color?: string;
 }) {
   const filled = !!value.fill && value.fill !== "transparent";

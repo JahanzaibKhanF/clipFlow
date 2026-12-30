@@ -140,8 +140,8 @@ export default function BlurRangeSlider({ onlyIds }: { onlyIds?: string[] } = {}
               className="video-blur"
               style={{
                 position: "absolute", top: 0, height: "100%", left, width,
-                background: isSelected ? "#059669" : "#10B981",
-                outline: isSelected ? "2px solid #047857" : "none",
+                background: "rgb(var(--chip))", color: "rgb(var(--chip-ink))",
+                outline: isSelected ? "2px solid rgb(var(--signal-line))" : "none",
                 borderRadius: 6, display: "flex", alignItems: "center", justifyContent: "center",
                 cursor: "move", gap: 4, overflow: "hidden",
               }}
@@ -149,11 +149,11 @@ export default function BlurRangeSlider({ onlyIds }: { onlyIds?: string[] } = {}
               onClick={() => selectInScreen(blur.id)}
             >
               <svg width="10" height="10" viewBox="0 0 10 10" fill="none" style={{ flexShrink: 0 }}>
-                <circle cx="5" cy="5" r="3" stroke="white" strokeWidth="1" strokeDasharray="1.5 1"/>
-                <circle cx="5" cy="5" r="1.2" fill="white"/>
+                <circle cx="5" cy="5" r="3" stroke="currentColor" strokeWidth="1" strokeDasharray="1.5 1"/>
+                <circle cx="5" cy="5" r="1.2" fill="currentColor"/>
               </svg>
               {(blursDetails.length > 1 || blur.endTime - blur.startTime < totalTime) && (
-                <p style={{ color: "rgba(255,255,255,.9)", fontSize: 10, fontWeight: 600, fontFamily: "'JetBrains Mono',monospace", flexShrink: 0 }}>
+                <p style={{ color: "rgb(var(--chip-ink))", fontSize: 13, fontWeight: 600, fontFamily: "inherit", flexShrink: 0 }}>
                   {blur.endTime - blur.startTime < 60
                     ? (blur.endTime - blur.startTime).toFixed(1) + "s"
                     : formatVideoDuration(blur.endTime - blur.startTime)}

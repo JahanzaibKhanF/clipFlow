@@ -64,7 +64,7 @@ export default function VideoOutputModal({ setIsShowProcessedVideo }: Readonly<{
           {isLoading && (
             <div className="absolute inset-0 flex flex-col items-center justify-center z-10 bg-black/50">
               <span className="text-white text-[13px] font-medium mb-3">Loading video…</span>
-              <div className="w-8 h-8 rounded-full animate-spin" style={{ border: "3px solid rgba(255,255,255,.15)", borderTop: "3px solid #8B5CFF" }} />
+              <div className="w-8 h-8 rounded-full animate-spin" style={{ border: "3px solid rgba(255,255,255,.15)", borderTop: "3px solid rgb(var(--signal))" }} />
             </div>
           )}
           <div className="relative w-full flex items-center justify-center" style={{ maxHeight: "60vh" }}>

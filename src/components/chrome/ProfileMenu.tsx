@@ -78,9 +78,9 @@ export default function ProfileMenu() {
         aria-haspopup="menu"
         aria-expanded={open}
         title={user.email}
-        className={`w-7 h-7 rounded-full flex items-center justify-center text-[11px] font-bold transition-colors cursor-pointer flex-shrink-0
+        className={`w-7 h-7 rounded-full flex items-center justify-center text-[13px] font-bold transition-colors cursor-pointer flex-shrink-0
           ${open
-            ? "bg-signal text-white ring-2 ring-signal/40"
+            ? "bg-signal text-signal-ink ring-2 ring-signal/40"
             : "bg-signal/15 border border-signal/30 text-signal hover:bg-signal/25"}`}
       >
         {initial}
@@ -100,13 +100,13 @@ export default function ProfileMenu() {
             </div>
             <div className="min-w-0">
               <div className="text-[13px] font-bold text-ink-primary truncate">{name}</div>
-              <div className="text-[11px] text-ink-muted truncate">{user.email}</div>
+              <div className="text-[13px] text-ink-muted truncate">{user.email}</div>
             </div>
           </div>
 
           {/* Stats */}
           <div className="p-2 border-b border-studio-border flex flex-col">
-            <div className="flex items-center gap-2.5 px-2 py-1.5 text-[12px]">
+            <div className="flex items-center gap-2.5 px-2 py-1.5 text-[13px]">
               <FolderOpen size={13} className="text-ink-faint flex-shrink-0" />
               <span className="text-ink-secondary flex-1">Projects</span>
               <span className="font-semibold text-ink-primary tabular-nums">
@@ -118,7 +118,7 @@ export default function ProfileMenu() {
               </span>
             </div>
             {memberSince && (
-              <div className="flex items-center gap-2.5 px-2 py-1.5 text-[12px]">
+              <div className="flex items-center gap-2.5 px-2 py-1.5 text-[13px]">
                 <CalendarDays size={13} className="text-ink-faint flex-shrink-0" />
                 <span className="text-ink-secondary flex-1">Member since</span>
                 <span className="font-semibold text-ink-primary">{memberSince}</span>
@@ -135,7 +135,7 @@ export default function ProfileMenu() {
               window.dispatchEvent(new CustomEvent("clipflow:open-catalog", { detail: "recent" }));
             }}
             role="menuitem"
-            className="w-full flex items-center gap-2.5 px-3.5 py-2.5 text-[12.5px] font-semibold text-ink-secondary hover:bg-studio-hover hover:text-ink-primary transition-colors cursor-pointer border-b border-studio-border"
+            className="w-full flex items-center gap-2.5 px-3.5 py-2.5 text-[13px] font-semibold text-ink-secondary hover:bg-studio-hover hover:text-ink-primary transition-colors cursor-pointer border-b border-studio-border"
           >
             <History size={13} />
             Recent projects
@@ -143,7 +143,7 @@ export default function ProfileMenu() {
           <button
             onClick={() => { setOpen(false); void signOut(); }}
             role="menuitem"
-            className="w-full flex items-center gap-2.5 px-3.5 py-2.5 text-[12.5px] font-semibold text-ink-secondary hover:bg-studio-hover hover:text-danger transition-colors cursor-pointer"
+            className="w-full flex items-center gap-2.5 px-3.5 py-2.5 text-[13px] font-semibold text-ink-secondary hover:bg-studio-hover hover:text-danger transition-colors cursor-pointer"
           >
             <LogOut size={13} />
             Sign out

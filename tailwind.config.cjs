@@ -29,42 +29,50 @@ module.exports = {
           muted: "rgb(var(--ink-muted) / <alpha-value>)",
           faint: "rgb(var(--ink-faint) / <alpha-value>)",
         },
-        // Signal accent — electric violet, the new primary action color
+        // The one accent, marigold: `bg-signal text-signal-ink`. As words or as a
+        // line it follows the theme (see textColor and borderColor below).
         signal: {
-          DEFAULT: "#8B5CFF",
-          hover: "#A47CFF",
-          dim: "#241A47",
-          50: "#F2EDFF",
+          DEFAULT: "rgb(var(--signal) / <alpha-value>)",
+          hover: "rgb(var(--signal-hover) / <alpha-value>)",
+          ink: "rgb(var(--signal-ink) / <alpha-value>)",
         },
-        // Secondary accent — warm amber for playhead / selection / scrub states
-        scrub: {
-          DEFAULT: "#FFB648",
-          hover: "#FFC670",
-          dim: "#3A2B10",
+        chip: {
+          DEFAULT: "rgb(var(--chip) / <alpha-value>)",
+          quiet: "rgb(var(--chip-quiet) / <alpha-value>)",
+          ink: "rgb(var(--chip-ink) / <alpha-value>)",
         },
         // Semantic
-        danger: "#FF4F70",
-        success: "#33D8A0",
-        warning: "#FFC24B",
+        danger: "#D92D4A",
+        success: "#1FA874",
+        warning: "rgb(var(--signal) / <alpha-value>)",
       },
+      textColor: {
+        signal: { DEFAULT: "rgb(var(--signal-text) / <alpha-value>)", hover: "rgb(var(--signal-text) / <alpha-value>)" },
+        danger: "rgb(var(--danger-text) / <alpha-value>)",
+        success: "rgb(var(--success-text) / <alpha-value>)",
+        warning: "rgb(var(--warning-text) / <alpha-value>)",
+      },
+      borderColor: { signal: { DEFAULT: "rgb(var(--signal-line) / <alpha-value>)", hover: "rgb(var(--signal-line) / <alpha-value>)" } },
+      ringColor: { signal: "rgb(var(--signal-line) / <alpha-value>)" },
+      outlineColor: { signal: "rgb(var(--signal-line) / <alpha-value>)" },
+      accentColor: { signal: "rgb(var(--signal-line) / <alpha-value>)" },
       fontFamily: {
         display: ["var(--font-display)", "Space Grotesk", "system-ui", "sans-serif"],
         body: ["var(--font-body)", "Inter", "system-ui", "sans-serif"],
         mono: ["var(--font-mono)", "JetBrains Mono", "ui-monospace", "monospace"],
       },
       fontSize: {
-        // ── UI type scale ─────────────────────────────────────────────
-        // The editor chrome lives between 9px and 13px. Before this every
-        // size was an arbitrary `text-[10.5px]` bracket value written
-        // inline; these named steps are what the shared primitives use so
-        // the same element is the same size everywhere.
-        micro: ["0.5625rem", { lineHeight: "0.75rem" }],   //  9px  — badges, tick labels
-        "3xs": ["0.625rem", { lineHeight: "0.875rem" }],   // 10px  — SectionLabel caption
-        mini: ["0.65625rem", { lineHeight: "0.875rem" }],  // 10.5px — value read-outs, dense meta
-        meta: ["0.6875rem", { lineHeight: "1rem" }],       // 11px  — hints, panel subtitles
-        "2xs": ["0.6875rem", { lineHeight: "1rem" }],      // 11px  — control labels (legacy alias)
-        label: ["0.71875rem", { lineHeight: "1rem" }],     // 11.5px — field labels, row titles
-        title: ["0.8125rem", { lineHeight: "1.1rem" }],    // 13px  — panel titles
+        // ── UI type scale: nothing below 13px, main text 15px. The small
+        // steps keep their names, so components did not have to change.
+        micro: ["0.8125rem", { lineHeight: "1rem" }],
+        "3xs": ["0.8125rem", { lineHeight: "1rem" }],
+        mini: ["0.8125rem", { lineHeight: "1.1rem" }],
+        meta: ["0.8125rem", { lineHeight: "1.2rem" }],
+        "2xs": ["0.8125rem", { lineHeight: "1.1rem" }],
+        label: ["0.8125rem", { lineHeight: "1.1rem" }],
+        xs: ["0.8125rem", { lineHeight: "1.1rem" }],
+        sm: ["0.9375rem", { lineHeight: "1.35rem" }],
+        title: ["0.9375rem", { lineHeight: "1.3rem" }],
       },
       borderRadius: {
         // md 6 / lg 8 / xl 10 / 2xl 14 / 3xl 24 — the only radii the UI
@@ -75,15 +83,12 @@ module.exports = {
         "3xl": "1.5rem",
       },
       boxShadow: {
-        panel: "0 1px 0 0 rgba(255,255,255,0.03) inset, 0 12px 32px -14px rgba(0,0,0,0.75)",
-        pop: "0 16px 48px -10px rgba(0,0,0,0.75)",
-        glow: "0 0 0 1px rgba(139,92,255,0.45), 0 0 28px -4px rgba(139,92,255,0.55)",
-        "glow-amber": "0 0 0 1px rgba(255,182,72,0.4), 0 0 24px -6px rgba(255,182,72,0.5)",
+        panel: "0 12px 32px -16px rgba(0,0,0,0.45)",
+        pop: "0 16px 40px -12px rgba(0,0,0,0.5)",
         ring: "0 0 0 1px rgba(255,255,255,0.06)",
       },
       backgroundImage: {
         grain: "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.035'/%3E%3C/svg%3E\")",
-        "aperture-radial": "radial-gradient(120% 120% at 50% -10%, rgba(139,92,255,0.10) 0%, rgba(7,7,12,0) 55%)",
       },
       keyframes: {
         "tally-pulse": {

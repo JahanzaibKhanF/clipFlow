@@ -84,13 +84,13 @@ export default function MediaRelinkBanner() {
       <div className="flex items-center gap-2.5">
         <TriangleAlert size={14} className="text-warning flex-shrink-0" />
         <div className="flex-1 min-w-0">
-          <p className="text-[12px] text-ink-secondary">
+          <p className="text-[13px] text-ink-secondary">
             <strong className="text-ink-primary">{missingMediaNames.length}</strong> media file
             {missingMediaNames.length !== 1 ? "s" : ""} from this project{" "}
             {missingMediaNames.length !== 1 ? "aren't" : "isn't"} linked yet — timing and layout are intact,
             but video won't play until {missingMediaNames.length !== 1 ? "they're" : "it's"} relinked.
           </p>
-          <p className="text-[11px] text-ink-faint mt-0.5 truncate" title={missingMediaNames.join(", ")}>
+          <p className="text-[13px] text-ink-faint mt-0.5 truncate" title={missingMediaNames.join(", ")}>
             Looking for: <span className="font-mono">{missingMediaNames.join(", ")}</span>
           </p>
         </div>
@@ -98,7 +98,7 @@ export default function MediaRelinkBanner() {
           <button
             onClick={media.reconnect}
             disabled={media.reconnecting}
-            className="flex items-center gap-1.5 text-[11.5px] font-semibold px-2.5 py-1 rounded-lg bg-warning/20 text-warning hover:bg-warning/30 transition-colors flex-shrink-0 disabled:opacity-60"
+            className="flex items-center gap-1.5 text-[13px] font-semibold px-2.5 py-1 rounded-lg bg-warning/20 text-warning hover:bg-warning/30 transition-colors flex-shrink-0 disabled:opacity-60"
           >
             <FolderInput size={12} />
             {media.reconnecting ? "Reconnecting…" : "Reconnect media"}
@@ -106,7 +106,7 @@ export default function MediaRelinkBanner() {
         ) : (
           <button
             onClick={locateFiles}
-            className="flex items-center gap-1.5 text-[11.5px] font-semibold px-2.5 py-1 rounded-lg bg-warning/20 text-warning hover:bg-warning/30 transition-colors flex-shrink-0"
+            className="flex items-center gap-1.5 text-[13px] font-semibold px-2.5 py-1 rounded-lg bg-warning/20 text-warning hover:bg-warning/30 transition-colors flex-shrink-0"
           >
             <FolderInput size={12} />
             Locate files

@@ -91,8 +91,8 @@ export default function EnhanceReviewModal({
       >
         <div className="flex items-center justify-between px-5 py-3.5 border-b border-studio-border">
           <div>
-            <div className="text-[14px] font-bold text-ink-primary">Review Enhance</div>
-            <div className="text-[11px] text-ink-secondary mt-0.5">Drag the line to compare — left is your original, right is enhanced</div>
+            <div className="text-[15px] font-bold text-ink-primary">Review Enhance</div>
+            <div className="text-[13px] text-ink-secondary mt-0.5">Drag the line to compare — left is your original, right is enhanced</div>
           </div>
           <button onClick={onClose}
             className="w-8 h-8 rounded-lg border border-studio-border bg-studio-raised flex items-center justify-center cursor-pointer text-ink-secondary hover:bg-studio-hover transition-all">
@@ -113,8 +113,8 @@ export default function EnhanceReviewModal({
             <video ref={afterRef} src={enhancedSrc} autoPlay muted playsInline className="absolute inset-0 w-full h-full object-contain" />
           </div>
 
-          <span className="absolute top-2.5 left-2.5 text-[10px] font-bold px-2 py-1 rounded-full bg-black/60 text-white/90 backdrop-blur-sm pointer-events-none">Before</span>
-          <span className="absolute top-2.5 right-2.5 text-[10px] font-bold px-2 py-1 rounded-full bg-signal/70 text-white backdrop-blur-sm pointer-events-none">After</span>
+          <span className="absolute top-2.5 left-2.5 text-[13px] font-bold px-2 py-1 rounded-full bg-black/60 text-white/90 backdrop-blur-sm pointer-events-none">Before</span>
+          <span className="absolute top-2.5 right-2.5 text-[13px] font-bold px-2 py-1 rounded-full bg-signal/70 text-white backdrop-blur-sm pointer-events-none">After</span>
 
           <button
             type="button"
@@ -144,8 +144,8 @@ export default function EnhanceReviewModal({
             <RotateCcw size={12} /> Back
           </button>
           <button onClick={onApply}
-            className="flex-[2] flex items-center justify-center gap-1.5 py-2.5 rounded-xl text-[13px] font-bold text-white transition-all"
-            style={{ background: "linear-gradient(135deg,#8B5CFF,#A47CFF)" }}>
+            className="flex-[2] flex items-center justify-center gap-1.5 py-2.5 rounded-xl text-[13px] font-bold text-signal-ink transition-all"
+            style={{ background: "rgb(var(--signal))" }}>
             <Check size={13} /> Apply to clip
           </button>
         </div>

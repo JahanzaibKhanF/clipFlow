@@ -115,12 +115,10 @@ export function AudioTrackRow({ track, containerRef }: { track: AudioDetails; co
       onPointerDown={e => handleDrag(e, "move")}
       style={{
         position: "absolute", top: 0, left, width, height: "100%",
-        background: track.muted
-          ? "linear-gradient(180deg, #6B7280 0%, #565E6B 100%)"
-          : "linear-gradient(180deg, #5E8BF0 0%, #3457C7 100%)",
+        background: "rgb(var(--chip-quiet))",
         boxShadow: isSel
-          ? "0 0 0 2px #8B5CFF, 0 4px 14px -4px rgba(139,92,255,.55)"
-          : "inset 0 1px 0 rgba(255,255,255,.25), 0 1px 3px rgba(0,0,0,.28)",
+          ? "0 0 0 2px rgb(var(--signal-line))"
+          : "none",
         borderRadius: 7, cursor: "move",
         display: "flex", alignItems: "center",
         overflow: "hidden", userSelect: "none",
@@ -131,7 +129,7 @@ export function AudioTrackRow({ track, containerRef }: { track: AudioDetails; co
       {/* Left resize */}
       <div onPointerDown={e => { e.stopPropagation(); handleDrag(e, "resize-left"); }}
         style={{ position: "absolute", left: 0, top: 0, width: 8, height: "100%", cursor: "ew-resize", background: isSel ? "rgba(0,0,0,.18)" : "rgba(0,0,0,.1)", borderRadius: "7px 0 0 7px", zIndex: 10, display: "flex", alignItems: "center", justifyContent: "center" }}>
-        <div style={{ width: 2, height: 12, borderRadius: 2, background: "rgba(255,255,255,.7)" }} />
+        <div style={{ width: 2, height: 12, borderRadius: 2, background: "rgb(var(--chip-ink) / .55)" }} />
       </div>
 
       {/* Content */}
@@ -139,13 +137,13 @@ export function AudioTrackRow({ track, containerRef }: { track: AudioDetails; co
         {/* Waveform decoration */}
         <div style={{ display: "flex", alignItems: "center", gap: 1.5, flexShrink: 0, opacity: .85 }}>
           {[3, 7, 4, 9, 5, 8, 3, 7, 4, 6, 3].map((h, i) => (
-            <div key={i} style={{ width: 2, height: h, background: "rgba(255,255,255,.7)", borderRadius: 1 }} />
+            <div key={i} style={{ width: 2, height: h, background: "rgb(var(--chip-ink) / .55)", borderRadius: 1 }} />
           ))}
         </div>
-        <span style={{ color: "white", fontSize: 10, fontWeight: 600, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", flex: 1, minWidth: 0 }}>
+        <span style={{ color: "rgb(var(--chip-ink))", fontSize: 13, fontWeight: 600, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", flex: 1, minWidth: 0 }}>
           {displayName}
         </span>
-        <span style={{ color: "rgba(255,255,255,.65)", fontSize: 9.5, fontFamily: "monospace", flexShrink: 0 }}>
+        <span style={{ color: "rgb(var(--chip-ink))", fontSize: 13, fontFamily: "monospace", flexShrink: 0 }}>
           {dur < 60 ? dur.toFixed(1) + "s" : formatVideoDuration(dur)}
         </span>
         {/* Mute button */}
@@ -154,10 +152,10 @@ export function AudioTrackRow({ track, containerRef }: { track: AudioDetails; co
           onPointerDown={e => e.stopPropagation()}
           title={track.muted ? "Unmute" : "Mute"}
           style={{
-            background: "rgba(255,255,255,.15)", border: "none",
+            background: "rgb(var(--chip-ink) / .12)", border: "none",
             borderRadius: 4, padding: "1px 5px",
-            cursor: "pointer", color: "white",
-            fontSize: 9, fontWeight: 700, flexShrink: 0,
+            cursor: "pointer", color: "rgb(var(--chip-ink))",
+            fontSize: 13, fontWeight: 700, flexShrink: 0,
             display: "flex", alignItems: "center", justifyContent: "center",
           }}>
           {track.muted ? <VolumeX size={10} /> : <Volume2 size={10} />}
@@ -167,7 +165,7 @@ export function AudioTrackRow({ track, containerRef }: { track: AudioDetails; co
       {/* Right resize */}
       <div onPointerDown={e => { e.stopPropagation(); handleDrag(e, "resize-right"); }}
         style={{ position: "absolute", right: 0, top: 0, width: 8, height: "100%", cursor: "ew-resize", background: isSel ? "rgba(0,0,0,.18)" : "rgba(0,0,0,.1)", borderRadius: "0 7px 7px 0", zIndex: 10, display: "flex", alignItems: "center", justifyContent: "center" }}>
-        <div style={{ width: 2, height: 12, borderRadius: 2, background: "rgba(255,255,255,.7)" }} />
+        <div style={{ width: 2, height: 12, borderRadius: 2, background: "rgb(var(--chip-ink) / .55)" }} />
       </div>
     </div>
   );

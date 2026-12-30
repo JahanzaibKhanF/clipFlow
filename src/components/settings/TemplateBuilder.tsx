@@ -62,13 +62,13 @@ function arr<T>(v: unknown, fallback: T[] = []): T[] {
 function Labeled({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <label className="block">
-      <span className="text-[10.5px] font-semibold text-ink-secondary block mb-1">{label}</span>
+      <span className="text-[13px] font-semibold text-ink-secondary block mb-1">{label}</span>
       {children}
     </label>
   );
 }
 const inputCls =
-  "w-full bg-studio-void border border-studio-border rounded-lg px-2.5 py-1.5 text-[12.5px] text-ink-primary placeholder:text-ink-faint outline-none focus:border-signal transition-colors";
+  "w-full bg-studio-void border border-studio-border rounded-lg px-2.5 py-1.5 text-[13px] text-ink-primary placeholder:text-ink-faint outline-none focus:border-signal transition-colors";
 
 function NumberField({ value, onChange, step = 0.01, min, max }: {
   value: number | undefined; onChange: (n: number) => void; step?: number; min?: number; max?: number;
@@ -344,7 +344,7 @@ export function TemplateBuilderModal({
           </h2>
           <div className="flex items-center gap-2">
             <button onClick={showJson ? () => setShowJson(false) : openJson}
-              className={`flex items-center gap-1.5 text-[11.5px] font-semibold px-2.5 py-1.5 rounded-lg border transition-colors ${
+              className={`flex items-center gap-1.5 text-[13px] font-semibold px-2.5 py-1.5 rounded-lg border transition-colors ${
                 showJson ? "border-signal text-signal" : "border-studio-border text-ink-secondary hover:text-ink-primary"
               }`}>
               <Code2 size={12} /> {showJson ? "Back to builder" : "Advanced JSON"}
@@ -357,13 +357,13 @@ export function TemplateBuilderModal({
 
         {showJson ? (
           <div className="flex-1 min-h-0 overflow-y-auto scrollbar-thin p-5">
-            <p className="text-[11.5px] text-ink-muted mb-2">
+            <p className="text-[13px] text-ink-muted mb-2">
               Full template document. Edit and click Apply to push changes back into the visual builder.
             </p>
             <textarea value={jsonDraft} onChange={(e) => setJsonDraft(e.target.value)} rows={22} spellCheck={false}
-              className="w-full bg-studio-void border border-studio-border rounded-lg px-3 py-2.5 text-[12px] font-mono text-ink-primary outline-none focus:border-signal resize-y" />
-            {jsonError && <div className="text-[12px] text-danger bg-danger/10 border border-danger/25 rounded-lg px-3 py-2 mt-2">{jsonError}</div>}
-            <button onClick={applyJson} className="mt-3 bg-signal hover:bg-signal-hover text-studio-void text-[12.5px] font-semibold px-4 py-2 rounded-lg transition-colors">
+              className="w-full bg-studio-void border border-studio-border rounded-lg px-3 py-2.5 text-[13px] font-mono text-ink-primary outline-none focus:border-signal resize-y" />
+            {jsonError && <div className="text-[13px] text-danger bg-danger/10 border border-danger/25 rounded-lg px-3 py-2 mt-2">{jsonError}</div>}
+            <button onClick={applyJson} className="mt-3 bg-signal hover:bg-signal-hover text-signal-ink text-[13px] font-semibold px-4 py-2 rounded-lg transition-colors">
               Apply to builder
             </button>
           </div>
@@ -380,15 +380,15 @@ export function TemplateBuilderModal({
               />
               <div className="w-full flex items-center gap-2">
                 <button onClick={() => setPlaying((p) => !p)}
-                  className="w-8 h-8 rounded-lg bg-signal text-studio-void flex items-center justify-center flex-shrink-0">
+                  className="w-8 h-8 rounded-lg bg-signal text-signal-ink flex items-center justify-center flex-shrink-0">
                   {playing ? <Pause size={14} /> : <Play size={14} />}
                 </button>
                 <input type="range" min={0} max={totalDur} step={0.02} value={time}
                   onChange={(e) => { setPlaying(false); setTime(Number(e.target.value)); }}
                   className="flex-1 accent-signal" />
-                <span className="text-[10px] font-mono text-ink-faint w-14 text-right">{time.toFixed(1)}/{totalDur.toFixed(1)}s</span>
+                <span className="text-[13px] font-mono text-ink-faint w-14 text-right">{time.toFixed(1)}/{totalDur.toFixed(1)}s</span>
               </div>
-              <p className="text-[10px] text-ink-faint text-center">
+              <p className="text-[13px] text-ink-faint text-center">
                 Drag text on the preview to position it · drag the corner handle to resize.
               </p>
             </div>
@@ -429,7 +429,7 @@ export function TemplateBuilderModal({
                   <Labeled label="Cover image URL">
                     <input value={coverImage} onChange={(e) => setCoverImage(e.target.value)} placeholder="https://…" className={inputCls} />
                   </Labeled>
-                  <label className={`flex items-center gap-1.5 h-[34px] px-3 rounded-lg border border-dashed text-[11.5px] font-semibold cursor-pointer transition-colors ${
+                  <label className={`flex items-center gap-1.5 h-[34px] px-3 rounded-lg border border-dashed text-[13px] font-semibold cursor-pointer transition-colors ${
                     uploading ? "border-studio-borderLight text-ink-faint" : "border-studio-borderLight text-ink-secondary hover:border-signal hover:text-signal"
                   }`}>
                     <input type="file" accept="image/*" disabled={uploading} className="hidden"
@@ -446,15 +446,15 @@ export function TemplateBuilderModal({
               {/* video slots */}
               <section>
                 <div className="flex items-center justify-between mb-2">
-                  <div className="flex items-center gap-1.5 text-[12px] font-bold text-ink-primary">
+                  <div className="flex items-center gap-1.5 text-[13px] font-bold text-ink-primary">
                     <Film size={13} /> Video slots <span className="text-ink-faint font-normal">({slots.length})</span>
                   </div>
-                  <button onClick={addSlot} className="flex items-center gap-1 text-[11px] font-semibold text-signal hover:text-signal-hover">
+                  <button onClick={addSlot} className="flex items-center gap-1 text-[13px] font-semibold text-signal hover:text-signal-hover">
                     <Plus size={12} /> Add slot
                   </button>
                 </div>
                 {slots.length === 0 && (
-                  <p className="text-[11px] text-ink-faint mb-2">No slots — this is a text-only template (no video required to apply it).</p>
+                  <p className="text-[13px] text-ink-faint mb-2">No slots — this is a text-only template (no video required to apply it).</p>
                 )}
                 <div className="flex flex-col gap-2">
                   {slots.map((sl, i) => (
@@ -492,10 +492,10 @@ export function TemplateBuilderModal({
               {/* text layers */}
               <section>
                 <div className="flex items-center justify-between mb-2">
-                  <div className="flex items-center gap-1.5 text-[12px] font-bold text-ink-primary">
+                  <div className="flex items-center gap-1.5 text-[13px] font-bold text-ink-primary">
                     <Type size={13} /> Text layers <span className="text-ink-faint font-normal">({texts.length})</span>
                   </div>
-                  <button onClick={addText} className="flex items-center gap-1 text-[11px] font-semibold text-signal hover:text-signal-hover">
+                  <button onClick={addText} className="flex items-center gap-1 text-[13px] font-semibold text-signal hover:text-signal-hover">
                     <Plus size={12} /> Add text
                   </button>
                 </div>
@@ -507,8 +507,8 @@ export function TemplateBuilderModal({
                         <div className="flex items-center gap-2 p-2">
                           <button onClick={() => { setSelectedText(i); setExpandedText(open ? null : i); }}
                             className="flex-1 flex items-center gap-2 text-left min-w-0">
-                            <span className="text-[11px] font-mono text-ink-faint">T{i + 1}</span>
-                            <span className="text-[12px] text-ink-primary truncate">{t.text || "(empty)"}</span>
+                            <span className="text-[13px] font-mono text-ink-faint">T{i + 1}</span>
+                            <span className="text-[13px] text-ink-primary truncate">{t.text || "(empty)"}</span>
                           </button>
                           <div className="flex items-center gap-0.5 flex-shrink-0">
                             <button onClick={() => moveText(i, -1)} disabled={i === 0} className="p-1 text-ink-faint hover:text-ink-primary disabled:opacity-30"><ChevronUp size={13} /></button>
@@ -541,7 +541,7 @@ export function TemplateBuilderModal({
                             <div className="flex items-center gap-1.5">
                               {(["isBold", "isItalic", "isUnderline"] as const).map((k) => (
                                 <button key={k} onClick={() => patchText(i, { [k]: !t[k] })}
-                                  className={`px-2 py-1 rounded-md text-[11px] font-bold border transition-colors ${
+                                  className={`px-2 py-1 rounded-md text-[13px] font-bold border transition-colors ${
                                     t[k] ? "border-signal bg-signal/15 text-signal" : "border-studio-border text-ink-secondary"
                                   }`}>
                                   {k === "isBold" ? "B" : k === "isItalic" ? "I" : "U"}
@@ -592,7 +592,7 @@ export function TemplateBuilderModal({
                             </div>
 
                             <div className="border-t border-studio-border pt-2">
-                              <div className="text-[10.5px] font-bold text-ink-secondary mb-1.5">Motion keyframes</div>
+                              <div className="text-[13px] font-bold text-ink-secondary mb-1.5">Motion keyframes</div>
                               <TemplateTextKeyframes
                                 kf={t.keyframes}
                                 totalDur={totalDur}
@@ -615,10 +615,10 @@ export function TemplateBuilderModal({
               {/* shape layers */}
               <section>
                 <div className="flex items-center justify-between mb-2">
-                  <div className="flex items-center gap-1.5 text-[12px] font-bold text-ink-primary">
+                  <div className="flex items-center gap-1.5 text-[13px] font-bold text-ink-primary">
                     <ShapesIcon size={13} /> Shapes <span className="text-ink-faint font-normal">({shapes.length})</span>
                   </div>
-                  <button onClick={addShape} className="flex items-center gap-1 text-[11px] font-semibold text-signal hover:text-signal-hover">
+                  <button onClick={addShape} className="flex items-center gap-1 text-[13px] font-semibold text-signal hover:text-signal-hover">
                     <Plus size={12} /> Add shape
                   </button>
                 </div>
@@ -629,8 +629,8 @@ export function TemplateBuilderModal({
                       <div key={i} className="rounded-lg border bg-studio-void/50 border-studio-border">
                         <div className="flex items-center gap-2 p-2">
                           <button onClick={() => setExpandedShape(open ? null : i)} className="flex-1 flex items-center gap-2 text-left min-w-0">
-                            <span className="text-[11px] font-mono text-ink-faint">S{i + 1}</span>
-                            <span className="text-[12px] text-ink-primary capitalize truncate">
+                            <span className="text-[13px] font-mono text-ink-faint">S{i + 1}</span>
+                            <span className="text-[13px] text-ink-primary capitalize truncate">
                               {s.kind === "polygon" ? `${s.sides ?? 3}-sided polygon` : s.kind}
                             </span>
                           </button>
@@ -665,7 +665,7 @@ export function TemplateBuilderModal({
                                 <div className="flex items-center gap-1.5">
                                   <input type="color" value={toHex(s.fill)} onChange={(e) => patchShape(i, { fill: e.target.value })}
                                     className="w-8 h-8 rounded-md bg-studio-void border border-studio-border cursor-pointer flex-shrink-0" />
-                                  <button onClick={() => patchShape(i, { fill: s.fill && s.fill !== "transparent" ? "transparent" : "#8B5CFF" })}
+                                  <button onClick={() => patchShape(i, { fill: s.fill && s.fill !== "transparent" ? "transparent" : "#FFC531" })}
                                     className="text-mini font-bold text-ink-faint hover:text-signal transition-colors">
                                     {s.fill && s.fill !== "transparent" ? "Remove" : "Add"}
                                   </button>
@@ -696,7 +696,7 @@ export function TemplateBuilderModal({
                               </Labeled>
                             </div>
                             <div className="border-t border-studio-border pt-2">
-                              <div className="text-[10.5px] font-bold text-ink-secondary mb-1.5">Motion keyframes</div>
+                              <div className="text-[13px] font-bold text-ink-secondary mb-1.5">Motion keyframes</div>
                               <TemplateTextKeyframes
                                 kf={s.keyframes} totalDur={totalDur} time={time}
                                 onSeek={(t) => { setPlaying(false); setTime(t); }}
@@ -717,14 +717,14 @@ export function TemplateBuilderModal({
               {/* brush strokes */}
               <section>
                 <div className="flex items-center justify-between mb-2">
-                  <div className="flex items-center gap-1.5 text-[12px] font-bold text-ink-primary">
+                  <div className="flex items-center gap-1.5 text-[13px] font-bold text-ink-primary">
                     <PenTool size={13} /> Brush strokes <span className="text-ink-faint font-normal">({brushStrokes.length})</span>
                   </div>
-                  <button onClick={addBrush} className="flex items-center gap-1 text-[11px] font-semibold text-signal hover:text-signal-hover">
+                  <button onClick={addBrush} className="flex items-center gap-1 text-[13px] font-semibold text-signal hover:text-signal-hover">
                     <Plus size={12} /> Add stroke
                   </button>
                 </div>
-                <p className="text-[10.5px] text-ink-faint mb-2">No canvas to draw on here — pick a path preset, then position/style/animate it below.</p>
+                <p className="text-[13px] text-ink-faint mb-2">No canvas to draw on here — pick a path preset, then position/style/animate it below.</p>
                 <div className="flex flex-col gap-2">
                   {brushStrokes.map((b, i) => {
                     const open = expandedBrush === i;
@@ -733,9 +733,9 @@ export function TemplateBuilderModal({
                       <div key={i} className="rounded-lg border bg-studio-void/50 border-studio-border">
                         <div className="flex items-center gap-2 p-2">
                           <button onClick={() => setExpandedBrush(open ? null : i)} className="flex-1 flex items-center gap-2 text-left min-w-0">
-                            <span className="text-[11px] font-mono text-ink-faint">B{i + 1}</span>
+                            <span className="text-[13px] font-mono text-ink-faint">B{i + 1}</span>
                             <span className="w-3 h-3 rounded-full flex-shrink-0" style={{ background: b.color }} />
-                            <span className="text-[12px] text-ink-primary truncate">{presetLabel}</span>
+                            <span className="text-[13px] text-ink-primary truncate">{presetLabel}</span>
                           </button>
                           <div className="flex items-center gap-0.5 flex-shrink-0">
                             <button onClick={() => moveBrush(i, -1)} disabled={i === 0} className="p-1 text-ink-faint hover:text-ink-primary disabled:opacity-30"><ChevronUp size={13} /></button>
@@ -786,7 +786,7 @@ export function TemplateBuilderModal({
                               </Labeled>
                             </div>
                             <div className="border-t border-studio-border pt-2">
-                              <div className="text-[10.5px] font-bold text-ink-secondary mb-1.5">Motion keyframes</div>
+                              <div className="text-[13px] font-bold text-ink-secondary mb-1.5">Motion keyframes</div>
                               <TemplateTextKeyframes
                                 kf={b.keyframes} totalDur={totalDur} time={time}
                                 onSeek={(t) => { setPlaying(false); setTime(t); }}
@@ -812,27 +812,27 @@ export function TemplateBuilderModal({
           {(errors.length > 0 || warnings.length > 0) && (
             <div className="max-h-28 overflow-y-auto scrollbar-thin flex flex-col gap-1">
               {errors.map((e, i) => (
-                <div key={"e" + i} className="flex items-start gap-1.5 text-[11px] text-danger">
+                <div key={"e" + i} className="flex items-start gap-1.5 text-[13px] text-danger">
                   <AlertOctagon size={12} className="mt-0.5 flex-shrink-0" /> {e}
                 </div>
               ))}
               {warnings.map((w, i) => (
-                <div key={"w" + i} className="flex items-start gap-1.5 text-[11px] text-warning">
+                <div key={"w" + i} className="flex items-start gap-1.5 text-[13px] text-warning">
                   <Sparkles size={12} className="mt-0.5 flex-shrink-0" /> {w}
                 </div>
               ))}
             </div>
           )}
-          {saveError && <div className="text-[12px] text-danger bg-danger/10 border border-danger/25 rounded-lg px-3 py-2">{saveError}</div>}
+          {saveError && <div className="text-[13px] text-danger bg-danger/10 border border-danger/25 rounded-lg px-3 py-2">{saveError}</div>}
           <div className="flex items-center gap-2">
-            <span className="text-[10.5px] text-ink-faint mr-auto">
+            <span className="text-[13px] text-ink-faint mr-auto">
               {aspectRatioDimensions((json.aspectRatio as string) ?? "16:9").join("×")} · {slots.length} slot{slots.length !== 1 ? "s" : ""} · {texts.length} text · {shapes.length} shape{shapes.length !== 1 ? "s" : ""} · {brushStrokes.length} brush{brushStrokes.length !== 1 ? "es" : ""}
             </span>
-            <button onClick={onClose} className="px-4 py-2 rounded-lg border border-studio-border text-ink-secondary text-[12.5px] font-semibold hover:bg-studio-hover transition-colors">
+            <button onClick={onClose} className="px-4 py-2 rounded-lg border border-studio-border text-ink-secondary text-[13px] font-semibold hover:bg-studio-hover transition-colors">
               Cancel
             </button>
             <button onClick={save} disabled={saving || uploading || errors.length > 0}
-              className="px-5 py-2 rounded-lg bg-signal hover:bg-signal-hover text-studio-void text-[12.5px] font-semibold transition-colors disabled:opacity-40">
+              className="px-5 py-2 rounded-lg bg-signal hover:bg-signal-hover text-signal-ink text-[13px] font-semibold transition-colors disabled:opacity-40">
               {saving ? "Saving…" : template ? "Save changes" : "Create template"}
             </button>
           </div>

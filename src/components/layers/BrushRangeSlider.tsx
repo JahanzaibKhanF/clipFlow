@@ -135,20 +135,20 @@ export default function BrushRangeSlider({ onlyIds }: { onlyIds?: string[] } = {
               className="video-brush"
               style={{
                 position: "absolute", top: 0, height: "100%", left, width,
-                background: isSelected ? "#C2410C" : "#F97316",
-                outline: isSelected ? "2px solid #9A3412" : "none",
+                background: "rgb(var(--chip))", color: "rgb(var(--chip-ink))",
+                outline: isSelected ? "2px solid rgb(var(--signal-line))" : "none",
                 borderRadius: 6, display: "flex", alignItems: "center", justifyContent: "center",
                 cursor: "move", gap: 4, overflow: "hidden",
-                border: brush.animation && brush.animation !== "none" ? "1.5px solid rgba(255,255,255,.4)" : "none",
+                border: brush.animation && brush.animation !== "none" ? "1.5px solid rgb(var(--chip-ink) / .4)" : "none",
               }}
               onPointerDown={e => handleDrag(e, brush.id, "move")}
               onClick={() => selectInScreen(brush.id)}
             >
               <svg width="10" height="10" viewBox="0 0 10 10" fill="none" style={{ flexShrink: 0 }}>
-                <path d="M1.5 8.5c1-3 2-6 4.5-7 1-.3 1.7.4 1.4 1.4-1 2.5-4 3.5-7 4.5-.4.1-.4-.4.1-.9z" fill="white" />
+                <path d="M1.5 8.5c1-3 2-6 4.5-7 1-.3 1.7.4 1.4 1.4-1 2.5-4 3.5-7 4.5-.4.1-.4-.4.1-.9z" fill="currentColor" />
               </svg>
               {(brushesDetails.length > 1 || brush.endTime - brush.startTime < totalTime) && (
-                <p style={{ color: "rgba(255,255,255,.9)", fontSize: 10, fontWeight: 600, fontFamily: "'JetBrains Mono',monospace", flexShrink: 0 }}>
+                <p style={{ color: "rgb(var(--chip-ink))", fontSize: 13, fontWeight: 600, fontFamily: "inherit", flexShrink: 0 }}>
                   {brush.endTime - brush.startTime < 60
                     ? (brush.endTime - brush.startTime).toFixed(1) + "s"
                     : formatVideoDuration(brush.endTime - brush.startTime)}

@@ -369,15 +369,15 @@ export default function VideoClipsRangeSlider({ onlyTrackZs }: { onlyTrackZs?: n
               selectInScreen(s.clipId);
               window.dispatchEvent(new CustomEvent("clipflow:open-catalog", { detail: "transitions" }));
             }}
-            onMouseEnter={e => { if (!s.active) e.currentTarget.style.background = "rgba(139,92,255,.4)"; }}
-            onMouseLeave={e => { if (!s.active) e.currentTarget.style.background = "rgba(30,30,45,.92)"; }}
+            onMouseEnter={e => { if (!s.active) e.currentTarget.style.background = "rgb(var(--studio-border-light))"; }}
+            onMouseLeave={e => { if (!s.active) e.currentTarget.style.background = "rgb(var(--studio-raised))"; }}
             style={{
               position: "absolute", zIndex: 20, left: `${s.leftPct}%`, top,
               transform: "translate(-50%, -50%)",
               width: 18, height: 18, borderRadius: "50%", padding: 0,
-              border: "2px solid rgba(10,10,19,.9)",
-              background: s.active ? "linear-gradient(135deg,#8B5CFF,#A47CFF)" : "rgba(30,30,45,.92)",
-              color: s.active ? "#fff" : "rgba(200,195,225,.8)",
+              border: "2px solid rgb(var(--studio-base))",
+              background: s.active ? "rgb(var(--signal))" : "rgb(var(--studio-raised))",
+              color: s.active ? "rgb(var(--signal-ink))" : "rgb(var(--ink-secondary))",
               display: "flex", alignItems: "center", justifyContent: "center",
               boxShadow: s.active ? "0 2px 6px rgba(0,0,0,.4)" : "0 1px 4px rgba(0,0,0,.35)",
               cursor: "pointer", pointerEvents: "auto",
@@ -406,10 +406,10 @@ export default function VideoClipsRangeSlider({ onlyTrackZs }: { onlyTrackZs?: n
                     onClick={e => { e.stopPropagation(); selectInScreen(clip.id); }}
                     style={{
                       position: "absolute", top: 0, left, width, height: "100%",
-                      background: "linear-gradient(180deg, #FFC061 0%, #E8952B 100%)",
+                      background: "rgb(var(--chip))",
                       boxShadow: isSel
-                        ? "0 0 0 2px #8B5CFF, 0 4px 14px -4px rgba(139,92,255,.55)"
-                        : "inset 0 1px 0 rgba(255,255,255,.28), 0 1px 3px rgba(0,0,0,.28)",
+                        ? "0 0 0 2px rgb(var(--signal-line))"
+                        : "none",
                       borderRadius: 7, cursor: "move",
                       display: "flex", alignItems: "center",
                       overflow: "visible", userSelect: "none",
@@ -419,25 +419,25 @@ export default function VideoClipsRangeSlider({ onlyTrackZs }: { onlyTrackZs?: n
                       {/* Left trim */}
                       <div onPointerDown={e => { e.stopPropagation(); drag(e, clip.id, "resize-left"); }}
                         style={{ position: "absolute", left: 0, top: 0, width: 8, height: "100%", cursor: "ew-resize", background: isSel ? "rgba(0,0,0,.16)" : "rgba(0,0,0,.08)", borderRadius: "7px 0 0 7px", zIndex: 10, display: "flex", alignItems: "center", justifyContent: "center" }}>
-                        <div style={{ width: 2, height: 12, borderRadius: 2, background: "rgba(255,255,255,.75)" }} />
+                        <div style={{ width: 2, height: 12, borderRadius: 2, background: "rgb(var(--chip-ink) / .55)" }} />
                       </div>
                       {/* Content */}
                       <div style={{ display: "flex", alignItems: "center", gap: 5, padding: "0 10px", overflow: "hidden", width: "100%", height: "100%" }}>
-                        <svg width="10" height="10" viewBox="0 0 10 10" fill="none" style={{ flexShrink: 0, opacity: .9 }}>
-                          <rect x=".5" y="1.5" width="9" height="7" rx="1" stroke="white" strokeWidth="1" />
-                          <path d="M3.5 3.5l3 2-3 2V3.5z" fill="white" />
+                        <svg width="10" height="10" viewBox="0 0 10 10" fill="none" style={{ flexShrink: 0, color: "rgb(var(--chip-ink))" }}>
+                          <rect x=".5" y="1.5" width="9" height="7" rx="1" stroke="currentColor" strokeWidth="1" />
+                          <path d="M3.5 3.5l3 2-3 2V3.5z" fill="currentColor" />
                         </svg>
-                        <span style={{ color: "white", fontSize: 10, fontWeight: 700, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", flex: 1, minWidth: 0 }}>
+                        <span style={{ color: "rgb(var(--chip-ink))", fontSize: 13, fontWeight: 700, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", flex: 1, minWidth: 0 }}>
                           {clip.sourceFileName ?? clip.name}
                         </span>
-                        <span style={{ color: "rgba(255,255,255,.85)", fontSize: 9.5, fontFamily: "monospace", flexShrink: 0 }}>
+                        <span style={{ color: "rgb(var(--chip-ink))", fontSize: 13, fontFamily: "monospace", flexShrink: 0 }}>
                           {dur < 60 ? dur.toFixed(1) + "s" : formatVideoDuration(dur)}
                         </span>
                       </div>
                       {/* Right trim */}
                       <div onPointerDown={e => { e.stopPropagation(); drag(e, clip.id, "resize-right"); }}
                         style={{ position: "absolute", right: 0, top: 0, width: 8, height: "100%", cursor: "ew-resize", background: isSel ? "rgba(0,0,0,.16)" : "rgba(0,0,0,.08)", borderRadius: "0 7px 7px 0", zIndex: 10, display: "flex", alignItems: "center", justifyContent: "center" }}>
-                        <div style={{ width: 2, height: 12, borderRadius: 2, background: "rgba(255,255,255,.75)" }} />
+                        <div style={{ width: 2, height: 12, borderRadius: 2, background: "rgb(var(--chip-ink) / .55)" }} />
                       </div>
                     </div>
                     {/* Move-to-track chevrons — only shown on the selected

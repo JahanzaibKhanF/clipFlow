@@ -6,14 +6,14 @@ import { formatVideoSize } from "../../utils/formatVideoSize";
 import { addClipToTimeline } from "../../utils/addClipToTimeline";
 import { deleteVideo } from "../../utils/deleteVideo";
 
-function SectionHeader({ icon: Icon, label, count, color }: { icon: LucideIcon; label: string; count: number; color: string }) {
+function SectionHeader({ icon: Icon, label, count }: { icon: LucideIcon; label: string; count: number }) {
   return (
     <div className="flex items-center gap-2 mb-2.5 px-0.5">
-      <div className="w-5 h-5 rounded-md flex items-center justify-center flex-shrink-0" style={{ background: `${color}18`, color }}>
+      <div className="w-5 h-5 text-ink-muted flex items-center justify-center flex-shrink-0">
         <Icon size={11} />
       </div>
-      <span className="text-[10.5px] font-bold uppercase tracking-wide text-ink-muted">{label}</span>
-      <span className="text-[10px] text-ink-faint font-mono">{count}</span>
+      <span className="text-[13px] font-bold text-ink-muted">{label}</span>
+      <span className="text-[13px] text-ink-faint font-mono">{count}</span>
     </div>
   );
 }
@@ -58,26 +58,26 @@ export default function AssetsPanel() {
         {isEmpty ? (
           <div className="flex-1 flex flex-col items-center justify-center gap-2 text-ink-faint">
             <FolderOpen size={22} className="opacity-40" />
-            <p className="text-[12px] italic">Import videos to get started</p>
+            <p className="text-[13px] italic">Import videos to get started</p>
           </div>
         ) : (
           <>
             {videos.length > 0 && (
               <div>
-                <SectionHeader icon={Film} label="Videos" count={videos.length} color="#FFB648" />
+                <SectionHeader icon={Film} label="Videos" count={videos.length} />
                 <div className="flex flex-col gap-1.5">
                   {videos.map((video, index) => (
                     <div
                       key={index}
                       className="flex items-center gap-2.5 px-2.5 py-2 rounded-lg border border-studio-border bg-studio-raised hover:border-signal/40 hover:bg-studio-hover transition-all group"
                     >
-                      <div className="w-8 h-8 rounded-md flex items-center justify-center flex-shrink-0 bg-gradient-to-br from-scrub/20 to-signal/10 border border-studio-border">
+                      <div className="w-8 h-8 rounded-md flex items-center justify-center flex-shrink-0 bg-studio-raised border border-studio-border">
                         <Film size={13} className="text-ink-secondary" />
                       </div>
 
                       <div className="flex-1 min-w-0">
-                        <p className="truncate text-[11.5px] font-semibold text-ink-primary">{video.name}</p>
-                        <p className="truncate text-[9.5px] text-ink-faint">
+                        <p className="truncate text-[13px] font-semibold text-ink-primary">{video.name}</p>
+                        <p className="truncate text-[13px] text-ink-faint">
                           {formatVideoSize(video.video.size)} · {video.video.type || "video"}
                         </p>
                       </div>
@@ -94,7 +94,7 @@ export default function AssetsPanel() {
                             Object.assign(chip.style, {
                               width: "90px",
                               height: "40px",
-                              backgroundColor: "#8B5CFF",
+                              backgroundColor: "rgb(var(--signal))",
                               borderRadius: "10px",
                               position: "fixed",
                               top: `${e.clientY - 20}px`,
@@ -104,7 +104,7 @@ export default function AssetsPanel() {
                               justifyContent: "center",
                               fontSize: "12px",
                               fontWeight: "600",
-                              color: "white",
+                              color: "rgb(var(--signal-ink))",
                               boxShadow: "0 4px 10px rgba(0,0,0,0.3)",
                               opacity: "0.9",
                               transition:
@@ -163,7 +163,7 @@ export default function AssetsPanel() {
 
             {imagesDetails.length > 0 && (
               <div>
-                <SectionHeader icon={ImageIcon} label="Images" count={imagesDetails.length} color="#8B5CFF" />
+                <SectionHeader icon={ImageIcon} label="Images" count={imagesDetails.length} />
                 <div className="grid grid-cols-2 xl:grid-cols-3 gap-2">
                   {imagesDetails.map((detail) => {
                     const isSelected = selectedImageID === detail.id;
@@ -204,7 +204,7 @@ export default function AssetsPanel() {
 
             {textsDetails.length > 0 && (
               <div>
-                <SectionHeader icon={Type} label="Text" count={textsDetails.length} color="#4C8CFF" />
+                <SectionHeader icon={Type} label="Text" count={textsDetails.length} />
                 <div className="flex flex-col gap-1.5">
                   {textsDetails.map((detail) => {
                     const isSelected = selectedTextId === detail.id;
@@ -214,11 +214,11 @@ export default function AssetsPanel() {
                         onClick={() => {
                           setSelectedTextId(detail.id);
                         }}
-                        className={`relative flex items-center gap-2.5 px-2.5 py-2 rounded-lg border-[1.5px] text-[11.5px] bg-studio-raised text-ink-primary group cursor-pointer transition-colors ${
+                        className={`relative flex items-center gap-2.5 px-2.5 py-2 rounded-lg border-[1.5px] text-[13px] bg-studio-raised text-ink-primary group cursor-pointer transition-colors ${
                           isSelected ? "border-signal bg-signal/8" : "border-studio-border hover:border-signal/40"
                         }`}
                       >
-                        <div className="w-6 h-6 rounded-md bg-[#4C8CFF]/12 text-[#4C8CFF] flex items-center justify-center flex-shrink-0">
+                        <div className="w-6 h-6 rounded-md bg-studio-raised text-ink-secondary flex items-center justify-center flex-shrink-0">
                           <Type size={12} />
                         </div>
                         <p className="truncate flex-1 font-medium">{detail.text}</p>
@@ -243,7 +243,7 @@ export default function AssetsPanel() {
 
             {blursDetails.length > 0 && (
               <div>
-                <SectionHeader icon={Droplets} label="Blurs" count={blursDetails.length} color="#33D8A0" />
+                <SectionHeader icon={Droplets} label="Blurs" count={blursDetails.length} />
                 <div className="flex flex-col gap-1.5">
                   {blursDetails.map((detail, index) => {
                     const isSelected = selectedBlurId === detail.id;
@@ -251,11 +251,11 @@ export default function AssetsPanel() {
                       <div
                         key={detail.id}
                         onClick={() => setSelectedBlurId(detail.id)}
-                        className={`relative flex items-center gap-2.5 px-2.5 py-2 rounded-lg border-[1.5px] text-[11.5px] bg-studio-raised text-ink-primary group cursor-pointer transition-colors ${
+                        className={`relative flex items-center gap-2.5 px-2.5 py-2 rounded-lg border-[1.5px] text-[13px] bg-studio-raised text-ink-primary group cursor-pointer transition-colors ${
                           isSelected ? "border-signal bg-signal/8" : "border-studio-border hover:border-signal/40"
                         }`}
                       >
-                        <div className="w-6 h-6 rounded-md bg-success/12 text-success flex items-center justify-center flex-shrink-0">
+                        <div className="w-6 h-6 rounded-md bg-success/15 text-success flex items-center justify-center flex-shrink-0">
                           <Droplets size={12} />
                         </div>
                         <p className="truncate flex-1 font-medium">

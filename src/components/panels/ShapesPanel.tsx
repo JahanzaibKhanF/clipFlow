@@ -54,7 +54,7 @@ export default function ShapesPanel() {
     const endTime = totalTime > 0 ? totalTime : 5;
     const shape: ShapeDetails = {
       id: uuidv4(), kind, x: Math.round((cw - w) / 2), y: Math.round((ch - h) / 2), width: w, height: h,
-      rotation, fill: "#8B5CFF", stroke: "transparent", strokeWidth: 0, sides,
+      rotation, fill: "#FFC531", stroke: "transparent", strokeWidth: 0, sides,
       opacity: 1, startTime: 0, endTime, animation: "none", zIndex: frontmostZ(zAll()),
     };
     setShapesDetails(prev => [...prev, shape]);
@@ -93,12 +93,12 @@ export default function ShapesPanel() {
             {PRESETS.map((p) => (
               <button key={p.label} disabled={!!activeTemplate}
                 onClick={() => addShape(p.kind, p.sides, p.equal, p.rotation)}
-                className="flex items-center gap-2 px-2.5 py-2 rounded-lg border border-studio-border bg-studio-raised text-ink-secondary text-[12px] font-semibold hover:bg-signal/10 hover:border-signal/40 disabled:opacity-40 disabled:cursor-not-allowed transition-colors">
+                className="flex items-center gap-2 px-2.5 py-2 rounded-lg border border-studio-border bg-studio-raised text-ink-secondary text-[13px] font-semibold hover:bg-signal/10 hover:border-signal/40 disabled:opacity-40 disabled:cursor-not-allowed transition-colors">
                 {p.icon} {p.label}
               </button>
             ))}
             <button disabled={!!activeTemplate} onClick={addSolid}
-              className="flex items-center gap-2 px-2.5 py-2 rounded-lg border border-studio-border bg-studio-raised text-ink-secondary text-[12px] font-semibold hover:bg-signal/10 hover:border-signal/40 disabled:opacity-40 disabled:cursor-not-allowed transition-colors">
+              className="flex items-center gap-2 px-2.5 py-2 rounded-lg border border-studio-border bg-studio-raised text-ink-secondary text-[13px] font-semibold hover:bg-signal/10 hover:border-signal/40 disabled:opacity-40 disabled:cursor-not-allowed transition-colors">
               <span className="w-4 h-4 rounded-sm bg-ink-primary flex-shrink-0" /> Solid
             </button>
           </div>
@@ -120,7 +120,7 @@ export default function ShapesPanel() {
                     }`}>
                     <span className="w-6 h-6 rounded-md flex items-center justify-center flex-shrink-0"
                       style={{ background: s.fill && s.fill !== "transparent" ? s.fill : "transparent", border: `1.5px solid ${s.stroke && s.stroke !== "transparent" ? s.stroke : "rgba(255,255,255,.25)"}` }} />
-                    <span className="flex-1 min-w-0 text-[12px] font-semibold text-ink-primary capitalize truncate">
+                    <span className="flex-1 min-w-0 text-[13px] font-semibold text-ink-primary capitalize truncate">
                       {s.kind === "polygon" ? `${s.sides ?? 3}-sided` : s.kind}
                     </span>
                     <button onClick={(e) => { e.stopPropagation(); removeShape(s.id); }}

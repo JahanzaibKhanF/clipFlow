@@ -16,7 +16,7 @@ export default function PreviewScale() {
         <Slider min={0.05} max={1} step={0.001} value={previewScale ?? 0.5} onChange={setPreviewScale} />
       </div>
       <button onClick={() => upd(0.05)} className="ctrl-btn"><FaPlus size={8} /></button>
-      <span className="ctrl-label font-mono text-[11px]" style={{ minWidth: 32, textAlign: "right" }}>
+      <span className="ctrl-label font-mono text-[13px]" style={{ minWidth: 32, textAlign: "right" }}>
         {Math.round((previewScale ?? 0.5) * 100)}%
       </span>
     </div>

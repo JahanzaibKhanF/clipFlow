@@ -12,7 +12,7 @@ const RADIUS = (SIZE - STROKE) / 2;
 const CIRC = 2 * Math.PI * RADIUS;
 
 export default function RingDial({
-  label, value, labels, onChange, disabled, accent = "#8B5CFF", fillFractions = [0, 0.5, 1],
+  label, value, labels, onChange, disabled, accent = "rgb(var(--signal))", fillFractions = [0, 0.5, 1],
 }: {
   label: string;
   value: 0 | 1 | 2;
@@ -50,12 +50,12 @@ export default function RingDial({
           )}
         </svg>
         <div className="absolute inset-0 flex items-center justify-center">
-          <span className="text-[10px] font-bold text-ink-primary group-hover:scale-110 transition-transform" style={{ color: value > 0 ? accent : undefined }}>
+          <span className="text-[13px] font-bold text-ink-primary group-hover:scale-110 transition-transform" >
             {labels[value]}
           </span>
         </div>
       </div>
-      <span className="text-[10.5px] font-semibold text-ink-secondary">{label}</span>
+      <span className="text-[13px] font-semibold text-ink-secondary">{label}</span>
     </button>
   );
 }

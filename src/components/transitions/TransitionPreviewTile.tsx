@@ -52,8 +52,8 @@ export default function TransitionPreviewTile({ transitionKey, label, active, ac
 
   if (!panelsRef.current && typeof document !== "undefined") {
     panelsRef.current = {
-      a: buildClipPanel("A", "#8B5CFF", "#FF4F70"),
-      b: buildClipPanel("B", "#4C8CFF", "#33D8A0"),
+      a: buildClipPanel("A", "#FFC531", "#E3A91C"),
+      b: buildClipPanel("B", "#5A5A63", "#3A3A40"),
     };
   }
 
@@ -111,16 +111,16 @@ export default function TransitionPreviewTile({ transitionKey, label, active, ac
       onMouseEnter={() => setHovering(true)}
       onMouseLeave={() => setHovering(false)}
       title={label}
-      className={`relative rounded-xl overflow-hidden flex flex-col cursor-pointer transition-all border-[1.5px] ${active ? "ring-2" : ""}`}
+      className={`relative rounded-xl overflow-hidden flex flex-col cursor-pointer transition-all border-[1.5px] ${active ? "" : ""}`}
       style={{
-        borderColor: active ? (accentColor ?? "#8B5CFF") : "transparent",
-        boxShadow: active ? `0 0 0 1px ${accentColor ?? "#8B5CFF"}55` : undefined,
+        borderColor: active ? (accentColor ?? "#FFC531") : "transparent",
+        boxShadow: active ? `0 0 0 1px ${accentColor ?? "#FFC531"}55` : undefined,
       }}
     >
       <div className="relative w-full bg-studio-void" style={{ height: TILE_H }}>
         <canvas ref={canvasRef} style={{ width: TILE_W, height: TILE_H, display: "block" }} />
       </div>
-      <div className={`text-[10px] font-semibold text-center py-1 truncate px-1 ${active ? "text-signal" : "text-ink-secondary"}`}
+      <div className={`text-[13px] font-semibold text-center py-1 truncate px-1 ${active ? "text-signal" : "text-ink-secondary"}`}
         style={{ background: "rgba(255,255,255,.03)" }}>
         {label}
       </div>

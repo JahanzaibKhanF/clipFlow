@@ -18,7 +18,7 @@ try{
   await route.fulfill({contentType:'application/x-ndjson',body:JSON.stringify({type:'result',text:JSON.stringify(plan)})+'\n'});
  });
  await page.addInitScript(() => { try { localStorage.setItem('clipflow:view', 'advanced'); } catch {} }); await page.goto((process.env.BASE_URL||'http://localhost:3003')+'/editor');await page.waitForTimeout(1200);
- await page.getByText('New composition',{exact:true}).click();await page.getByText('16:9',{exact:true}).click();
+ await page.getByText('Empty project',{exact:true}).click();await page.getByText('16:9',{exact:true}).click();
  await page.getByRole('button',{name:'Create Project'}).click();await page.getByRole('button',{name:/Continue as guest/}).click();
  await page.getByRole('button',{name:'Media',exact:true}).click();const chooser=page.waitForEvent('filechooser');await page.getByText('Import your media',{exact:true}).click();await(await chooser).setFiles(process.env.VIDEO_FIXTURE||'/tmp/ai-motion-source.mp4');
  await page.getByTitle('Play (Space)',{exact:true}).click();await page.waitForTimeout(300);await page.getByTitle('Pause (Space)',{exact:true}).click();
@@ -29,7 +29,9 @@ try{
  const box=await page.locator('canvas').first().boundingBox();await page.mouse.click(box.x+box.width/2,box.y+box.height/2);
  // Exercise offsets from a nonzero base and a scaled footprint, as the manual inspector does.
  const scale=page.getByText('Scale',{exact:true}).locator('..').locator(':scope > div').first(),sb=await scale.boundingBox();
- await scale.click({position:{x:sb.width*(.5-.1)/(3-.1),y:sb.height/2}});
+ // The same size every time (48%), however wide the slider is drawn.
+const percent=page.getByText('Scale',{exact:true}).locator('..').getByText(/^\d+%$/);
+for(let x=sb.width*(.45-.1)/(3-.1);await percent.innerText()!=='48%';x+=.25){assert.ok(x<sb.width/3,'the slider reaches 48%');await page.mouse.click(sb.x+x,sb.y+sb.height/2);}
  const positions=page.getByText('Position',{exact:true}).locator('..').locator('input');await positions.nth(0).fill('80');await positions.nth(1).fill('45');
  await still();const original=await capture('original');
  await page.getByRole('button',{name:'AI Director',exact:true}).click();

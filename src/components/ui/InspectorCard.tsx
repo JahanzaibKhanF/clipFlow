@@ -19,15 +19,15 @@ export default function InspectorCard({
   children: React.ReactNode;
 }) {
   const accentCls: Record<string, string> = {
-    signal: "bg-signal/12 text-signal",
-    scrub: "bg-scrub/12 text-scrub",
-    success: "bg-success/12 text-success",
-    danger: "bg-danger/12 text-danger",
+    signal: "text-signal",
+    scrub: "text-signal",
+    success: "text-success",
+    danger: "text-danger",
   };
 
   return (
-    <div className="bg-studio-raised border border-studio-border rounded-xl overflow-hidden flex flex-col">
-      <div className="flex items-center gap-2 px-3.5 py-2.5 border-b border-studio-border flex-shrink-0">
+    <div className="bg-studio-raised rounded-xl overflow-hidden flex flex-col">
+      <div className="flex items-center gap-2 px-3.5 pt-3 flex-shrink-0">
         {icon && (
           <div
             className={cn(
@@ -38,7 +38,7 @@ export default function InspectorCard({
             {icon}
           </div>
         )}
-        <span className="text-2xs font-bold text-ink-primary truncate flex-1">{title}</span>
+        <span className="text-title font-semibold text-ink-primary truncate flex-1">{title}</span>
       </div>
       <div className="p-3.5 flex flex-col gap-3 overflow-y-auto scrollbar-thin max-h-[46vh]">
         {children}

@@ -55,12 +55,8 @@ interface Props {
   onClick: () => void;
 }
 
-// A few distinct gradient palettes, cycled by key so the grid doesn't look
-// monochrome — this is the "style with gradients so it looks cool" ask.
-const PALETTES = [
-  ["#8B5CFF", "#FF4F70"], ["#4C8CFF", "#33D8A0"], ["#FF9D4C", "#FF4F70"],
-  ["#33D8A0", "#8B5CFF"], ["#FF4F70", "#FFB648"], ["#4C8CFF", "#A47CFF"],
-];
+// A few calm charcoal tones, cycled by key, so neighbouring tiles differ a little.
+const PALETTES = [["#3A3A40", "#55555E"], ["#46464D", "#33333A"], ["#2F2F35", "#50505A"]];
 function paletteFor(key: string): [string, string] {
   let hash = 0;
   for (let i = 0; i < key.length; i++) hash = (hash * 31 + key.charCodeAt(i)) >>> 0;
@@ -123,7 +119,7 @@ export default function AnimationPreviewTile({ animationKey, label, active, mode
       ctx.beginPath();
       ctx.arc(-w / 2 + 8, -h / 2 + 7, 3.4, 0, Math.PI * 2);
       ctx.fill();
-      ctx.fillStyle = "#8B5CFF";
+      ctx.fillStyle = "#FFC531";
       ctx.beginPath();
       ctx.moveTo(-w / 2, h / 2);
       ctx.lineTo(-w / 2 + 12, -h / 2 + 6);
@@ -171,11 +167,11 @@ export default function AnimationPreviewTile({ animationKey, label, active, mode
       onMouseLeave={() => setHovering(false)}
       title={label}
       className={`relative rounded-xl overflow-hidden flex flex-col cursor-pointer transition-all border-[1.5px] ${
-        active ? "ring-2" : ""
+        active ? "" : ""
       }`}
       style={{
-        borderColor: active ? (accentColor ?? "#8B5CFF") : "transparent",
-        boxShadow: active ? `0 0 0 1px ${accentColor ?? "#8B5CFF"}55` : undefined,
+        borderColor: active ? (accentColor ?? "#FFC531") : "transparent",
+        boxShadow: active ? `0 0 0 1px ${accentColor ?? "#FFC531"}55` : undefined,
       }}
     >
       <div
@@ -191,7 +187,7 @@ export default function AnimationPreviewTile({ animationKey, label, active, mode
           <Glyph size={9} color="white" strokeWidth={2.5} />
         </div>
       </div>
-      <div className={`text-[10px] font-semibold text-center py-1 truncate px-1 ${active ? "text-signal" : "text-ink-secondary"}`}
+      <div className={`text-[13px] font-semibold text-center py-1 truncate px-1 ${active ? "text-signal" : "text-ink-secondary"}`}
         style={{ background: "var(--tw-color-studio-raised, rgba(255,255,255,.03))" }}>
         {label}
       </div>

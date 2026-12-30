@@ -243,7 +243,7 @@ export default function SettingsPage() {
 
   if (!authed) {
     return (
-      <div className="min-h-[100dvh] bg-studio-void bg-aperture-radial flex items-center justify-center px-4">
+      <div className="min-h-[100dvh] bg-studio-void flex items-center justify-center px-4">
         <form
           onSubmit={handleLogin}
           className="w-full max-w-[360px] bg-studio-surface border border-studio-border rounded-2xl shadow-panel p-7"
@@ -252,24 +252,24 @@ export default function SettingsPage() {
             <ShieldAlert size={18} className="text-signal" />
           </div>
           <h1 className="font-display text-lg font-semibold text-ink-primary mb-1">Admin access</h1>
-          <p className="text-[12.5px] text-ink-muted mb-5">Enter the admin password to continue.</p>
+          <p className="text-[13px] text-ink-muted mb-5">Enter the admin password to continue.</p>
           <input
             type="password"
             autoFocus
             value={password}
             onChange={(e) => setPassword(e.target.value)}
             placeholder="Password"
-            className="w-full bg-studio-void border border-studio-border rounded-lg px-3 py-2.5 text-[13.5px] text-ink-primary placeholder:text-ink-faint outline-none focus:border-signal transition-colors mb-3"
+            className="w-full bg-studio-void border border-studio-border rounded-lg px-3 py-2.5 text-[15px] text-ink-primary placeholder:text-ink-faint outline-none focus:border-signal transition-colors mb-3"
           />
           {authError && (
-            <div className="text-[12px] text-danger bg-danger/10 border border-danger/25 rounded-lg px-3 py-2 mb-3">
+            <div className="text-[13px] text-danger bg-danger/10 border border-danger/25 rounded-lg px-3 py-2 mb-3">
               {authError}
             </div>
           )}
           <button
             type="submit"
             disabled={submitting}
-            className="w-full bg-signal hover:bg-signal-hover text-studio-void text-[13.5px] font-semibold py-2.5 rounded-lg transition-colors disabled:opacity-50"
+            className="w-full bg-signal hover:bg-signal-hover text-signal-ink text-[15px] font-semibold py-2.5 rounded-lg transition-colors disabled:opacity-50"
           >
             {submitting ? "Checking…" : "Enter"}
           </button>
@@ -284,7 +284,7 @@ export default function SettingsPage() {
     // `html,body,#root{overflow:hidden}` (globals.css) is there for the
     // fixed-viewport editor app — this page needs its OWN scroll container
     // or a template/user list longer than one screen is simply unreachable.
-    <div className="h-[100dvh] overflow-y-auto scrollbar-thin bg-studio-void bg-aperture-radial">
+    <div className="h-[100dvh] overflow-y-auto scrollbar-thin bg-studio-void">
       <div className="max-w-[1100px] mx-auto px-6 py-8">
 
         {/* Top-level: Studio (content creation) vs Users (accounts) */}
@@ -294,8 +294,8 @@ export default function SettingsPage() {
             { key: "users", label: "Users" },
           ] as const).map(s => (
             <button key={s.key} onClick={() => setSection(s.key)}
-              className={`px-4 py-1.5 rounded-lg text-[12.5px] font-bold transition-colors ${
-                section === s.key ? "bg-signal text-studio-void" : "text-ink-secondary hover:text-ink-primary"
+              className={`px-4 py-1.5 rounded-lg text-[13px] font-bold transition-colors ${
+                section === s.key ? "bg-signal text-signal-ink" : "text-ink-secondary hover:text-ink-primary"
               }`}>
               {s.label}
             </button>
@@ -313,9 +313,9 @@ export default function SettingsPage() {
               { key: "filter", label: "Filters" },
             ] as const).map(s => (
               <button key={s.key} onClick={() => setStudioTab(s.key)}
-                className={`px-3.5 py-1.5 rounded-lg text-[12px] font-semibold border transition-colors ${
+                className={`px-3.5 py-1.5 rounded-lg text-[13px] font-semibold border transition-colors ${
                   studioTab === s.key
-                    ? "border-signal/50 bg-signal/12 text-signal"
+                    ? "border-signal/50 bg-signal/15 text-signal"
                     : "border-studio-border text-ink-secondary hover:text-ink-primary hover:border-signal/30"
                 }`}>
                 {s.label}
@@ -335,7 +335,7 @@ export default function SettingsPage() {
             </div>
             <div>
               <h1 className="font-display text-xl font-bold text-ink-primary">Template Studio</h1>
-              <p className="text-[12.5px] text-ink-muted mt-0.5">
+              <p className="text-[13px] text-ink-muted mt-0.5">
                 {templates.length} template{templates.length !== 1 ? "s" : ""} · changes appear in the app's Templates tab immediately
               </p>
             </div>
@@ -346,16 +346,16 @@ export default function SettingsPage() {
             <div className="flex items-center bg-studio-surface border border-studio-border rounded-lg p-0.5">
               <button
                 onClick={() => setView("grid")}
-                className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-[12px] font-semibold transition-colors ${
-                  view === "grid" ? "bg-signal text-studio-void" : "text-ink-secondary hover:text-ink-primary"
+                className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-[13px] font-semibold transition-colors ${
+                  view === "grid" ? "bg-signal text-signal-ink" : "text-ink-secondary hover:text-ink-primary"
                 }`}
               >
                 <LayoutGrid size={13} /> Grid
               </button>
               <button
                 onClick={() => setView("json")}
-                className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-[12px] font-semibold transition-colors ${
-                  view === "json" ? "bg-signal text-studio-void" : "text-ink-secondary hover:text-ink-primary"
+                className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-[13px] font-semibold transition-colors ${
+                  view === "json" ? "bg-signal text-signal-ink" : "text-ink-secondary hover:text-ink-primary"
                 }`}
               >
                 <Code2 size={13} /> JSON
@@ -375,7 +375,7 @@ export default function SettingsPage() {
 
             <button
               onClick={() => setEditing("new")}
-              className="flex items-center gap-1.5 bg-signal hover:bg-signal-hover text-studio-void text-[13px] font-semibold px-4 py-2.5 rounded-lg transition-colors"
+              className="flex items-center gap-1.5 bg-signal hover:bg-signal-hover text-signal-ink text-[13px] font-semibold px-4 py-2.5 rounded-lg transition-colors"
             >
               <Plus size={14} /> Add template
             </button>
@@ -383,7 +383,7 @@ export default function SettingsPage() {
         </div>
 
         {listError && (
-          <div className="text-[12.5px] text-danger bg-danger/10 border border-danger/25 rounded-lg px-3 py-2 mb-4">
+          <div className="text-[13px] text-danger bg-danger/10 border border-danger/25 rounded-lg px-3 py-2 mb-4">
             {listError}
           </div>
         )}
@@ -393,7 +393,7 @@ export default function SettingsPage() {
         ) : templates.length === 0 ? (
           <div className="border border-dashed border-studio-borderLight rounded-xl py-14 text-center">
             <p className="text-ink-secondary text-[13px]">No templates yet.</p>
-            <p className="text-ink-faint text-[12px] mt-1">
+            <p className="text-ink-faint text-[13px] mt-1">
               Click "Import {DEFAULT_TEMPLATE_RECORDS.length} default templates" for a starting point, or "Add template" to build one visually.
             </p>
           </div>
@@ -422,31 +422,31 @@ export default function SettingsPage() {
                     // eslint-disable-next-line @next/next/no-img-element
                     <img src={t.cover_image} alt={t.name} className="w-full h-full object-cover" />
                   ) : (
-                    <div className="w-full h-full bg-gradient-to-br from-studio-raised to-studio-base flex items-center justify-center">
-                      <span className="text-ink-faint text-[11px]">No cover image</span>
+                    <div className="w-full h-full bg-studio-raised flex items-center justify-center">
+                      <span className="text-ink-faint text-[13px]">No cover image</span>
                     </div>
                   )}
                   <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-transparent to-transparent pointer-events-none" />
-                  <span className="absolute top-1.5 right-1.5 text-[9px] font-bold px-1.5 py-0.5 rounded bg-black/50 text-white/90 backdrop-blur-sm">
+                  <span className="absolute top-1.5 right-1.5 text-[13px] font-bold px-1.5 py-0.5 rounded bg-black/50 text-white/90 backdrop-blur-sm">
                     {m.aspectRatio}
                   </span>
                   <div className="absolute bottom-1.5 left-2 right-2 flex items-center gap-1 flex-wrap">
-                    <span className="text-[8.5px] font-bold px-1.5 py-0.5 rounded bg-signal/30 text-white border border-signal/40 backdrop-blur-sm">
+                    <span className="text-[13px] font-bold px-1.5 py-0.5 rounded bg-signal/30 text-white border border-signal/40 backdrop-blur-sm">
                       {m.category}
                     </span>
                     {m.slotCount > 0
-                      ? <span className="text-[8.5px] font-bold px-1.5 py-0.5 rounded bg-black/50 text-white/90 backdrop-blur-sm">{m.slotCount} clip{m.slotCount !== 1 ? "s" : ""}</span>
-                      : <span className="text-[8.5px] font-bold px-1.5 py-0.5 rounded bg-success/30 text-white border border-success/40 backdrop-blur-sm">No video</span>}
-                    <span className="text-[8.5px] font-bold px-1.5 py-0.5 rounded bg-black/50 text-white/90 backdrop-blur-sm">T×{m.textCount}</span>
-                    {m.animated && <span className="text-[8.5px] font-bold px-1.5 py-0.5 rounded bg-black/50 text-white/90 backdrop-blur-sm">✦ anim</span>}
-                    <span className="text-[8.5px] font-bold px-1.5 py-0.5 rounded bg-black/50 text-white/90 backdrop-blur-sm ml-auto">{m.durationSecs.toFixed(1)}s</span>
+                      ? <span className="text-[13px] font-bold px-1.5 py-0.5 rounded bg-black/50 text-white/90 backdrop-blur-sm">{m.slotCount} clip{m.slotCount !== 1 ? "s" : ""}</span>
+                      : <span className="text-[13px] font-bold px-1.5 py-0.5 rounded bg-success/30 text-white border border-success/40 backdrop-blur-sm">No video</span>}
+                    <span className="text-[13px] font-bold px-1.5 py-0.5 rounded bg-black/50 text-white/90 backdrop-blur-sm">T×{m.textCount}</span>
+                    {m.animated && <span className="text-[13px] font-bold px-1.5 py-0.5 rounded bg-black/50 text-white/90 backdrop-blur-sm">✦ anim</span>}
+                    <span className="text-[13px] font-bold px-1.5 py-0.5 rounded bg-black/50 text-white/90 backdrop-blur-sm ml-auto">{m.durationSecs.toFixed(1)}s</span>
                   </div>
                 </div>
                 <div className="p-3.5">
                   <div className="flex items-center justify-between gap-2 mb-1">
-                    <span className="text-[13.5px] font-semibold text-ink-primary truncate">{t.name}</span>
+                    <span className="text-[15px] font-semibold text-ink-primary truncate">{t.name}</span>
                     <span
-                      className={`text-[9.5px] font-bold uppercase tracking-wide px-1.5 py-0.5 rounded flex-shrink-0 ${
+                      className={`text-[13px] font-bold px-1.5 py-0.5 rounded flex-shrink-0 ${
                         t.is_active ? "bg-success/15 text-success" : "bg-studio-hover text-ink-faint"
                       }`}
                     >
@@ -454,32 +454,32 @@ export default function SettingsPage() {
                     </span>
                   </div>
                   {m.description && (
-                    <p className="text-[11px] text-ink-secondary leading-snug line-clamp-2 mb-1">{m.description}</p>
+                    <p className="text-[13px] text-ink-secondary leading-snug line-clamp-2 mb-1">{m.description}</p>
                   )}
                   <div className="flex items-center gap-2 mt-3">
                     <button
                       onClick={() => setEditing(t)}
-                      className="flex-1 flex items-center justify-center gap-1 text-[12px] font-semibold py-1.5 rounded-lg border border-studio-border text-ink-secondary hover:border-signal hover:text-signal transition-colors"
+                      className="flex-1 flex items-center justify-center gap-1 text-[13px] font-semibold py-1.5 rounded-lg border border-studio-border text-ink-secondary hover:border-signal hover:text-signal transition-colors"
                     >
                       <Pencil size={11} /> Edit
                     </button>
                     <button
                       onClick={() => handleToggleActive(t)}
-                      className="flex-1 flex items-center justify-center gap-1 text-[12px] font-semibold py-1.5 rounded-lg border border-studio-border text-ink-secondary hover:bg-studio-hover transition-colors"
+                      className="flex-1 flex items-center justify-center gap-1 text-[13px] font-semibold py-1.5 rounded-lg border border-studio-border text-ink-secondary hover:bg-studio-hover transition-colors"
                     >
                       {t.is_active ? <EyeOff size={11} /> : <Eye size={11} />} {t.is_active ? "Hide" : "Show"}
                     </button>
                     <button
                       onClick={() => handleDuplicate(t)}
                       title="Duplicate"
-                      className="text-[12px] font-semibold py-1.5 px-2.5 rounded-lg border border-studio-border text-ink-secondary hover:border-signal hover:text-signal transition-colors"
+                      className="text-[13px] font-semibold py-1.5 px-2.5 rounded-lg border border-studio-border text-ink-secondary hover:border-signal hover:text-signal transition-colors"
                     >
                       <Copy size={12} />
                     </button>
                     <button
                       onClick={() => handleDelete(t.id)}
                       title="Delete"
-                      className="text-[12px] font-semibold py-1.5 px-2.5 rounded-lg border border-danger/30 text-danger hover:bg-danger/10 transition-colors"
+                      className="text-[13px] font-semibold py-1.5 px-2.5 rounded-lg border border-danger/30 text-danger hover:bg-danger/10 transition-colors"
                     >
                       <Trash2 size={12} />
                     </button>
@@ -562,31 +562,31 @@ function JsonCard({ template, onSaved }: { template: AdminTemplate; onSaved: (t:
         )}
         <div className="flex-1 min-w-0">
           <div className="text-[13px] font-semibold text-ink-primary truncate">{template.name}</div>
-          <div className="text-[10.5px] text-ink-faint font-mono truncate">{template.id}</div>
+          <div className="text-[13px] text-ink-faint font-mono truncate">{template.id}</div>
         </div>
         {dirty && (
           <button
             onClick={save}
             disabled={saving}
-            className="flex items-center gap-1 text-[12px] font-semibold px-3 py-1.5 rounded-lg bg-signal hover:bg-signal-hover text-studio-void transition-colors disabled:opacity-50"
+            className="flex items-center gap-1 text-[13px] font-semibold px-3 py-1.5 rounded-lg bg-signal hover:bg-signal-hover text-signal-ink transition-colors disabled:opacity-50"
           >
             <Check size={12} /> {saving ? "Saving…" : "Save"}
           </button>
         )}
       </div>
       <details className="px-4 py-2 border-b border-studio-border">
-        <summary className="text-[11px] text-ink-faint cursor-pointer select-none">Field reference: speed ramps &amp; animations</summary>
-        <pre className="text-[10.5px] text-ink-muted font-mono whitespace-pre-wrap mt-1.5 leading-relaxed">{SPEED_RAMP_HINT}</pre>
+        <summary className="text-[13px] text-ink-faint cursor-pointer select-none">Field reference: speed ramps &amp; animations</summary>
+        <pre className="text-[13px] text-ink-muted font-mono whitespace-pre-wrap mt-1.5 leading-relaxed">{SPEED_RAMP_HINT}</pre>
       </details>
       <textarea
         value={text}
         onChange={(e) => setText(e.target.value)}
         rows={14}
         spellCheck={false}
-        className="w-full bg-studio-void px-4 py-3 text-[12px] font-mono text-ink-primary outline-none resize-y"
+        className="w-full bg-studio-void px-4 py-3 text-[13px] font-mono text-ink-primary outline-none resize-y"
       />
       {error && (
-        <div className="text-[12px] text-danger bg-danger/10 border-t border-danger/25 px-4 py-2">{error}</div>
+        <div className="text-[13px] text-danger bg-danger/10 border-t border-danger/25 px-4 py-2">{error}</div>
       )}
     </div>
   );
@@ -718,7 +718,7 @@ function MotionPresetsSection({
           </div>
           <div>
             <h1 className="font-display text-xl font-bold text-ink-primary">Motion Presets</h1>
-            <p className="text-[12.5px] text-ink-muted mt-0.5">
+            <p className="text-[13px] text-ink-muted mt-0.5">
               Curated animations &amp; transitions shown in the editor's picker — the math stays built-in, this controls which presets appear.
             </p>
           </div>
@@ -736,7 +736,7 @@ function MotionPresetsSection({
           </button>
           <button
             onClick={() => setEditing("new")}
-            className="flex items-center gap-1.5 bg-signal hover:bg-signal-hover text-studio-void text-[13px] font-semibold px-4 py-2.5 rounded-lg transition-colors"
+            className="flex items-center gap-1.5 bg-signal hover:bg-signal-hover text-signal-ink text-[13px] font-semibold px-4 py-2.5 rounded-lg transition-colors"
           >
             <Plus size={14} /> Add {kind}
           </button>
@@ -744,7 +744,7 @@ function MotionPresetsSection({
       </div>
 
       {listError && (
-        <div className="text-[12.5px] text-danger bg-danger/10 border border-danger/25 rounded-lg px-3 py-2 mb-4">{listError}</div>
+        <div className="text-[13px] text-danger bg-danger/10 border border-danger/25 rounded-lg px-3 py-2 mb-4">{listError}</div>
       )}
 
       {loading ? (
@@ -752,7 +752,7 @@ function MotionPresetsSection({
       ) : presets.length === 0 ? (
         <div className="border border-dashed border-studio-borderLight rounded-xl py-14 text-center">
           <p className="text-ink-secondary text-[13px]">No {kind} presets yet.</p>
-          <p className="text-ink-faint text-[12px] mt-1">Click "Add {kind}" to create one.</p>
+          <p className="text-ink-faint text-[13px] mt-1">Click "Add {kind}" to create one.</p>
         </div>
       ) : (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
@@ -764,7 +764,7 @@ function MotionPresetsSection({
                   {p.kind === "filter" ? (
                     <div className="w-10 h-10 rounded-lg flex-shrink-0"
                       style={{
-                        background: "linear-gradient(135deg, #FFB648, #8B5CFF)",
+                        background: "rgb(var(--signal))",
                         filter: `brightness(${p.preset_json.brightness ?? 1}) contrast(${p.preset_json.contrast ?? 1}) saturate(${p.preset_json.saturation ?? 1})`,
                       }} />
                   ) : (
@@ -776,13 +776,13 @@ function MotionPresetsSection({
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center gap-2 mb-0.5">
                       <span className="text-[13px] font-semibold text-ink-primary truncate">{p.name}</span>
-                      <span className={`text-[9px] font-bold uppercase tracking-wide px-1.5 py-0.5 rounded flex-shrink-0 ${
+                      <span className={`text-[13px] font-bold px-1.5 py-0.5 rounded flex-shrink-0 ${
                         p.is_active ? "bg-success/15 text-success" : "bg-studio-hover text-ink-faint"
                       }`}>
                         {p.is_active ? "Active" : "Hidden"}
                       </span>
                     </div>
-                    <div className="text-[10.5px] text-ink-faint font-mono truncate flex items-center gap-1">
+                    <div className="text-[13px] text-ink-faint font-mono truncate flex items-center gap-1">
                       {p.kind !== "filter" && <Icon size={11} className="flex-shrink-0" />}
                       {p.kind === "filter"
                         ? `B${Math.round((p.preset_json.brightness ?? 1) * 100)} C${Math.round((p.preset_json.contrast ?? 1) * 100)} S${Math.round((p.preset_json.saturation ?? 1) * 100)} T${p.preset_json.temperature ?? 0}`
@@ -792,15 +792,15 @@ function MotionPresetsSection({
                 </div>
                 <div className="flex items-center gap-1.5">
                   <button onClick={() => setEditing(p)}
-                    className="flex-1 flex items-center justify-center gap-1 text-[11.5px] font-semibold py-1.5 rounded-lg border border-studio-border text-ink-secondary hover:border-signal hover:text-signal transition-colors">
+                    className="flex-1 flex items-center justify-center gap-1 text-[13px] font-semibold py-1.5 rounded-lg border border-studio-border text-ink-secondary hover:border-signal hover:text-signal transition-colors">
                     <Pencil size={10} /> Edit
                   </button>
                   <button onClick={() => handleToggleActive(p)}
-                    className="flex-1 flex items-center justify-center gap-1 text-[11.5px] font-semibold py-1.5 rounded-lg border border-studio-border text-ink-secondary hover:bg-studio-hover transition-colors">
+                    className="flex-1 flex items-center justify-center gap-1 text-[13px] font-semibold py-1.5 rounded-lg border border-studio-border text-ink-secondary hover:bg-studio-hover transition-colors">
                     {p.is_active ? <EyeOff size={10} /> : <Eye size={10} />}
                   </button>
                   <button onClick={() => handleDelete(p.id)}
-                    className="text-[11.5px] font-semibold py-1.5 px-2 rounded-lg border border-danger/30 text-danger hover:bg-danger/10 transition-colors">
+                    className="text-[13px] font-semibold py-1.5 px-2 rounded-lg border border-danger/30 text-danger hover:bg-danger/10 transition-colors">
                     <Trash2 size={10} />
                   </button>
                 </div>
@@ -922,7 +922,7 @@ function MotionPresetEditorModal({
           <div className="flex items-center gap-2">
             {hasPreview && (
               <button onClick={showJson ? () => setShowJson(false) : openJson}
-                className={`flex items-center gap-1.5 text-[11px] font-semibold px-2.5 py-1.5 rounded-lg border transition-colors ${
+                className={`flex items-center gap-1.5 text-[13px] font-semibold px-2.5 py-1.5 rounded-lg border transition-colors ${
                   showJson ? "border-signal text-signal" : "border-studio-border text-ink-secondary hover:text-ink-primary"
                 }`}>
                 <Code2 size={12} /> {showJson ? "Hide JSON" : "Edit as JSON"}
@@ -938,16 +938,16 @@ function MotionPresetEditorModal({
           {hasPreview && (
             <div className="lg:w-[320px] flex-shrink-0 flex flex-col items-center gap-3 pt-2">
               <MotionPresetPreviewStage
-                kind={kind} engineKey={engineKey} keyframes={keyframes} accentColor="#8B5CFF"
+                kind={kind} engineKey={engineKey} keyframes={keyframes} accentColor="#FFC531"
                 time={previewTime} onSeek={setPreviewTime} playing={previewPlaying} onPlayingChange={setPreviewPlaying}
               />
               {showJson && (
                 <div className="w-full max-w-[320px] flex flex-col gap-1.5">
                   <textarea value={jsonDraft} onChange={(e) => setJsonDraft(e.target.value)} rows={10} spellCheck={false}
-                    className="w-full bg-studio-void border border-studio-border rounded-lg px-2.5 py-2 text-[10.5px] font-mono text-ink-primary outline-none focus:border-signal resize-y" />
-                  {jsonError && <div className="text-[10.5px] text-danger">{jsonError}</div>}
+                    className="w-full bg-studio-void border border-studio-border rounded-lg px-2.5 py-2 text-[13px] font-mono text-ink-primary outline-none focus:border-signal resize-y" />
+                  {jsonError && <div className="text-[13px] text-danger">{jsonError}</div>}
                   <button onClick={applyJson}
-                    className="bg-signal hover:bg-signal-hover text-studio-void text-[11px] font-semibold py-1.5 rounded-lg transition-colors">
+                    className="bg-signal hover:bg-signal-hover text-signal-ink text-[13px] font-semibold py-1.5 rounded-lg transition-colors">
                     Apply JSON
                   </button>
                 </div>
@@ -957,33 +957,33 @@ function MotionPresetEditorModal({
 
           <div className="flex-1 min-w-0 flex flex-col gap-4 pt-2">
             <div>
-              <label className="text-[11.5px] font-semibold text-ink-secondary block mb-1.5">Name</label>
+              <label className="text-[13px] font-semibold text-ink-secondary block mb-1.5">Name</label>
               <input value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Fade In"
-                className="w-full bg-studio-void border border-studio-border rounded-lg px-3 py-2.5 text-[13.5px] text-ink-primary placeholder:text-ink-faint outline-none focus:border-signal transition-colors" />
+                className="w-full bg-studio-void border border-studio-border rounded-lg px-3 py-2.5 text-[15px] text-ink-primary placeholder:text-ink-faint outline-none focus:border-signal transition-colors" />
             </div>
 
             {kind !== "filter" ? (
               <>
                 <div>
                   <div className="flex items-center justify-between mb-1.5">
-                    <label className="text-[11.5px] font-semibold text-ink-secondary">Seeded from</label>
+                    <label className="text-[13px] font-semibold text-ink-secondary">Seeded from</label>
                     <button onClick={() => setKeyframes(genKeyframes(engineKey))}
-                      className="text-[10.5px] font-semibold text-signal hover:text-signal-hover">
+                      className="text-[13px] font-semibold text-signal hover:text-signal-hover">
                       Reset keyframes to this
                     </button>
                   </div>
-                  <div className="w-full bg-studio-void border border-studio-border rounded-lg px-3 py-2.5 text-[13.5px] text-ink-faint font-mono">
+                  <div className="w-full bg-studio-void border border-studio-border rounded-lg px-3 py-2.5 text-[15px] text-ink-faint font-mono">
                     {engineKey}
                   </div>
-                  <p className="text-[10.5px] text-ink-faint mt-1.5">
+                  <p className="text-[13px] text-ink-faint mt-1.5">
                     Fixed reference only, not a live control — the keyframes below ARE this preset's actual motion now. Edit them directly, or use "Reset" to start over from this preset's original shape.
                   </p>
                 </div>
 
                 <div>
-                  <label className="text-[11.5px] font-semibold text-ink-secondary block mb-1.5">Icon</label>
+                  <label className="text-[13px] font-semibold text-ink-secondary block mb-1.5">Icon</label>
                   <select value={icon} onChange={(e) => setIcon(e.target.value)}
-                    className="w-full bg-studio-void border border-studio-border rounded-lg px-3 py-2.5 text-[13.5px] text-ink-primary outline-none focus:border-signal transition-colors">
+                    className="w-full bg-studio-void border border-studio-border rounded-lg px-3 py-2.5 text-[15px] text-ink-primary outline-none focus:border-signal transition-colors">
                     {MOTION_ICON_CHOICES.map((i) => <option key={i} value={i}>{i}</option>)}
                   </select>
                 </div>
@@ -991,41 +991,41 @@ function MotionPresetEditorModal({
             ) : (
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="text-[11.5px] font-semibold text-ink-secondary block mb-1.5">Brightness ({brightness.toFixed(2)})</label>
+                  <label className="text-[13px] font-semibold text-ink-secondary block mb-1.5">Brightness ({brightness.toFixed(2)})</label>
                   <input type="range" min={0} max={2} step={0.01} value={brightness} onChange={(e) => setBrightness(Number(e.target.value))} className="w-full accent-signal" />
                 </div>
                 <div>
-                  <label className="text-[11.5px] font-semibold text-ink-secondary block mb-1.5">Contrast ({contrast.toFixed(2)})</label>
+                  <label className="text-[13px] font-semibold text-ink-secondary block mb-1.5">Contrast ({contrast.toFixed(2)})</label>
                   <input type="range" min={0} max={2} step={0.01} value={contrast} onChange={(e) => setContrast(Number(e.target.value))} className="w-full accent-signal" />
                 </div>
                 <div>
-                  <label className="text-[11.5px] font-semibold text-ink-secondary block mb-1.5">Saturation ({saturation.toFixed(2)})</label>
+                  <label className="text-[13px] font-semibold text-ink-secondary block mb-1.5">Saturation ({saturation.toFixed(2)})</label>
                   <input type="range" min={0} max={2} step={0.01} value={saturation} onChange={(e) => setSaturation(Number(e.target.value))} className="w-full accent-signal" />
                 </div>
                 <div>
-                  <label className="text-[11.5px] font-semibold text-ink-secondary block mb-1.5">Temperature ({temperature})</label>
+                  <label className="text-[13px] font-semibold text-ink-secondary block mb-1.5">Temperature ({temperature})</label>
                   <input type="range" min={-100} max={100} step={1} value={temperature} onChange={(e) => setTemperature(Number(e.target.value))} className="w-full accent-signal" />
                 </div>
               </div>
             )}
 
             <div>
-              <label className="text-[11.5px] font-semibold text-ink-secondary block mb-1.5">Description</label>
+              <label className="text-[13px] font-semibold text-ink-secondary block mb-1.5">Description</label>
               <input value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Short helper text"
-                className="w-full bg-studio-void border border-studio-border rounded-lg px-3 py-2.5 text-[13.5px] text-ink-primary placeholder:text-ink-faint outline-none focus:border-signal transition-colors" />
+                className="w-full bg-studio-void border border-studio-border rounded-lg px-3 py-2.5 text-[15px] text-ink-primary placeholder:text-ink-faint outline-none focus:border-signal transition-colors" />
             </div>
 
             <div>
-              <label className="text-[11.5px] font-semibold text-ink-secondary block mb-1.5">Sort order</label>
+              <label className="text-[13px] font-semibold text-ink-secondary block mb-1.5">Sort order</label>
               <input type="number" value={sortOrder} onChange={(e) => setSortOrder(Number(e.target.value))}
-                className="w-28 bg-studio-void border border-studio-border rounded-lg px-3 py-2.5 text-[13.5px] text-ink-primary outline-none focus:border-signal transition-colors" />
+                className="w-28 bg-studio-void border border-studio-border rounded-lg px-3 py-2.5 text-[15px] text-ink-primary outline-none focus:border-signal transition-colors" />
             </div>
 
             {hasPreview && (
               <div className="border-t border-studio-border pt-3">
-                <div className="text-[10.5px] font-bold text-ink-secondary mb-1.5">Motion keyframes</div>
+                <div className="text-[13px] font-bold text-ink-secondary mb-1.5">Motion keyframes</div>
                 {kind === "transition" && (
-                  <p className="text-[10px] text-ink-faint mb-1.5">
+                  <p className="text-[13px] text-ink-faint mb-1.5">
                     Approximate — the live preview above still uses the real transition math; this is a single-object x/y/scale/opacity/blur stand-in for viewing/editing.
                   </p>
                 )}
@@ -1037,15 +1037,15 @@ function MotionPresetEditorModal({
               </div>
             )}
 
-            {error && <div className="text-[12px] text-danger bg-danger/10 border border-danger/25 rounded-lg px-3 py-2">{error}</div>}
+            {error && <div className="text-[13px] text-danger bg-danger/10 border border-danger/25 rounded-lg px-3 py-2">{error}</div>}
 
             <div className="flex items-center gap-2 mt-1">
               <button onClick={handleSave} disabled={saving}
-                className="flex-1 bg-signal hover:bg-signal-hover text-studio-void text-[13.5px] font-semibold py-2.5 rounded-lg transition-colors disabled:opacity-50">
+                className="flex-1 bg-signal hover:bg-signal-hover text-signal-ink text-[15px] font-semibold py-2.5 rounded-lg transition-colors disabled:opacity-50">
                 {saving ? "Saving…" : "Save preset"}
               </button>
               <button onClick={onClose}
-                className="px-4 py-2.5 rounded-lg border border-studio-border text-ink-secondary text-[13.5px] font-semibold hover:bg-studio-hover transition-colors">
+                className="px-4 py-2.5 rounded-lg border border-studio-border text-ink-secondary text-[15px] font-semibold hover:bg-studio-hover transition-colors">
                 Cancel
               </button>
             </div>
@@ -1087,14 +1087,14 @@ function UsersSection() {
         </div>
         <div>
           <h1 className="font-display text-xl font-bold text-ink-primary">Registered users</h1>
-          <p className="text-[12.5px] text-ink-muted mt-0.5">
+          <p className="text-[13px] text-ink-muted mt-0.5">
             {loading ? "Loading…" : `${users.length} account${users.length !== 1 ? "s" : ""}`} · read-only, no password data ever leaves the database.
           </p>
         </div>
       </div>
 
       {listError && (
-        <div className="text-[12.5px] text-danger bg-danger/10 border border-danger/25 rounded-lg px-3 py-2 mb-4">{listError}</div>
+        <div className="text-[13px] text-danger bg-danger/10 border border-danger/25 rounded-lg px-3 py-2 mb-4">{listError}</div>
       )}
 
       {loading ? (
@@ -1102,11 +1102,11 @@ function UsersSection() {
       ) : users.length === 0 ? (
         <div className="border border-dashed border-studio-borderLight rounded-xl py-14 text-center">
           <p className="text-ink-secondary text-[13px]">No one has signed up yet.</p>
-          <p className="text-ink-faint text-[12px] mt-1">Accounts created via Sign up (or Google, once configured) will show up here.</p>
+          <p className="text-ink-faint text-[13px] mt-1">Accounts created via Sign up (or Google, once configured) will show up here.</p>
         </div>
       ) : (
         <div className="bg-studio-surface border border-studio-border rounded-xl overflow-hidden">
-          <div className="grid grid-cols-[1fr_auto_auto] gap-3 px-4 py-2.5 border-b border-studio-border text-[10.5px] font-bold uppercase tracking-wide text-ink-faint">
+          <div className="grid grid-cols-[1fr_auto_auto] gap-3 px-4 py-2.5 border-b border-studio-border text-[13px] font-bold text-ink-faint">
             <span>Account</span>
             <span>Projects</span>
             <span>Joined</span>
@@ -1115,14 +1115,14 @@ function UsersSection() {
             <div key={u.id} className="grid grid-cols-[1fr_auto_auto] gap-3 px-4 py-3 border-b border-studio-border last:border-b-0 items-center">
               <div className="min-w-0">
                 <div className="text-[13px] font-semibold text-ink-primary truncate">{u.display_name || u.email}</div>
-                <div className="flex items-center gap-1 text-[11px] text-ink-faint truncate">
+                <div className="flex items-center gap-1 text-[13px] text-ink-faint truncate">
                   <Mail size={10} className="flex-shrink-0" /> {u.email}
                 </div>
               </div>
-              <div className="flex items-center gap-1 text-[12px] text-ink-secondary font-mono">
+              <div className="flex items-center gap-1 text-[13px] text-ink-secondary font-mono">
                 <FolderOpen size={12} className="text-ink-faint" /> {u.project_count}
               </div>
-              <div className="flex items-center gap-1 text-[11px] text-ink-faint whitespace-nowrap">
+              <div className="flex items-center gap-1 text-[13px] text-ink-faint whitespace-nowrap">
                 <Calendar size={11} /> {new Date(u.created_at).toLocaleDateString()}
               </div>
             </div>

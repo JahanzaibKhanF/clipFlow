@@ -64,13 +64,13 @@ interface DragState {
 }
 
 const ACCENT: Record<Kind, string> = {
-  clip: "#FFB648",
-  image: "#4C8CFF",
-  text: "#8B5CFF",
-  blur: "#33D8A0",
-  shape: "#14B8A6",
-  brush: "#F97316",
-  generatedCanvas: "#D946EF",
+  clip: "#FFC531",
+  image: "#FFC531",
+  text: "#FFC531",
+  blur: "#FFC531",
+  shape: "#FFC531",
+  brush: "#FFC531",
+  generatedCanvas: "#FFC531",
 };
 
 const MIN_SIZE = 16;
@@ -1106,8 +1106,8 @@ export default function InteractionOverlay({ width, height }: Props) {
         </svg>
       )}
       {items.map(it => it.node)}
-      {guides.x && <div style={{ position: "absolute", left: width / 2, top: 0, bottom: 0, width: 1.5, background: "#FFB648", pointerEvents: "none" }} />}
-      {guides.y && <div style={{ position: "absolute", top: height / 2, left: 0, right: 0, height: 1.5, background: "#FFB648", pointerEvents: "none" }} />}
+      {guides.x && <div style={{ position: "absolute", left: width / 2, top: 0, bottom: 0, width: 1.5, background: "#FFC531", pointerEvents: "none" }} />}
+      {guides.y && <div style={{ position: "absolute", top: height / 2, left: 0, right: 0, height: 1.5, background: "#FFC531", pointerEvents: "none" }} />}
       {/* Live preview of the brush stroke currently being drawn — cleared
           the instant it's committed as a real BrushDetails on pointer-up. */}
       {liveBrushPoints && liveBrushPoints.length > 1 && (

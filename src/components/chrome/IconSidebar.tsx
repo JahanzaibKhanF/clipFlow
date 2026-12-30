@@ -80,13 +80,13 @@ interface Props {
 export default function IconSidebar({ activeTab, onTabChange }: Props) {
   return (
     <div
-      style={{ width: 80 }}
+      style={{ width: 92 }}
       className="flex-shrink-0 flex flex-col items-center py-2 overflow-y-auto scrollbar-thin bg-studio-surface border-r border-studio-border"
     >
       {GROUPS.map((group, gi) => (
         <div key={group.cap} className="flex flex-col items-center w-full">
           {gi > 0 && <span className="w-8 h-px bg-studio-border my-1.5" />}
-          <span className="text-micro font-bold uppercase tracking-[0.12em] text-ink-faint mb-1 mt-1">
+          <span className="text-micro font-medium text-ink-faint mb-1 mt-1">
             {group.cap}
           </span>
           <div className="flex flex-col items-center gap-1">
@@ -100,32 +100,25 @@ export default function IconSidebar({ activeTab, onTabChange }: Props) {
                   aria-pressed={active}
                   className={`
                     group flex flex-col items-center justify-center gap-1
-                    w-[58px] h-[52px] rounded-xl border cursor-pointer
+                    w-[80px] h-[52px] rounded-xl cursor-pointer
                     transition-[background,color,border-color,transform] duration-150 flex-shrink-0 relative
                     active:scale-95
                     ${
                       active
-                        ? "bg-signal/12 text-signal border-signal/25"
-                        : "bg-transparent text-ink-muted border-transparent hover:bg-studio-hover hover:text-ink-primary"
+                        ? "bg-signal/15 text-signal"
+                        : "bg-transparent text-ink-muted hover:bg-studio-hover hover:text-ink-primary"
                     }
                   `}
                 >
-                  <span
-                    className={`absolute left-0 top-1/2 -translate-y-1/2 w-[3px] rounded-r-full bg-signal transition-all duration-200 ${
-                      active
-                        ? "h-6 opacity-100"
-                        : "h-2 opacity-0 group-hover:opacity-40"
-                    }`}
-                  />
                   <span className="relative">
                     {t.icon}
                     {t.badge && (
-                      <span className="absolute -top-1.5 -right-2.5 text-[6.5px] font-black bg-signal text-white rounded-full px-1 py-px leading-tight">
+                      <span className="absolute -top-1.5 -right-2.5 text-[13px] font-black bg-signal text-signal-ink rounded-full px-1 py-px leading-tight">
                         {t.badge}
                       </span>
                     )}
                   </span>
-                  <span className="text-[9.5px] font-bold tracking-wide leading-none">
+                  <span className="text-[13px] font-bold leading-none">
                     {t.label}
                   </span>
                 </button>

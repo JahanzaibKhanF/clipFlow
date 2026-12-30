@@ -106,7 +106,7 @@ export const SHAPE_KIND_OPTIONS: { value: ShapeKind; label: string }[] = [
 export const DEFAULT_SHAPE_LAYER: TemplateJsonShape = {
   kind: "rectangle",
   xFrac: 0.3, yFrac: 0.35, wFrac: 0.4, hFrac: 0.3,
-  fill: "#8B5CFF", stroke: "transparent", strokeWidth: 0,
+  fill: "#FFC531", stroke: "transparent", strokeWidth: 0,
   opacity: 1, startTime: 0, animation: "none",
 };
 
@@ -122,7 +122,7 @@ export function emptyTemplateJson(): TemplateJson {
     description: "",
     category: "title",
     aspectRatio: "16:9",
-    accentColor: "#8B5CFF",
+    accentColor: "#FFC531",
     videoSlots: [{ ...DEFAULT_VIDEO_SLOT, label: "Main clip", durationSecs: 8 }],
     texts: [{ ...DEFAULT_TEXT_LAYER, text: "YOUR TITLE" }],
     blurs: [],

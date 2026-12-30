@@ -34,7 +34,7 @@ function layersOf(app: AppContextType): AssistantLayer[] {
 }
 
 /** The one prompt box of the Simple view. It lives above the views, so its work goes on when the view changes. */
-function useAssistantJob() {
+function useAssistantJob(initialPrompt?: string) {
   const app = useAppDetailsContext(), appRef = useRef(app); appRef.current = app;
   const engine = useEngineControls(), engineRef = useRef(engine); engineRef.current = engine;
   const director = useDirector(), layers = useGraphicLayers(), [text, setText] = useState("");
@@ -88,13 +88,16 @@ function useAssistantJob() {
   const state = useSyncExternalStore(assistant.subscribe, assistant.get, assistant.get);
 
   const send = () => { const said = text.trim(); return assistant.send(said, () => setText((now) => (now.trim() === said ? "" : now))); };
+  // What was typed on the start page, sent once, as soon as the size of the video is known.
+  const started = useRef(false), ready = app.containerDimenions.width > 0;
+  useEffect(() => { if (initialPrompt && ready && !started.current) { started.current = true; void assistant.send(initialPrompt); } }, [initialPrompt, ready, assistant]);
   const { cancel, answer, retry } = assistant;
   return { ...state, text, setText, send, cancel, answer, retry };
 }
 
 const AssistantContext = createContext<ReturnType<typeof useAssistantJob> | null>(null);
-export function AssistantProvider({ children }: { children: React.ReactNode }) {
-  return <AssistantContext.Provider value={useAssistantJob()}>{children}</AssistantContext.Provider>;
+export function AssistantProvider({ children, initialPrompt }: { children: React.ReactNode; initialPrompt?: string }) {
+  return <AssistantContext.Provider value={useAssistantJob(initialPrompt)}>{children}</AssistantContext.Provider>;
 }
 export const useAssistant = () => {
   const assistant = useContext(AssistantContext);

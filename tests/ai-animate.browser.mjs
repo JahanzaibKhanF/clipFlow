@@ -17,8 +17,8 @@ async function until(check, what, ms = 20000) {
   assert.fail(`${what}: ${JSON.stringify(last)}`);
 }
 async function start(page) {
-  const step = page.getByText('Choose an aspect ratio');
-  await until(async () => { if (!await step.isVisible()) await page.getByText('New composition', { exact: true }).click({ timeout: 2000 }).catch(() => {}); await page.waitForTimeout(200); return step.isVisible(); }, 'ratio step', 60000);
+  const step = page.getByText('Choose a shape for your video');
+  await until(async () => { if (!await step.isVisible()) await page.getByText('Empty project', { exact: true }).click({ timeout: 2000 }).catch(() => {}); await page.waitForTimeout(200); return step.isVisible(); }, 'ratio step', 60000);
   await page.getByRole('button', { name: /^16:9/ }).click(); await page.getByRole('button', { name: 'Create Project' }).click();
 }
 /** `ai.reply(path, body)` may take over; `ai.delay` slows every reply. `store.json` is the saved project. */
