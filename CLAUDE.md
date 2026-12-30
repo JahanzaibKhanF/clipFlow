@@ -32,12 +32,13 @@ prompt-specific rules.
 - Push or merge ONLY when the owner asks. New work stays on separate branches, not main.
 - Do not stop the owner's dev server (port 3000). Never run `npm run build` while it runs.
 
-## Branch map (checked 2026-12-29)
+## Branch map (checked 2026-12-30)
 | Branch | Commit | State | Reusable |
 | --- | --- | --- | --- |
 | `main` | 1a55d67 | Same as the live site. A push to main deploys it | Editor, AI Director, providers |
 | `feat/graphics-agent-loop` | newest | Current base: Gemini, best of 3, accept or reject fixes | The whole loop |
-| `fix/editor-bugs` | newest | Newest work, from `feat/ai-animate`: saving, media, export fixes, export storage | Everything |
+| `feat/simple-view` | newest | Newest work, from `fix/editor-bugs`: Simple view, one prompt box, new design | Everything |
+| `fix/editor-bugs` | newest | From `feat/ai-animate`: saving, media, export fixes, export storage | Everything |
 | `feat/ai-animate` | d616e10 | From the loop branch: "AI Animate" panel inside the editor | Panel, job store, export fix |
 | `feat/graphics-agent-m3` | e9e718e | Works. Contained in the loop branch | Sandbox, canvas-code layer, preview, export |
 | `feat/graphics-agent-quality` | 4c56a3c | Only the fish improved. DO NOT MERGE | See below |
@@ -76,6 +77,15 @@ AI Animate (panel in `/editor`, development only)
 Sandbox
 - `src/utils/ai/generatedCanvasSandbox.ts`: Worker in an opaque-origin iframe, no network or DOM, 1.5 s per frame, code written for 640x360
 - `src/utils/ai/generatedCanvasBitmapCache.ts`: the one place that closes frame bitmaps
+
+Simple view and the one prompt box
+- `src/components/editor/EditorShell.tsx`: picks Simple, desktop or phone; `src/utils/editorView.ts` remembers the choice
+- `src/context/useAssistant.tsx`, `src/utils/ai/assistantJob.ts`, `assistantPlan.ts`: plan a request, run its steps
+- `app/api/ai/assistant/route.ts`: the planner call (small free model); `src/context/useDirector.tsx`: AI Director job
+
+Design
+- `app/globals.css` (top): every colour as a token, both themes. Use `bg-signal text-signal-ink` for the accent; never write
+  colours or text below 13px into components. `tests/design.browser.mjs` checks this and makes the screenshots
 
 Timeline layer
 - `src/types/types.ts`: all layer types, including `GeneratedCanvasDetails`
@@ -134,6 +144,8 @@ BASE_URL=http://localhost:3000 node tests/ai-generated-canvas.browser.mjs
 ```
 - `ONLY=core,portrait,errors,stacking,authoring` picks sections. All five pass. Run them side by side to save time.
 - `tests/ai-animate.browser.mjs`: `ONLY=flow,change,errors,mobile,transparent,live,video,specks`. Fake replies.
+- `simple-view.browser.mjs` (`ONLY=switch,box,ask,trouble,live,phone`) and `design.browser.mjs` (`ONLY=desktop,phone,light,phone-light`,
+  `OUT_DIR=docs/design/simple-view` renews the pictures): fake replies only.
 - `editor-bugs.browser.mjs`: accounts, saving, media, export, storage on a fake database. Its header says how to start it.
   Never point it, or any sign-up, at the owner's server: that one uses the real database.
 - `ai-live.mjs`, `ai-real-video.browser.mjs`, `ai-inference-bench.mjs` and `scripts/ai-*benchmark.mjs`

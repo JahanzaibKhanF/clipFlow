@@ -39,18 +39,18 @@ export default function SvgExperiment() {
     }catch(e){const message=controller.signal.aborted?'Generation cancelled or reached the 3-minute limit.':(e as Error).message;setError(message);setDiagnostics(previous=>({...previous,status:'failed',error:message,clientTotalMs:performance.now()-started}));}
     finally{clearTimeout(timer);request.current=null;setBusy(false);}
   }
-  const button='rounded bg-violet-700 px-3 py-2 disabled:opacity-40';
-  return <main className="mx-auto max-w-5xl p-6 text-white space-y-4">
+  const button='rounded bg-signal text-signal-ink px-3 py-2 disabled:opacity-40';
+  return <main className="mx-auto max-w-5xl p-6 text-ink-primary space-y-4">
     <h1 className="text-2xl">SVG / SMIL experiment</h1>
     <p>Independent local generation. Not connected to the editor timeline or export. Compare installed 3B and 7B models with the same prompt.</p>
-    <textarea aria-label="Drawing prompt" className="w-full rounded bg-slate-800 p-3" rows={3} maxLength={3000} value={prompt} onChange={e=>setPrompt(e.target.value)} disabled={busy}/>
+    <textarea aria-label="Drawing prompt" className="w-full rounded bg-studio-raised p-3" rows={3} maxLength={3000} value={prompt} onChange={e=>setPrompt(e.target.value)} disabled={busy}/>
     <div className="flex gap-3 flex-wrap">
-      <select aria-label="Model" className="bg-slate-800" value={model} onChange={e=>setModel(e.target.value)} disabled={busy}>{models.map(name=><option key={name}>{name}</option>)}</select>
+      <select aria-label="Model" className="bg-studio-raised" value={model} onChange={e=>setModel(e.target.value)} disabled={busy}>{models.map(name=><option key={name}>{name}</option>)}</select>
       <button className={button} onClick={refresh} disabled={busy}>Refresh models</button>
       <button className={button} onClick={generate} disabled={busy||!model||!prompt.trim()}>Generate</button>
       {busy&&<button className={button} onClick={()=>request.current?.abort()}>Cancel · {seconds}s</button>}
     </div>
-    {error&&<p role="alert" className="text-red-400">{error}</p>}
+    {error&&<p role="alert" className="text-danger">{error}</p>}
     {svg&&<><div className="flex gap-3">{(['play','pause','restart'] as const).map(action=><button className={button} key={action} onClick={()=>playback(action)}>{action}</button>)}</div>
       <iframe ref={frame} title="Validated SVG preview" sandbox="allow-same-origin" className="w-full h-[480px] bg-white" srcDoc={`<!doctype html><html><head><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"><style>html,body{margin:0;width:100%;height:100%;overflow:hidden}</style></head><body>${svg}</body></html>`}/></>}
     <p className="text-sm">Ollama is local and free. Cloud models appear only when configured on the server; they send the prompt to that provider and may incur charges.</p>

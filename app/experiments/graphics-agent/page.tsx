@@ -246,14 +246,14 @@ export default function GraphicsAgentExperiment() {
     finally { setBusy(false); }
   }
 
-  const button = 'rounded bg-violet-700 px-3 py-2 disabled:opacity-40';
-  return <main className="mx-auto max-w-5xl p-6 text-white space-y-4">
+  const button = 'rounded bg-signal text-signal-ink px-3 py-2 disabled:opacity-40';
+  return <main className="mx-auto max-w-5xl p-6 text-ink-primary space-y-4">
     <h1 className="text-2xl">Graphics Agent (Milestone 2)</h1>
     <p>The model writes one Canvas 2D drawing function; it runs only inside a sandboxed Worker (see docs/ai-audit/prototypes/graphics-agent-prototype.html) with no network, no DOM and no page access — the same sandbox for every round, including refined code. Not connected to the editor timeline or export. Each request runs up to {MAX_ROUNDS} rounds: the model sees its own rendered frames and can revise its code, stopping early once it reports the result is satisfactory.</p>
-    <textarea aria-label="Drawing request" className="w-full rounded bg-slate-800 p-3" rows={2} maxLength={1000} value={prompt} onChange={(e) => setPrompt(e.target.value)} disabled={busy} placeholder="a cartoon cat running across a meadow" />
+    <textarea aria-label="Drawing request" className="w-full rounded bg-studio-raised p-3" rows={2} maxLength={1000} value={prompt} onChange={(e) => setPrompt(e.target.value)} disabled={busy} placeholder="a cartoon cat running across a meadow" />
     <div className="flex gap-3 flex-wrap items-center">
-      <select aria-label="Model" className="bg-slate-800" value={model} onChange={(e) => setModel(e.target.value)} disabled={busy}>{models.map((name) => <option key={name}>{name}</option>)}</select>
-      <select aria-label="Reviewer" className="bg-slate-800" value={reviewer} onChange={(e) => setReviewer(e.target.value)} disabled={busy}>
+      <select aria-label="Model" className="bg-studio-raised" value={model} onChange={(e) => setModel(e.target.value)} disabled={busy}>{models.map((name) => <option key={name}>{name}</option>)}</select>
+      <select aria-label="Reviewer" className="bg-studio-raised" value={reviewer} onChange={(e) => setReviewer(e.target.value)} disabled={busy}>
         <option value="">Reviewer: same as writer</option>
         {models.filter(isFreeModel).map((name) => <option key={name}>{name}</option>)}
       </select>
@@ -262,7 +262,7 @@ export default function GraphicsAgentExperiment() {
       <button className={button} onClick={retry} disabled={busy || !lastPrompt.current}>Retry</button>
       <span>{status}</span>
     </div>
-    {error && <p role="alert" className="text-red-400">{error}</p>}
+    {error && <p role="alert" className="text-danger">{error}</p>}
     <canvas ref={stageRef} width={AUTHOR_WIDTH} height={AUTHOR_HEIGHT} className="bg-black rounded w-full max-w-xl" />
     <h2>6 sample frames (what a vision model would see)</h2>
     <div className="grid grid-cols-6 gap-2 max-w-xl">
@@ -274,21 +274,21 @@ export default function GraphicsAgentExperiment() {
     {rounds.length > 0 && <>
       <h2>Rounds</h2>
       <div className="space-y-3">
-        {rounds.map((r) => <div key={r.n} className="rounded border border-slate-700 p-3 space-y-2">
+        {rounds.map((r) => <div key={r.n} className="rounded border border-studio-border p-3 space-y-2">
           <div className="flex items-center gap-3 flex-wrap">
             <strong>{r.label ?? `Round ${r.n}`}</strong>
-            {r.by && <span className="text-xs text-slate-400">{r.by}</span>}
-            {r.fix && <span className="text-xs text-amber-300">{r.fix.result}</span>}
-            {r.critique && <span className="text-sm text-slate-300">{r.critique}</span>}
-            {r.best && <span className="text-xs text-green-400">best</span>}
-            {r.satisfied && <span className="text-xs text-green-400">satisfied</span>}
+            {r.by && <span className="text-xs text-ink-muted">{r.by}</span>}
+            {r.fix && <span className="text-xs text-warning">{r.fix.result}</span>}
+            {r.critique && <span className="text-sm text-ink-muted">{r.critique}</span>}
+            {r.best && <span className="text-xs text-success">best</span>}
+            {r.satisfied && <span className="text-xs text-success">satisfied</span>}
             <button className={button} onClick={() => usePreviousRound(r)} disabled={busy}>Use this round</button>
             <button className={button} onClick={() => addToTimeline(r)} disabled={busy}>Add to timeline</button>
           </div>
-          {r.runError && <p className="text-sm text-red-400">{r.runError}</p>}
-          {r.fix?.problems.map((p, i) => <p key={i} className="text-sm text-slate-300">{p.part}: {p.wrong} Writer says: {r.fix?.changes?.[i] || 'nothing'}</p>)}
-          {r.fix?.why.map((why, i) => <p key={i} className="text-sm text-slate-400">Compared: {why}</p>)}
-          {r.blind && <p className="text-sm text-slate-300">Blind check{r.blind.sure === undefined ? '' : ` (${r.blind.sure}% sure)`}: {r.blind.subject}. {r.blind.motion}</p>}
+          {r.runError && <p className="text-sm text-danger">{r.runError}</p>}
+          {r.fix?.problems.map((p, i) => <p key={i} className="text-sm text-ink-muted">{p.part}: {p.wrong} Writer says: {r.fix?.changes?.[i] || 'nothing'}</p>)}
+          {r.fix?.why.map((why, i) => <p key={i} className="text-sm text-ink-muted">Compared: {why}</p>)}
+          {r.blind && <p className="text-sm text-ink-muted">Blind check{r.blind.sure === undefined ? '' : ` (${r.blind.sure}% sure)`}: {r.blind.subject}. {r.blind.motion}</p>}
           <div className="flex gap-2 flex-wrap">{r.thumbs.map((src, i) => <img key={i} src={src} width={THUMB_W} height={THUMB_H} className="rounded bg-black" alt={`Round ${r.n} frame ${i + 1}`} />)}</div>
         </div>)}
       </div>

@@ -1,8 +1,8 @@
 # ClipFlow: project handover
 
-Last updated: **2026-12-29**. Start here, then read [CLAUDE.md](CLAUDE.md) (rules and key files) and the
-newest entry of [PROGRESS.md](PROGRESS.md). **A new session starts on the branch `fix/editor-bugs`**; it contains
-`feat/ai-animate`, `feat/graphics-agent-loop` and all work so far. "Current state" below is up to date. The numbered sections after
+Last updated: **2026-12-30**. Start here, then read [CLAUDE.md](CLAUDE.md) (rules and key files) and the
+newest entry of [PROGRESS.md](PROGRESS.md). **A new session starts on the branch `feat/simple-view`**; it contains
+`fix/editor-bugs`, `feat/ai-animate`, `feat/graphics-agent-loop` and all work so far. "Current state" below is up to date. The numbered sections after
 it were written on 2026-12-04 and still describe the editor and the AI Director correctly; where they differ
 from "Current state", this part wins.
 
@@ -24,6 +24,9 @@ It creates by code, not by generating pixels. No clipart, no fixed subjects, no 
 - **Timeline layer**: generated graphics can be moved, trimmed, resized, rotated, reordered, saved and exported.
 - **AI Animate** (`feat/ai-animate`): the same loop as a panel inside the editor, with "change it" and transparent
   backgrounds. See [docs/ai-audit/ai-animate](docs/ai-audit/ai-animate/README.md).
+- **Simple view** (`feat/simple-view`): one prompt box that plans drawings and edits and runs them step by step. "Advanced" is
+  the full editor. Only where the AI works: development, on localhost. Planning was tested with fake replies only.
+- **Design**: charcoal and one accent (marigold), as tokens in `app/globals.css`. Pictures: `docs/design/simple-view/`.
 - **Saving** (`fix/editor-bugs`): `src/utils/projectSaver.ts` holds the rules. Bugs found, fixed and still open:
   [docs/ai-audit/editor-bugs](docs/ai-audit/editor-bugs/README.md).
 - **Tests**: unit tests without network, and browser tests of the real editor with fake replies.
@@ -83,16 +86,16 @@ call logs: [docs/ai-audit/graphics-gemini](docs/ai-audit/graphics-gemini/README.
 6. Each request was run once. The scores say nothing yet about how steady the results are.
 
 ## Next steps, in this order
-1. On a new computer: set it up (below), stay on `fix/editor-bugs`, run the unit tests, `tsc` and the browser tests.
-2. Run the "Next test" at the top of [PROGRESS.md](PROGRESS.md): normal against reduced thinking, then Best and "Change".
+1. On a new computer: set it up (below), stay on `feat/simple-view`, run the unit tests, `tsc` and the browser tests.
+2. Try about 10 real requests in Simple view, and `npm run build` with the dev server stopped. Then run the "Next test"
+   of AI Animate in [PROGRESS.md](PROGRESS.md): normal against reduced thinking, then Best and "Change".
    At most 12 writer calls, after the daily limit has reset (about 13:00 Pakistan time).
-3. Check by hand what the bug check could not test (real Google sign-in, uploads, phone), then merge `fix/editor-bugs` into
-   `feat/ai-animate` when the owner says so.
+3. Check by hand what the bug check could not test (real Google sign-in, uploads, phone), then merge
+   when the owner says so (`feat/simple-view` contains everything).
 4. Forgotten password and confirming addresses: planned in [docs/plans/account-emails.md](docs/plans/account-emails.md).
-5. One-prompt assistant with a Simple view and a new design.
-6. Photo and video upload.
-7. 3D with Three.js.
-8. Live site with login and limits.
+5. Photo and video upload.
+6. 3D with Three.js.
+7. Live site with login and limits.
 
 Smaller ideas for the drawing loop: give the reviewer measured movement next to the pictures
 (`app/experiments/graphics-agent/measure.ts` on `feat/graphics-agent-quality` is a start), and repeat the cat until a fix is
@@ -103,7 +106,8 @@ accepted or rejected live. Nothing is merged; a push to `main` deploys the live 
 | --- | --- | --- |
 | `main` | 1a55d67 | Live site |
 | `feat/graphics-agent-loop` | newest | Base of the current work |
-| `fix/editor-bugs` | newest | **Start here.** Bug fixes and export storage, built on `feat/ai-animate` |
+| `feat/simple-view` | newest | **Start here.** One prompt box, Simple view, new design, built on `fix/editor-bugs` |
+| `fix/editor-bugs` | newest | Bug fixes and export storage, built on `feat/ai-animate` |
 | `feat/ai-animate` | d616e10 | AI Animate panel, built on the loop branch |
 | `feat/graphics-agent-m3` | e9e718e | Timeline layer. Contained in the loop branch |
 | `feat/graphics-agent-quality` | 4c56a3c | Experiment, do not merge. Useful parts are listed in CLAUDE.md |
@@ -117,7 +121,7 @@ accepted or rejected live. Nothing is merged; a push to `main` deploys the live 
 2. Get the code. A plain clone brings every pushed branch:
    ```sh
    git clone https://github.com/JahanzaibKhanF/clipFlow.git && cd clipFlow
-   git switch fix/editor-bugs              # contains feat/ai-animate and feat/graphics-agent-loop
+   git switch feat/simple-view             # contains fix/editor-bugs, feat/ai-animate and feat/graphics-agent-loop
    npm ci
    ```
 3. Create `.env.development.local` in the project folder. It is ignored by Git and must stay that way. Names:
@@ -144,6 +148,7 @@ export PLAYWRIGHT_MODULE=/tmp/clipflow-test-tools/node_modules/playwright/index.
 for s in core errors portrait stacking authoring; do ONLY=$s node tests/ai-generated-canvas.browser.mjs; done
 node tests/support/media.mjs                # test videos in /tmp for the older tests/ai-*.browser.mjs
 ```
+- `tests/simple-view.browser.mjs` and `tests/design.browser.mjs` need only a dev server; every answer is fake.
 - `tests/editor-bugs.browser.mjs` needs its own server with a fake database; its header says how. Never use the real one.
 - `docs/ai-audit/graphics-gemini/tools/` holds the scripts behind the evidence: `loop.mjs` (whole loop through
   the page), `race.mjs` (one drawing per writer), `timeline.mjs` (Add to timeline, play, trim, undo, export,

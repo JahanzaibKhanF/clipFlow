@@ -1,4 +1,34 @@
-## 2026-12-29: Bug check, second part (branch `fix/editor-bugs`). Continue here
+## 2026-12-30: One prompt box, Simple view, new design (branch `feat/simple-view`, from `fix/editor-bugs`). Continue here
+
+All three parts are finished. No live AI calls, cost $0. Real database and Cloudinary not used.
+- **Simple view** (default where the AI works): preview, one prompt box, Play, Undo, Export. "Advanced" shows every panel.
+  The choice is remembered; the project, what was typed and running AI work move along (`EditorShell`, `EditorSimple`).
+- **One box for everything.** A small free model (`gemini-3.5-flash-lite`) splits a request into steps: draw, change a drawing,
+  adjust it, or edit through the AI Director. Every step is shown and is one undo step. A failed step can be tried again
+  alone. When it is unclear which layer is meant, it asks. Code: `assistantPlan.ts`, `assistantJob.ts`, `useAssistant.tsx`.
+- **New design.** Neutral charcoal and one accent, marigold; no purple, glow or colour background. All colours are tokens at the
+  top of `app/globals.css`. As words or lines the accent turns near-black in light mode. Nothing is smaller than 13px.
+- **Start page:** prompt box, your projects, templates. The prompt starts the work at once, in Simple view.
+- Screenshots: `docs/design/simple-view/`. `tests/design.browser.mjs` makes them again and fails on small text, weak contrast or purple.
+
+Choices made without asking:
+- A template that needs footage opens in Advanced, a start-page prompt in Simple; neither changes the remembered view.
+- New drawings start at 0 s unless a time is named, and lie behind titles. A second drawing gets no background.
+- Gemini calls of the AI Director now count towards the free limits too; Gemini models that are not free are refused.
+- The list of requests in Simple view is kept until the page is reloaded.
+- Timeline clips are grey and told apart by name and icon. New shapes are marigold. Colours inside templates, and the
+  colours a user can pick, are content and were mostly kept.
+- On the live site there is no AI, so there is no Simple view and no prompt box there; the new design does show.
+
+Not tested: real AI planning (only fake replies so far), `npm run build` (the dev server was running), real phones.
+
+To continue: "Set up on a new computer" in `HANDOVER.md`, branch `feat/simple-view`. Then:
+1. Try about 10 real requests in Simple view and note where the plan is wrong. Each uses 1 planner call, and a drawing about 1 to 3
+   writer calls. The rules for the planner are `PLANNER_RULES` in `src/utils/ai/assistantPlan.ts`.
+2. Stop the dev server and run `npm run build` once.
+3. The owner's to-dos of `fix/editor-bugs` (below) are still open: the SQL file, checks by hand, the email service.
+
+## 2026-12-29: Bug check, second part (branch `fix/editor-bugs`)
 
 - **Sign-in** works without the new table `login_attempts`: the server log warns, and wrong passwords are limited per server.
 - **Bug 30 fixed.** The cloud copy of a removed clip is only marked (`cloud_deletions`), unmarked when it is used again, and
