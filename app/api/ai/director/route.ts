@@ -1,5 +1,6 @@
 import { DIRECTOR_TIMEOUT_MS, DIRECTOR_MAX_CALLS, DIRECTOR_TIMEOUT_MESSAGE } from "../../../../src/utils/ai/directorLimits";
 import { createProvider, selection, configuredCloudModels, publicError, type ProviderId } from "../../../../src/server/ai/providers";
+import { noteDailyLimit, takeFreeSlot } from "../../../../src/server/ai/geminiQuota";
 import { prepareDirectorRequest, responseSchemaForScene, editorMessages, inspectCapabilities, type DirectorInput, type PlanCorrection } from "../../../../src/utils/ai/editorProtocol";
 
 export const runtime = "nodejs";
@@ -97,6 +98,7 @@ export async function POST(request: Request) {
           emit({ type: "status", label: turn ? "Generating edits after tool lookup (call 2 of 2)…" : isCorrection ? "Correcting invalid edit data (final call)…" : "Your assistant is loading or reading the request…" });
           const started = performance.now();
           let firstContentMs: number | undefined;
+          await takeFreeSlot(providerId, model, abort.signal); // Gemini: free models only, inside the free limits
           const response = provider.generate({ model, messages, schema: format, maxTokens: 4096, contextSize: 8192 });
           let text = "";
           for await (const chunk of response) {
@@ -140,6 +142,7 @@ export async function POST(request: Request) {
           return;
         }
       } catch (error) {
+        noteDailyLimit(providerId, model, publicError(error));
         if (!abort.signal.aborted) emit({ type: "error", message: publicError(error).message + " Your scene was not changed." });
       } finally {
         finish(); stop();

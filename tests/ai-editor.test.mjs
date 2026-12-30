@@ -14,6 +14,7 @@ async function moduleUrl(file, replacements = {}) {
     const limitsUrl = await moduleUrl('../src/utils/ai/directorLimits.ts');
     code = code.replaceAll('../../../../src/utils/ai/directorLimits', limitsUrl).replaceAll('./directorLimits', limitsUrl);
   }
+  if(code.includes('../../../../src/server/ai/geminiQuota')) code=code.replaceAll('../../../../src/server/ai/geminiQuota', await moduleUrl('../src/server/ai/geminiQuota.ts', {'../../utils/ai/geminiFree': await moduleUrl('../src/utils/ai/geminiFree.ts'), "'./providers'": JSON.stringify(await moduleUrl('../src/server/ai/providers.ts', replacements))}));
   if(code.includes('../../../../src/server/ai/providers')) code=code.replaceAll('../../../../src/server/ai/providers', await moduleUrl('../src/server/ai/providers.ts', replacements));
   code=code.replace('import "server-only";', '').replace("import 'server-only';", '');
   for (const [from, to] of Object.entries(replacements)) code = code.replaceAll(from, to);

@@ -1,0 +1,133 @@
+/**
+ * The work behind the one prompt box: plan, then one step after the other. It lives outside React, so it goes
+ * on when the view changes. What a step does is passed in (AI Animate, AI Director, the page itself), so the
+ * rules here can be tested with fake replies.
+ */
+import { ERRORS, troubleOf } from "./animateJob";
+import { NAMES_AI, WHICH, forLayer, readPlan, stepWords, type AssistantLayer, type AssistantStep, type PlanRequest } from "./assistantPlan";
+
+export type StepState = "waiting" | "working" | "done" | "failed" | "stopped";
+export type WorkStep = { step: AssistantStep; state: StepState; error?: string; /** Something worth knowing about a finished step. */ note?: string; /** Layers it made or changed. */ layers: string[] };
+export type AssistantEntry = { id: number; said: string; steps: WorkStep[]; say?: string; question?: { text: string; options: { id: string; name: string }[] } };
+export type AssistantState = { entries: AssistantEntry[]; busy: boolean; label: string; startedAt: number; error: string };
+/** A step ends with the layers it touched, or throws an Error whose message is shown (see `plainError`). */
+export type StepResult = { layers: string[]; note?: string };
+export type AssistantPorts = {
+  plan(request: PlanRequest, signal: AbortSignal): Promise<{ status: number; data: any }>;
+  layers(): AssistantLayer[];
+  time(): { playhead: number; total: number };
+  run(step: AssistantStep, signal: AbortSignal): Promise<StepResult>;
+  now?: () => number;
+};
+export const BAD_PLAN = "I did not understand that well enough. Try it in other words, or ask for one thing at a time.";
+const GONE = "This layer is no longer in the video.", NOTHING = "There is no drawing to change yet. Describe a new one first.";
+
+/** Errors in simple words, without model names or technical details. */
+export function plainError(message: string): string {
+  if (Object.values(ERRORS).includes(message) || message === GONE || message === NOTHING) return message;
+  if (/scene changed/i.test(message)) return "You changed the video while the AI was working, so this step was not used. Try again.";
+  if (/daily|per[- ]day/i.test(message)) return ERRORS.daily;
+  if (/429|rate limit|quota|busy|overloaded|high demand|HTTP 503/i.test(message)) return ERRORS.busy;
+  if (/not configured|HTTP 40[13]\b|needs an AI model|reach Ollama/i.test(message)) return ERRORS.key;
+  if (/3-minute limit|timed out|too long|cancelled/i.test(message)) return ERRORS.slow;
+  if (/failed to fetch|network/i.test(message)) return ERRORS.offline;
+  // The AI Director asks back or explains instead of editing.
+  const said = /^No edits applied\. ([\s\S]+)$/.exec(message)?.[1] ?? (/^(Finish placing|A drawing is already|Another AI edit|The drawing was stopped)/.test(message) ? message : "");
+  if (said && said.length <= 240 && !NAMES_AI.test(said)) return said;
+  if (/^No edits applied/.test(message)) return "Nothing had to be changed. If you meant something else, say it in other words.";
+  return "This step did not work, and nothing was changed by it. Try again or say it in other words.";
+}
+
+export function createAssistant(ports: AssistantPorts) {
+  const now = ports.now ?? Date.now, listeners = new Set<() => void>();
+  let state: AssistantState = { entries: [], busy: false, label: "", startedAt: 0, error: "" }, running: AbortController | null = null, count = 0;
+  const set = (next: Partial<AssistantState>) => { state = { ...state, ...next }; listeners.forEach((l) => l()); };
+  const entry = (id: number) => state.entries.find((e) => e.id === id)!;
+  const edit = (id: number, change: (e: AssistantEntry) => AssistantEntry) => set({ entries: state.entries.map((e) => (e.id === id ? change(e) : e)) });
+  const editStep = (id: number, i: number, change: Partial<WorkStep>) => edit(id, (e) => ({ ...e, steps: e.steps.map((s, k) => (k === i ? { ...s, ...change } : s)) }));
+
+  /** Which layer a step is about: known, found, to be asked, or gone. */
+  function target(step: AssistantStep): { step: AssistantStep } | { ask: AssistantEntry["question"] } | { error: string } {
+    if (step.kind === "draw") return { step };
+    const layers = ports.layers();
+    if (step.layerId) { const layer = layers.find((l) => l.id === step.layerId); return layer ? { step: forLayer(step, layer) } : { error: GONE }; }
+    const maybe = step.ask ? layers.filter((l) => step.ask!.ids.includes(l.id)) : step.kind === "edit" ? [] : layers.filter((l) => l.kind === "drawing");
+    if (maybe.length === 1) return { step: forLayer(step, maybe[0]) };
+    if (maybe.length > 1) return { ask: { text: step.ask?.text ?? WHICH, options: maybe.slice(0, 6).map(({ id, name }) => ({ id, name })) } };
+    return step.ask ? { error: GONE } : step.kind === "edit" ? { step } : { error: NOTHING };
+  }
+
+  /** Goes on with the first step that is not done. Finished steps are never touched again. */
+  async function work(id: number, controller: AbortController) {
+    const { signal } = controller;
+    while (!signal.aborted) {
+      const { steps } = entry(id), i = steps.findIndex((s) => s.state !== "done");
+      if (i < 0) return;
+      const found = target(steps[i].step);
+      if ("ask" in found) { editStep(id, i, { state: "waiting", error: undefined }); edit(id, (e) => ({ ...e, question: found.ask })); return; }
+      if ("error" in found) { editStep(id, i, { state: "failed", error: found.error }); return; }
+      editStep(id, i, { state: "working", error: undefined, step: found.step });
+      set({ label: `${stepWords(found.step, false)}${steps.length > 1 ? `, step ${i + 1} of ${steps.length}` : ""}`, startedAt: now() });
+      try {
+        const { layers, note } = await ports.run(found.step, signal);
+        editStep(id, i, { state: "done", layers, note });
+      } catch (e) {
+        if (signal.aborted) return;
+        editStep(id, i, { state: "failed", error: plainError(e instanceof Error ? e.message : String(e)) }); return;
+      }
+    }
+  }
+  async function busy(label: string, task: (c: AbortController) => Promise<void>) {
+    if (running) return;
+    const controller = running = new AbortController();
+    set({ busy: true, label, startedAt: now(), error: "" });
+    try { await task(controller); }
+    finally {
+      running = null;
+      // Cancelled: what was being worked on is stopped, everything before it stays.
+      set({ busy: false, label: "", entries: state.entries.map((e) => ({ ...e, steps: e.steps.map((s) => (s.state === "working" ? { ...s, state: "stopped" as const } : s)) })) });
+    }
+  }
+
+  return {
+    ports,
+    get: () => state,
+    subscribe: (l: () => void) => { listeners.add(l); return () => { listeners.delete(l); }; },
+    cancel: () => running?.abort(),
+    clearError: () => { if (state.error) set({ error: "" }); },
+
+    /** `onPlanned`: the request became a plan, so the box can be emptied. Until then the user's words stay in it. */
+    async send(text: string, onPlanned?: () => void): Promise<void> {
+      const said = text.trim();
+      if (!said || running) return;
+      await busy("Reading your request", async (controller) => {
+        const layers = ports.layers(), refs = new Map(layers.map((l) => [l.id, l.ref]));
+        const history = state.entries.slice(-6).map((e) => ({ said: e.said, layers: [...new Set(e.steps.flatMap((s) => s.layers))].flatMap((id) => refs.get(id) ?? []) }));
+        let reply: { status: number; data: any };
+        const stopped = new Promise<null>((done) => controller.signal.addEventListener("abort", () => done(null), { once: true }));
+        try {
+          const first = await Promise.race([ports.plan({ said, layers: layers.map(({ id: _id, ...l }) => l), history, ...ports.time() }, controller.signal), stopped]);
+          if (!first || controller.signal.aborted) return;
+          reply = first;
+        } catch { if (!controller.signal.aborted) set({ error: ERRORS.offline }); return; }
+        const plan = reply.status === 200 ? readPlan(reply.data?.plan, layers) : null;
+        if (!plan) { set({ error: reply.status === 200 || reply.data?.code === "invalid_response" ? BAD_PLAN : ERRORS[troubleOf(reply.status, reply.data ?? {})] }); return; }
+        if (!plan.steps.length) { set({ error: plan.say! }); return; }
+        onPlanned?.();
+        const id = ++count;
+        // A question nobody answered is over when something new is asked.
+        set({ entries: [...state.entries.map((e) => (e.question ? { ...e, question: undefined, steps: e.steps.map((s) => (s.state === "waiting" ? { ...s, state: "stopped" as const } : s)) } : e)), { id, said, steps: plan.steps.map((step) => ({ step, state: "waiting" as const, layers: [] })) }].slice(-30) });
+        await work(id, controller);
+      });
+    },
+    /** The button under a question. */
+    answer: (id: number, layerId: string) => busy("", async (c) => {
+      const i = entry(id).steps.findIndex((s) => s.state !== "done"), { step } = entry(id).steps[i];
+      edit(id, (e) => ({ ...e, question: undefined })); editStep(id, i, { step: { ...step, layerId, ask: undefined } as AssistantStep });
+      await work(id, c);
+    }),
+    /** Goes on where it failed or was stopped. */
+    retry: (id: number) => busy("", (c) => work(id, c)),
+  };
+}
+export type Assistant = ReturnType<typeof createAssistant>;

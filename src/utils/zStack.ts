@@ -69,6 +69,16 @@ export function frontmostZ(allExistingZ: number[]): number {
 }
 
 /**
+ * zIndex for a new picture that must not cover the titles: in front of everything except the texts that
+ * already lie in front of all other layers.
+ */
+export function behindTitlesZ(textZ: number[], otherZ: number[]): number {
+  const front = otherZ.length ? Math.min(...otherZ) : Infinity, titles = textZ.filter(z => z < front);
+  if (!titles.length) return frontmostZ([...textZ, ...otherZ]);
+  return front === Infinity ? Math.max(...titles) + 1 : (Math.max(...titles) + front) / 2;
+}
+
+/**
  * Same track-resolution math as VideoClipsRangeSlider.tsx's own
  * `resolveTargetTrack` (kept as a separate, generic copy rather than a
  * shared import — video's version is delicate, already-proven code, not

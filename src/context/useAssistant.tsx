@@ -2,31 +2,94 @@
 
 import { createContext, useContext, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useAppDetailsContext, useEngineControls } from "./useAppContext";
+import { useDirector } from "./useDirector";
 import { useGraphicLayers } from "../hooks/useGraphicLayers";
+import type { AppContextType } from "../types/types";
 import { animateJob } from "../utils/ai/animateBrowser";
+import { createAssistant, type Assistant, type StepResult } from "../utils/ai/assistantJob";
+import { MAX_PLAN_LAYERS, type AssistantLayer, type AssistantStep, type LayerKind } from "../utils/ai/assistantPlan";
+import { behindTitlesZ } from "../utils/zStack";
+
+/** Time for the page to show a step. Longer than the history's debounce, so that every step is an undo step of its own. */
+const OWN_UNDO_STEP_MS = 700;
+const short = (s: string) => { const line = s.replace(/\s+/g, " ").trim(); return line.length > 40 ? `${line.slice(0, 39)}…` : line; };
+
+/** The layers of the project with names a user recognises. */
+function layersOf(app: AppContextType): AssistantLayer[] {
+  const rows = (kind: LayerKind, list: { id: string }[], selected: string | null, name: (l: any, n: number) => string, from = "startTime", to = "endTime"): AssistantLayer[] =>
+    list.map((l, i) => ({ ref: `${kind}${i + 1}`, id: l.id, kind, name: short(name(l, i + 1)), start: (l as any)[from] ?? 0, end: (l as any)[to] ?? 0, ...(l.id === selected ? { selected: true } : {}) }));
+  const clips = new Set(app.clipsDetails.map((c) => c.id));
+  return [
+    // What was asked first names a drawing best; later changes are added behind it.
+    ...rows("drawing", app.generatedCanvasesDetails, app.selectedGeneratedCanvasId, (g, n) => g.prompt?.split(". ")[0] || `Drawing ${n}`),
+    ...rows("text", app.textsDetails, app.selectedTextId, (t, n) => t.text || `Text ${n}`),
+    ...rows("video", app.clipsDetails, app.selectedClipId, (c, n) => c.sourceFileName || `Video ${n}`, "startPosition", "endPosition"),
+    ...rows("image", app.imagesDetails, app.selectedImageID, (i, n) => i.sourceFileName || `Picture ${n}`),
+    // The sound of a clip belongs to the clip.
+    ...rows("audio", app.audioDetails.filter((a) => !clips.has(a.clipId)), null, (_, n) => `Sound ${n}`),
+    ...rows("shape", app.shapesDetails, app.selectedShapeId, (_, n) => `Shape ${n}`),
+    ...rows("brush", app.brushesDetails, app.selectedBrushId, (_, n) => `Brush line ${n}`),
+    ...rows("blur", app.blursDetails, app.selectedBlurId, (_, n) => `Blur ${n}`),
+  ].slice(0, MAX_PLAN_LAYERS);
+}
 
 /** The one prompt box of the Simple view. It lives above the views, so its work goes on when the view changes. */
 function useAssistantJob() {
-  const app = useAppDetailsContext(), layers = useGraphicLayers(), engine = useEngineControls();
-  const engineRef = useRef(engine); engineRef.current = engine;
-  const job = useSyncExternalStore(animateJob.subscribe, animateJob.get, animateJob.get);
-  const [text, setText] = useState(""), [error, setError] = useState(""), [notice, setNotice] = useState(""), running = useRef(false);
+  const app = useAppDetailsContext(), appRef = useRef(app); appRef.current = app;
+  const engine = useEngineControls(), engineRef = useRef(engine); engineRef.current = engine;
+  const director = useDirector(), layers = useGraphicLayers(), [text, setText] = useState("");
 
-  const send = async () => {
-    const said = text.trim();
-    if (!said || running.current) return;
-    setError(""); setNotice("");
-    if (animateJob.get().busy) { setError("A drawing is already being made. Wait until it is ready, or press Cancel."); return; }
-    if (app.activeTemplate) { setError("Finish placing your template's media first. Press Advanced to do that."); return; }
-    running.current = true;
+  const run = async (step: AssistantStep, signal: AbortSignal): Promise<StepResult> => {
+    if (appRef.current.activeTemplate) throw new Error("Finish placing your template's media first. Press Advanced to do that.");
+    const settled = async (result: StepResult) => { await new Promise((done) => setTimeout(done, OWN_UNDO_STEP_MS)); return result; };
+    if (step.kind === "edit") return settled({ layers: await director.edit(step.text, step.layerId ? [step.layerId] : [], signal) });
+    const show = (at: number) => { engineRef.current.seekTo(at); engineRef.current.play(); };
+    if (step.kind === "adjust") {
+      const id = step.layerId!;
+      if (step.doing === "remove") layers.remove(id); else layers.adjust(id, step);
+      return settled({ layers: [id] });
+    }
+    if (animateJob.get().busy) throw new Error("A drawing is already being made. Wait until it is ready, then press Try again.");
+    signal.addEventListener("abort", animateJob.cancel, { once: true });
     try {
-      await animateJob.make(said, "fast", 6, app.clipsDetails.length ? "none" : "scene");
-      const done = animateJob.get(), drawing = done.drawings.find((d) => d.id === done.picked && d.run === done.run);
-      if (drawing) { layers.add(drawing, 0); setText(""); setNotice("Done. Undo takes it out again."); engineRef.current.seekTo(0); engineRef.current.play(); }
-      else setError(done.error);
-    } finally { running.current = false; }
+      if (step.kind === "draw") {
+        await animateJob.make(step.prompt, "fast", step.seconds, step.background);
+        const { drawings, picked, run, error, notice } = animateJob.get(), drawing = drawings.find((d) => d.run === run && d.id === picked);
+        if (signal.aborted || !drawing) throw new Error(error || "The drawing was stopped.");
+        const a = appRef.current, others = [a.clipsDetails, a.imagesDetails, a.blursDetails, a.shapesDetails, a.brushesDetails, a.generatedCanvasesDetails].flat();
+        const { id, startTime } = layers.add(drawing, step.start, behindTitlesZ(a.textsDetails.map((t) => t.zIndex ?? 0), others.map((l) => l.zIndex ?? 0)));
+        show(startTime); return await settled({ layers: [id], note: notice });
+      }
+      const layer = appRef.current.generatedCanvasesDetails.find((g) => g.id === step.layerId)!;
+      await animateJob.change({ id: layer.id, code: layer.code, prompt: layer.prompt, seconds: layer.endTime - layer.startTime }, step.text);
+      const { change, error } = animateJob.get();
+      if (signal.aborted || !change?.drawing) throw new Error(error || "The drawing was stopped.");
+      animateJob.closeChange();
+      if (!appRef.current.generatedCanvasesDetails.some((g) => g.id === layer.id)) throw new Error("The drawing was stopped. It is no longer in the video.");
+      layers.redraw(layer.id, change.drawing.code, change.drawing.prompt); show(layer.startTime);
+      // The check says so when the change is hard to see or when something else changed too.
+      return await settled({ layers: [layer.id], note: change.verdict?.startsWith("The change is visible and the rest is the same") ? "" : change.verdict });
+    } finally { signal.removeEventListener("abort", animateJob.cancel); }
   };
-  return { text, setText, busy: job.busy, label: job.label, startedAt: job.startedAt, error, notice, send, cancel: animateJob.cancel };
+
+  const made = useRef<Assistant | null>(null);
+  const ports = {
+    run,
+    layers: () => layersOf(appRef.current),
+    time: () => ({ playhead: appRef.current.currentTime, total: appRef.current.totalTime }),
+    plan: async (request: object, signal: AbortSignal) => {
+      const response = await fetch("/api/ai/assistant", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(request), signal });
+      return { status: response.status, data: await response.json().catch(() => ({})) };
+    },
+  };
+  // The job outlives many renders; it always works with what the latest one shows.
+  const assistant = (made.current ??= createAssistant(ports)); Object.assign(assistant.ports, ports);
+  useEffect(() => () => assistant.cancel(), [assistant]);
+  const state = useSyncExternalStore(assistant.subscribe, assistant.get, assistant.get);
+
+  const send = () => { const said = text.trim(); return assistant.send(said, () => setText((now) => (now.trim() === said ? "" : now))); };
+  const { cancel, answer, retry } = assistant;
+  return { ...state, text, setText, send, cancel, answer, retry };
 }
 
 const AssistantContext = createContext<ReturnType<typeof useAssistantJob> | null>(null);

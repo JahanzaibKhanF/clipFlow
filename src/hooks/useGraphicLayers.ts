@@ -32,5 +32,15 @@ export function useGraphicLayers() {
     latest.current.setGeneratedCanvasesDetails((prev) => prev.map((g) => (g.id === id ? { ...g, code, prompt } : g)));
     select(id);
   }, [select]);
-  return { add, redraw, select };
+  /** New timing or size (1 stays as it is, around its own middle). */
+  const adjust = useCallback((id: string, { start, seconds, size = 1 }: { start?: number; seconds?: number; size?: number }) => {
+    const a = latest.current, old = a.generatedCanvasesDetails.find((g) => g.id === id); if (!old) return;
+    const startTime = start ?? old.startTime, endTime = startTime + (seconds ?? old.endTime - old.startTime), width = old.width * size, height = old.height * size;
+    a.setGeneratedCanvasesDetails((prev) => prev.map((g) => (g.id === id ? { ...g, startTime, endTime, width, height, x: g.x - (width - g.width) / 2, y: g.y - (height - g.height) / 2 } : g)));
+    a.setTotalTime((prev) => Math.max(prev, endTime)); select(id);
+  }, [select]);
+  const remove = useCallback((id: string) => {
+    latest.current.setGeneratedCanvasesDetails((prev) => prev.filter((g) => g.id !== id)); latest.current.setSelectedGeneratedCanvasId(null);
+  }, []);
+  return { add, redraw, adjust, remove, select };
 }

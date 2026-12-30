@@ -7,6 +7,8 @@ import { LocalDirector, recordDirectorMetric, type LocalProgress } from "../util
 import { rememberEdit, assertRequestedOutcomes } from "../utils/ai/conversation";
 import { simpleSatisfied, assertSimpleResult } from "../utils/ai/simpleCommands";
 import { dispatchCommand } from "../utils/ai/commandDispatch";
+import { raiseNewLayers } from "../utils/ai/applyAiDocument";
+import { editModel } from "../utils/ai/assistantPlan";
 import type { DirectorInput } from "../utils/ai/editorProtocol";
 
 function useDirectorJob() {
@@ -87,7 +89,7 @@ function useDirectorJob() {
     const next = executeEditorPlan(latest.doc, plan, latest.canvas);
     assertRequestedOutcomes(input, plan, latest.doc, next);
     engineRef.current.pause();
-    appRef.current.applyAiDocument(next);
+    appRef.current.applyAiDocument(raiseNewLayers(latest.doc, next, appRef.current.generatedCanvasesDetails));
     appRef.current.aiConversation.current = rememberEdit(appRef.current.aiConversation.current, input.prompt, latest.doc, next);
     if (process.env.NODE_ENV === "development") {
       recordDirectorMetric({ stage: "commit", executeAndDispatchMs: performance.now() - applyStarted });
@@ -98,52 +100,72 @@ function useDirectorJob() {
     setPlayRequest(n => n + 1);
   };
 
+  /** One request from words to applied edits. Throws when nothing was applied; a cancelled request returns quietly. */
+  const work = async ({ prompt, model, ids, shortcuts, autoApply }: { prompt: string; model: string; ids: string[]; shortcuts: boolean; autoApply: boolean }, controller: AbortController) => {
+    const before = current.current;
+    const started = performance.now();
+    const dispatch = dispatchCommand({ prompt, scene: sceneForModel(before.doc, before.canvas), canvas: before.canvas,
+      totalTime: before.doc.totalTime, playhead: appRef.current.currentTime, selectedIds: ids }, before.doc, appRef.current.aiConversation.current, shortcuts);
+    const input = dispatch.input;
+    recordDirectorMetric({ stage: "dispatch", mode: dispatch.mode, reason: dispatch.reason,
+      historyTurns: input.conversation?.length ?? 0, routingMs: performance.now() - started });
+    let plan: EditorPlan;
+    if (dispatch.mode === "shortcut") {
+      const direct = dispatch.direct;
+      const satisfied = simpleSatisfied(direct, before.doc);
+      recordDirectorMetric({ stage: "deterministic", command: direct.command.kind, route: direct.route,
+        compileMs: performance.now() - started, inferenceCalls: 0, inferenceCallsAvoided: 1,
+        outcome: satisfied ? "already-satisfied" : "validated" });
+      if (satisfied) {
+        appRef.current.aiConversation.current = rememberEdit(appRef.current.aiConversation.current, input.prompt, before.doc, before.doc,
+          direct.plan.operations.flatMap(op => op.targetId ? [{ id: op.targetId, layer: op.layer }] : []));
+        setNotice("Already set as requested. No changes were needed."); return;
+      }
+      plan = direct.plan;
+      assertSimpleResult(direct, applyPlan(before.doc, plan, before.canvas));
+    } else {
+      recordDirectorMetric({ stage: "deterministic-fallback", reason: dispatch.reason, routingMs: performance.now() - started });
+      if (!model) throw new Error("This request needs an AI model. Choose an available model. Instant shortcuts can optionally handle some simple edits.");
+      director.current ??= new LocalDirector();
+      plan = await director.current.generate({ ...input, model }, controller.signal, setProgress, plan => { applyPlan(before.doc, plan, before.canvas); });
+    }
+    if (controller.signal.aborted) return;
+    const proposed = executeEditorPlan(before.doc, plan, before.canvas);
+    assertRequestedOutcomes(input, plan, before.doc, proposed);
+    if (autoApply) { setProgress({ label: "Applying validated edits…" }); commit(plan, before, input); }
+    else { setResult({ plan, before, applied: false, input }); setNotice("Validated proposal — not applied. Apply it to preview."); }
+  };
+
   const generate = async () => {
     if (request.current || !prompt.trim()) return;
-    const before = current.current;
     const controller = new AbortController(); request.current = controller;
     setBusy("generating"); setError(null); setNotice(""); setResult(null);
     setProgress({ label: "Preparing your creative assistant…" });
-    try {
-      const started = performance.now();
-      const dispatch = dispatchCommand({ prompt, scene: sceneForModel(before.doc, before.canvas), canvas: before.canvas,
-        totalTime: before.doc.totalTime, playhead: appRef.current.currentTime, selectedIds }, before.doc, appRef.current.aiConversation.current, shortcuts);
-      const input = dispatch.input;
-      recordDirectorMetric({ stage: "dispatch", mode: dispatch.mode, reason: dispatch.reason,
-        historyTurns: input.conversation?.length ?? 0, routingMs: performance.now() - started });
-      let plan: EditorPlan;
-      if (dispatch.mode === "shortcut") {
-        const direct = dispatch.direct;
-        const satisfied = simpleSatisfied(direct, before.doc);
-        recordDirectorMetric({ stage: "deterministic", command: direct.command.kind, route: direct.route,
-          compileMs: performance.now() - started, inferenceCalls: 0, inferenceCallsAvoided: 1,
-          outcome: satisfied ? "already-satisfied" : "validated" });
-        if (satisfied) {
-          appRef.current.aiConversation.current = rememberEdit(appRef.current.aiConversation.current, input.prompt, before.doc, before.doc,
-            direct.plan.operations.flatMap(op => op.targetId ? [{ id: op.targetId, layer: op.layer }] : []));
-          setNotice("Already set as requested. No changes were needed."); return;
-        }
-        plan = direct.plan;
-        assertSimpleResult(direct, applyPlan(before.doc, plan, before.canvas));
-      } else {
-        recordDirectorMetric({ stage: "deterministic-fallback", reason: dispatch.reason, routingMs: performance.now() - started });
-        if (!model) throw new Error("This request needs an AI model. Choose an available model. Instant shortcuts can optionally handle some simple edits.");
-        director.current ??= new LocalDirector();
-        plan = await director.current.generate({ ...input, model }, controller.signal, setProgress, plan => { applyPlan(before.doc, plan, before.canvas); });
-      }
-      if (controller.signal.aborted) return;
-      const proposed = executeEditorPlan(before.doc, plan, before.canvas);
-      assertRequestedOutcomes(input, plan, before.doc, proposed);
-      if (autoApply) { setProgress({ label: "Applying validated edits…" }); commit(plan, before, input); }
-      else { setResult({ plan, before, applied: false, input }); setNotice("Validated proposal — not applied. Apply it to preview."); }
-    } catch (err) {
+    try { await work({ prompt, model, ids: selectedIds, shortcuts, autoApply }, controller); }
+    catch (err) {
       setError(controller.signal.aborted ? "Generation stopped. Your project was not changed." : (err as Error).message);
     } finally { request.current = null; setBusy(null); }
   };
 
+  /** The same work for the one prompt box: own words, own free model, applied at once. Returns the layers it touched. */
+  const edit = async (prompt: string, ids: string[], signal: AbortSignal): Promise<string[]> => {
+    if (request.current) throw new Error("Another AI edit is still running. Wait until it is ready.");
+    const controller = new AbortController(); request.current = controller;
+    const stop = () => controller.abort(); signal.addEventListener("abort", stop, { once: true }); if (signal.aborted) stop();
+    setBusy("generating"); setError(null); setNotice(""); setResult(null);
+    try {
+      const response = await fetch("/api/ai/director", { signal: controller.signal });
+      const model = response.ok ? editModel(((await response.json()) as { models: { name: string }[] }).models.map((m) => m.name)) : undefined;
+      if (!model) throw new Error("This request needs an AI model.");
+      await work({ prompt, model, ids, shortcuts: false, autoApply: true }, controller);
+      if (controller.signal.aborted) throw new Error("The request was cancelled.");
+      return appRef.current.aiConversation.current.at(-1)?.refs.map((r) => r.id) ?? [];
+    } finally { signal.removeEventListener("abort", stop); request.current = null; setBusy(null); }
+  };
+
   return {
     timelineLayers, selectedIds, activeTemplate: app.activeTemplate, models, model, setModel, modelError, loadingModels, refreshModels,
-    prompt, setPrompt, busy, progress, elapsed, error, setError, notice, setNotice, autoApply, setAutoApply, shortcuts, setShortcuts, result, commit, generate,
+    prompt, setPrompt, busy, progress, elapsed, error, setError, notice, setNotice, autoApply, setAutoApply, shortcuts, setShortcuts, result, commit, generate, edit,
     cancel: () => request.current?.abort(),
     replay: () => setPlayRequest((n) => n + 1),
     undo: () => { engineRef.current.pause(); appRef.current.undo(); setResult(null); setNotice("Undid the latest edit."); },

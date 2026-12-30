@@ -1,6 +1,6 @@
 // The Simple view in real Chrome: real editor, sandbox, undo and export. Model replies and the account are fake.
 //   PLAYWRIGHT_MODULE=.../playwright/index.mjs BASE_URL=http://localhost:3000 node tests/simple-view.browser.mjs
-// ONLY=switch,live,phone picks sections.
+// ONLY=switch,box,ask,trouble,live,phone picks sections.
 import assert from 'node:assert/strict';
 import { mkdir } from 'node:fs/promises';
 const { chromium, devices } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright');
@@ -14,7 +14,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 async function open({ device = { viewport: { width: 1440, height: 900 } }, host = base, store = {}, resume = false, url } = {}) {
   const context = await browser.newContext({ ...device, acceptDownloads: true }), page = await context.newPage(); page.setDefaultTimeout(30000); page.errors = []; page.on('pageerror', (e) => page.errors.push(e.message));
-  const ai = page.ai = { delay: 100, calls: [], edits: [], drawing: () => undefined, edit: () => [] }; page.store = store;
+  const ai = page.ai = { delay: 100, calls: [], edits: [], drawing: () => undefined, edit: () => [], plans: [], asked: [], plan: () => ({ steps: [{ kind: 'draw', what: 'the ball', text: 'a ball rolling' }] }) }; page.store = store;
   await page.route('**/api/auth/me', (r) => r.fulfill({ json: { user: { id: 'u', email: 'test@example.com', displayName: 'Test' } } }));
   await page.route(/\/api\/projects(\/p1)?$/, (r) => {
     const m = r.request().method(); if (m !== 'GET') { const p = r.request().postDataJSON(); store.ratio = p.aspectRatio ?? store.ratio; store.json = p.projectJson ?? store.json; }
@@ -26,6 +26,10 @@ async function open({ device = { viewport: { width: 1440, height: 900 } }, host 
     const { input, model } = r.request().postDataJSON(); ai.edits.push({ ...input, model }); await sleep(ai.delay);
     const operations = ai.edit(input); if (operations.status) return r.fulfill(operations).catch(() => {});
     return r.fulfill({ contentType: 'application/x-ndjson', body: JSON.stringify({ type: 'result', text: JSON.stringify({ version: 1, summary: 'Edited.', operations }) }) + '\n' }).catch(() => {});
+  });
+  await page.route('**/api/ai/assistant', async (r) => {
+    const body = r.request().postDataJSON(); ai.asked.push(body); await sleep(ai.delay); const plan = ai.plan(body);
+    return r.fulfill(plan.status ? plan : { json: { plan, apiCalls: 1 } }).catch(() => {});
   });
   await page.route('**/api/ai/graphics-agent**', async (r) => {
     const body = r.request().postDataJSON(), path = new URL(r.request().url()).pathname.replace('/api/ai/graphics-agent', ''); ai.calls.push({ path, body }); await sleep(ai.delay);
@@ -82,5 +86,40 @@ try {
     for (const what of [box(page), create(page), ...['Play', 'Undo', 'Export', 'Advanced'].map((name) => page.getByRole('button', { name, exact: true }))]) { const b = await what.boundingBox(); assert.ok(b.x >= 0 && b.x + b.width <= width && b.y >= 0 && b.y + b.height <= height, 'everything fits on the screen'); }
     await say(page, 'a ball rolling'); await shows(page, RED, 'drawn on the phone'); await page.screenshot({ path: `${out}/phone.png` });
     await to(page, 'Advanced'); await page.getByLabel('Expand timeline').waitFor(); await page.locator('.video-generated-canvas').waitFor(); await to(page, 'Simple'); await box(page).waitFor(); assert.deepEqual(page.errors, []);
+  }), section('box', async () => {
+    const page = await open(), { ai } = page, list = page.getByRole('list', { name: 'What you asked for' });
+    // Two steps from one sentence. The drawing comes first, the title lies in front of it, each is one undo step.
+    ai.plan = () => ({ steps: [{ kind: 'draw', what: 'the ball', text: 'a ball rolling' }, { kind: 'edit', doing: 'add', what: 'the title', text: 'Add the title "Hello" at the top' }] }); ai.edit = () => [TITLE]; ai.delay = 500;
+    await say(page, 'a ball rolling, with the title Hello on top'); await page.getByText('Drawing the ball, step 1 of 2').waitFor(); await page.screenshot({ path: `${out}/box-working.png` }); await page.getByText('Adding the title, step 2 of 2').waitFor(); await page.getByText('Added the title').waitFor();
+    assert.equal(await box(page).inputValue(), '', 'the box is empty again'); assert.equal(ai.calls[0].body.prompt, 'a ball rolling'); assert.equal(ai.edits[0].prompt, 'Add the title "Hello" at the top'); assert.equal(ai.edits[0].model, 'gemini::gemini-3.5-flash-lite');
+    await until(() => (texts(page).length === 1 && graphics(page).length === 1) || [texts(page).length, graphics(page).length], 'both saved'); assert.ok(texts(page)[0].zIndex < graphics(page)[0].zIndex, 'the title is in front of the drawing'); assert.equal(graphics(page)[0].endTime, 6);
+    assert.ok(!/gemini|gpt|qwen/i.test(await page.locator('body').innerText()), 'no model names'); await page.screenshot({ path: `${out}/box-done.png` });
+    // Going on with "it" and "bigger": the planner hears what came before; the same layers change.
+    ai.plan = (r) => ({ steps: [{ kind: 'change', what: 'the ball', text: 'make it blue', layer: r.layers.find((l) => l.kind === 'drawing').ref }] }); await say(page, 'make it blue'); await page.getByText('Changed the ball').waitFor();
+    assert.deepEqual(ai.asked[1].history, [{ said: 'a ball rolling, with the title Hello on top', layers: ['drawing1', 'text1'] }]); assert.deepEqual(ai.asked[1].layers.map((l) => [l.ref, l.name]), [['drawing1', 'a ball rolling'], ['text1', 'Hello']]); await shows(page, BLUE, 'blue now');
+    ai.plan = () => ({ steps: [{ kind: 'edit', what: 'the title', text: 'Make the title bigger', layer: 'text1' }, { kind: 'edit', doing: 'change', what: 'the ball', text: 'show it for 9 seconds', layer: 'drawing1', seconds: 9 }] }); ai.edit = (i) => [{ action: 'update', layer: 'text', targetId: i.selectedIds[0], values: { fontSize: 90, height: 120 } }];
+    await say(page, 'title bigger, and show the ball longer'); await until(() => (texts(page)[0]?.fontSize === 90 && graphics(page)[0]?.endTime === 9) || [texts(page)[0]?.fontSize, graphics(page)[0]?.endTime], 'both changed'); assert.equal(graphics(page).length, 1);
+    await page.getByRole('button', { name: 'Cancel' }).waitFor({ state: 'detached' });
+    // Undo takes back one step at a time, in order.
+    const now = () => [texts(page)[0]?.fontSize, graphics(page)[0]?.endTime, graphics(page)[0]?.code.includes(BLUE)].join();
+    for (const [want, what] of [['90,6,true', 'length'], ['60,6,true', 'title size'], ['60,6,false', 'colour'], [',6,false', 'title'], [',,', 'drawing']]) { await to(page, 'Undo'); await until(() => now() === want || now(), `undo the ${what}`); }
+    assert.equal(await list.getByRole('listitem').count() > 5, true); assert.deepEqual(page.errors, []);
+  }), section('ask', async () => {
+    const page = await open(), { ai } = page; let n = 0; ai.drawing = (path) => (path === '' ? { json: { code: ball(n++ ? '40,160,60' : RED), apiCalls: 1 } } : undefined);
+    ai.plan = () => ({ steps: [{ kind: 'draw', what: 'the ball', text: 'a red ball' }, { kind: 'draw', what: 'the other ball', text: 'a green ball' }] }); await say(page, 'two balls'); await page.getByText('Drew the other ball').waitFor(); assert.equal(ai.calls.filter((c) => c.path === '')[1].body.background, 'none', 'the second must not cover the first');
+    ai.plan = () => ({ steps: [{ kind: 'change', what: '', text: 'make it blue', among: ['drawing1', 'drawing2'], ask: 'Which ball do you mean?' }] }); await say(page, 'make it blue');
+    const group = page.getByRole('group', { name: 'Which ball do you mean?' }); await group.waitFor(); assert.deepEqual(await group.getByRole('button').allInnerTexts(), ['a red ball', 'a green ball']); await page.screenshot({ path: `${out}/ask.png` });
+    await group.getByRole('button', { name: 'a green ball' }).click(); await page.getByText('Changed the drawing').waitFor(); await until(() => graphics(page).map((g) => g.code.includes(BLUE)).join() === 'false,true' || graphics(page).map((g) => g.code.slice(0, 80)), 'only the chosen one changed'); assert.equal(ai.asked.length, 2, 'the answer needs no new plan');
+    ai.plan = () => ({ steps: [{ kind: 'edit', doing: 'remove', what: 'the red ball', text: 'remove it', layer: 'drawing1' }] }); await say(page, 'remove the red ball'); await page.getByText('Removed the red ball').waitFor(); await until(() => graphics(page).length === 1 || graphics(page).length, 'removed'); assert.deepEqual(page.errors, []);
+  }), section('trouble', async () => {
+    const page = await open(), { ai } = page, words = 'a ball rolling, with the title Hello on top', alert = page.locator('main').getByRole('alert');
+    for (const [reply, text] of [[{ steps: [{ kind: 'dance' }] }, /did not understand/], [{ status: 429, json: { code: 'rate_limit', error: 'Gemini request failed (HTTP 429).' } }, /models are busy/], [{ steps: [], say: 'Choose a photo first.' }, /Choose a photo first/]]) { ai.plan = () => reply; await say(page, words); await alert.filter({ hasText: text }).waitFor(); assert.equal(await box(page).inputValue(), words, 'the words stay'); }
+    // The second step fails: the first stays, and only the second is tried again.
+    ai.plan = () => ({ steps: [{ kind: 'draw', what: 'the ball', text: 'a ball' }, { kind: 'edit', doing: 'add', what: 'the title', text: 'Add the title "Hello"' }] }); ai.edit = () => ({ status: 429, body: 'gemini-3.5-flash-lite request failed (HTTP 429).' });
+    await say(page, words); await alert.filter({ hasText: 'models are busy' }).waitFor(); assert.ok(!/gemini/i.test(await page.locator('body').innerText())); await until(() => graphics(page).length === 1 || graphics(page).length, 'the drawing stays'); await page.screenshot({ path: `${out}/failed-step.png` });
+    ai.edit = () => [TITLE]; await page.getByRole('button', { name: 'Try again' }).click(); await page.getByText('Added the title').waitFor(); assert.equal(ai.calls.filter((c) => c.path === '').length, 1, 'the drawing was not made again');
+    // Cancel in the middle of a drawing, then go on.
+    ai.delay = 1500; ai.plan = () => ({ steps: [{ kind: 'draw', what: 'the second ball', text: 'another ball' }] }); await say(page, 'another ball'); await page.getByText('Drawing the second ball', { exact: true }).first().waitFor(); await page.getByRole('button', { name: 'Cancel' }).click();
+    await page.getByText('Drawing the second ball: stopped').waitFor(); await sleep(2500); assert.equal(await page.getByRole('button', { name: 'Cancel' }).count(), 0); ai.delay = 100; await page.getByRole('button', { name: 'Go on' }).click(); await page.getByText('Drew the second ball').waitFor(); await until(() => graphics(page).length === 2 || graphics(page).length, 'exactly two drawings'); assert.deepEqual(page.errors, []);
   })].filter(Boolean));
 } finally { await browser.close(); }
