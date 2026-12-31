@@ -21,12 +21,18 @@
  * `GeneratedCanvasSandbox` is
  * a small class wrapping one iframe + its own postMessage request/response bridge, so
  * the editor can run several independent sandboxes (one per layer) side by side.
+ *
+ * Code that defines `build(THREE, w, h)` instead of `draw` is a 3D drawing: same iframe, same
+ * CSP, another worker (threeSandbox.ts, imported only then). Callers need not know the kind.
  */
 import type { GeneratedCanvasDetails } from "../../types/types";
 
 /** Canvas size the experiments page renders at, and the default for layers that don't store one. */
 export const AUTHOR_WIDTH = 640;
 export const AUTHOR_HEIGHT = 360;
+
+/** True for a 3D drawing. Comments are ignored; the code itself is the only mark, so saved layers need no new field. */
+export const isThreeCode = (code: string) => /\bfunction\s+build\s*\(\s*THREE\b/.test(code.replace(/\/\*[\s\S]*?\*\/|^\s*\/\/.*$/gm, ""));
 
 export const HELPERS_SRC = `
 function phase(t, period) { period = period || 1; var p = t % period; if (p < 0) p += period; return p / period; }
@@ -60,16 +66,18 @@ function smoothPath(ctx, points, closed) {
 }
 `;
 
-export const WORKER_SRC = `
-${HELPERS_SRC}
-const post = self.postMessage.bind(self);
-const OC = OffscreenCanvas;
-const BLOCK = ['fetch','XMLHttpRequest','WebSocket','EventSource','importScripts','indexedDB','caches',
+const BLOCK_SRC = `const BLOCK = ['fetch','XMLHttpRequest','WebSocket','EventSource','importScripts','indexedDB','caches',
   'Worker','SharedWorker','BroadcastChannel','WebTransport','localStorage','sessionStorage','document','window'];
 for (const k of BLOCK) {
   try { Object.defineProperty(self, k, { value: undefined, writable: false, configurable: false }); }
   catch (e) { try { self[k] = undefined; } catch (_) {} }
-}
+}`;
+
+export const WORKER_SRC = `
+${HELPERS_SRC}
+const post = self.postMessage.bind(self);
+const OC = OffscreenCanvas;
+${BLOCK_SRC}
 let ctx = null, canvas = null, fn = null, W = 0, H = 0, SX = 1, SY = 1, setCTM = null;
 // Shadows and px filters ignore the context transform, and setTransform/resetTransform
 // replace it. Shadow those members on this one context so scaled output still matches
@@ -140,7 +148,7 @@ const READY_TIMEOUT_MS = 10000;
 // size passed to draw(); clamped to sane positive integers so a
 // bad value can never get templated into the generated HTML/JS as anything other
 // than a number literal.
-export function buildIframeSrcDoc(width: number, height: number): string {
+export function buildIframeSrcDoc(width: number, height: number, three?: { worker: string; loadMs: number; frameMs: number }): string {
   const w = Math.max(1, Math.round(Number.isFinite(width) ? width : 640));
   const h = Math.max(1, Math.round(Number.isFinite(height) ? height : 360));
   return `<!doctype html><html><head><meta charset="utf-8">
@@ -148,10 +156,10 @@ export function buildIframeSrcDoc(width: number, height: number): string {
 </head><body><script>
 (function(){
   'use strict';
-  var W = ${w}, H = ${h}, FRAME_TIMEOUT_MS = ${FRAME_TIMEOUT_MS};
+  var W = ${w}, H = ${h}, FRAME_TIMEOUT_MS = ${three?.frameMs ?? FRAME_TIMEOUT_MS}, LOAD_TIMEOUT_MS = ${three?.loadMs ?? FRAME_TIMEOUT_MS}, used = false;
   function Sandbox() { this.nextId = 1; this.pending = new Map(); this.spawn(); }
   Sandbox.prototype.spawn = function () {
-    var url = URL.createObjectURL(new Blob([${JSON.stringify(WORKER_SRC)}], { type: 'text/javascript' }));
+    var url = URL.createObjectURL(new Blob([${JSON.stringify(three?.worker ?? WORKER_SRC)}], { type: 'text/javascript' }));
     this.worker = new Worker(url); URL.revokeObjectURL(url);
     var self2 = this;
     this.worker.onmessage = function (ev) {
@@ -168,8 +176,8 @@ export function buildIframeSrcDoc(width: number, height: number): string {
   Sandbox.prototype.call = function (msg, transfer) {
     var self2 = this;
     return new Promise(function (resolve) {
-      var id = self2.nextId++;
-      var timer = setTimeout(function () { self2.kill('Terminated: code did not finish within ' + FRAME_TIMEOUT_MS + ' ms'); }, FRAME_TIMEOUT_MS);
+      var id = self2.nextId++, limit = msg.cmd === 'load' ? LOAD_TIMEOUT_MS : FRAME_TIMEOUT_MS;
+      var timer = setTimeout(function () { self2.kill('Terminated: code did not finish within ' + limit + ' ms'); }, limit);
       self2.pending.set(id, { resolve: resolve, timer: timer });
       self2.worker.postMessage(Object.assign({}, msg, { id: id }), transfer || []);
     });
@@ -179,14 +187,19 @@ export function buildIframeSrcDoc(width: number, height: number): string {
     var m = ev.data;
     if (!m || typeof m !== 'object') return;
     if (m.cmd === 'load') {
-      sb.call({ cmd: 'load', code: m.code, w: W, h: H }).then(function (r) {
-        window.parent.postMessage({ rid: m.rid, ok: r.ok, error: r.error, killed: !!r.killed }, '*');
+      // 3D code gets a new worker each time: nothing of the last scene stays in memory.
+      if (m.lib && used) sb.kill('Replaced by newer code');
+      used = true;
+      sb.call({ cmd: 'load', code: m.code, lib: m.lib, w: W, h: H }).then(function (r) {
+        window.parent.postMessage({ rid: m.rid, ok: r.ok, error: r.error, killed: !!r.killed, unavailable: !!r.unavailable }, '*');
       });
     } else if (m.cmd === 'render') {
       sb.call({ cmd: 'render', t: m.t, ow: m.ow, oh: m.oh }).then(function (r) {
         if (r.ok) window.parent.postMessage({ rid: m.rid, ok: true, bmp: r.bmp }, '*', [r.bmp]);
-        else window.parent.postMessage({ rid: m.rid, ok: false, error: r.error, killed: !!r.killed }, '*');
+        else window.parent.postMessage({ rid: m.rid, ok: false, error: r.error, killed: !!r.killed, unavailable: !!r.unavailable }, '*');
       });
+    } else if (m.cmd === 'free') {
+      sb.call({ cmd: 'free' }).then(function () { window.parent.postMessage({ rid: m.rid, ok: true }, '*'); });
     }
   });
   // Announce that the listener above exists. Anything the host posts before this point
@@ -196,9 +209,9 @@ export function buildIframeSrcDoc(width: number, height: number): string {
 </script></body></html>`;
 }
 
-export type SandboxResult = { ok: true; bmp?: ImageBitmap } | { ok: false; error: string; killed: boolean };
+export type SandboxResult = { ok: true; bmp?: ImageBitmap } | { ok: false; error: string; killed: boolean; /** 3D cannot run here at all; the code is not to blame. */ unavailable?: boolean };
 
-type SandboxCommand = { cmd: "load"; code: string } | { cmd: "render"; t: number; ow?: number; oh?: number };
+type SandboxCommand = { cmd: "load"; code: string; lib?: string } | { cmd: "render"; t: number; ow?: number; oh?: number };
 
 // Longest output edge the worker will rasterize; a larger layer is upscaled from this.
 const MAX_OUTPUT_EDGE = 4096;
@@ -219,6 +232,11 @@ export class GeneratedCanvasSandbox {
   private ready: Promise<boolean> = Promise.resolve(false);
   private settleReady: (ok: boolean) => void = () => {};
   private reported = false;
+  // Only for 3D drawings: what threeSandbox.ts gave, the code to load again after a crash, and how often that was needed in a row.
+  private three: typeof import("./threeSandbox") | null = null;
+  private threeCode = "";
+  private crashes = 0;
+  private life = 0; // counts loads and disposals, so late answers of an older one are dropped
   private onMessage = (ev: MessageEvent) => {
     if (!this.iframe || ev.source !== this.iframe.contentWindow) return;
     const m = ev.data;
@@ -228,7 +246,7 @@ export class GeneratedCanvasSandbox {
     const resolve = this.pending.get(m.rid);
     if (!resolve) return;
     this.pending.delete(m.rid);
-    resolve(m.ok ? { ok: true, bmp: m.bmp } : { ok: false, error: m.error, killed: !!m.killed });
+    resolve(m.ok ? { ok: true, bmp: m.bmp } : { ok: false, error: m.error, killed: !!m.killed, ...(m.unavailable ? { unavailable: true } : {}) });
   };
 
   constructor(width: number, height: number) {
@@ -242,7 +260,7 @@ export class GeneratedCanvasSandbox {
     f.setAttribute("sandbox", "allow-scripts");
     f.setAttribute("aria-hidden", "true");
     f.style.cssText = "position:fixed;width:0;height:0;border:0;visibility:hidden;pointer-events:none;";
-    f.srcdoc = buildIframeSrcDoc(this.width, this.height);
+    f.srcdoc = buildIframeSrcDoc(this.width, this.height, this.three ? { worker: this.three.threeWorkerSource(BLOCK_SRC), loadMs: this.three.THREE_LOAD_MS, frameMs: this.three.THREE_FRAME_MS } : undefined);
     this.ready = new Promise((resolve) => {
       const timer = setTimeout(() => resolve(false), READY_TIMEOUT_MS);
       this.settleReady = (ok) => { clearTimeout(timer); resolve(ok); };
@@ -279,29 +297,67 @@ export class GeneratedCanvasSandbox {
         this.pending.delete(rid);
         resolve(r);
       };
-      const outerTimer = setTimeout(() => settle({ ok: false, error: "Sandbox unresponsive", killed: true }), OUTER_TIMEOUT_MS);
+      const outerTimer = setTimeout(() => settle({ ok: false, error: "Sandbox unresponsive", killed: true }),
+        this.three ? (msg.cmd === "load" ? this.three.THREE_LOAD_MS : this.three.THREE_FRAME_MS) + 1500 : OUTER_TIMEOUT_MS);
       this.pending.set(rid, (r) => { clearTimeout(outerTimer); settle(r); });
       iframe.contentWindow?.postMessage({ ...msg, rid }, "*");
     });
   }
 
   /** `quiet`: failing is expected (a drawing that is still being written), so nothing goes to the console. */
-  load(code: string, quiet = false): Promise<SandboxResult> { this.reported = quiet; return this.call({ cmd: "load", code }); }
-  /** Renders draw(ctx, t, authoring w, authoring h), rasterized at outWidth x outHeight. */
-  render(t: number, outWidth = this.width, outHeight = this.height): Promise<SandboxResult> {
-    const fit = Math.min(1, MAX_OUTPUT_EDGE / Math.max(outWidth, outHeight));
+  load(code: string, quiet = false): Promise<SandboxResult> {
+    this.reported = quiet;
+    if (isThreeCode(code)) return this.loadThree(code);
+    if (this.three) { this.dispose(); this.three = null; } // the sandbox held a 3D drawing before
+    return this.call({ cmd: "load", code });
+  }
+  private async loadThree(code: string): Promise<SandboxResult> {
+    const life = ++this.life;
+    const failed = (error: string): SandboxResult => ({ ok: false, error, killed: false, unavailable: true });
+    let three: typeof import("./threeSandbox"), lib: string;
+    try { three = await import("./threeSandbox"); lib = await three.threeSource(); }
+    catch (e) { return failed(e instanceof Error && e.message.startsWith("The 3D part") ? e.message : "The 3D part of the editor could not be loaded. Check the connection and try again."); }
+    if (this.life !== life) return { ok: false, error: "Sandbox disposed", killed: true };
+    if (!this.three) { if (this.iframe) this.removeIframe(); this.three = three; }
+    this.threeCode = code; this.crashes = 0;
+    return this.call({ cmd: "load", code, lib });
+  }
+  /** Renders one frame (authoring w, h), rasterized at outWidth x outHeight. */
+  async render(t: number, outWidth = this.width, outHeight = this.height): Promise<SandboxResult> {
+    const fit = Math.min(1, (this.three?.THREE_MAX_EDGE ?? MAX_OUTPUT_EDGE) / Math.max(outWidth, outHeight));
     const px = (n: number) => Math.max(1, Math.round(n * fit) || 1);
-    return this.call({ cmd: "render", t, ow: px(outWidth), oh: px(outHeight) });
+    const frame: SandboxCommand = { cmd: "render", t, ow: px(outWidth), oh: px(outHeight) };
+    const three = this.three;
+    if (!three) return this.call(frame);
+    // A stopped worker or a lost graphics context takes the scene with it: load it again and try once more.
+    // After two crashes in a row it stays off until the next load(), so it cannot keep the computer busy.
+    if (this.crashes >= 2) return { ok: false, error: three.NO_WEBGL, killed: false, unavailable: true };
+    const life = this.life, first = await this.call(frame);
+    if (first.ok) { this.crashes = 0; return first; }
+    if (!(first.killed || first.unavailable) || this.life !== life) return first;
+    this.crashes++;
+    const again = await this.call({ cmd: "load", code: this.threeCode, lib: await three.threeSource() });
+    if (!again.ok) return again;
+    const second = await this.call(frame);
+    if (second.ok) this.crashes = 0; else if (this.life === life) this.crashes++;
+    return second;
   }
 
-  dispose() {
+  private removeIframe() {
+    const f = this.iframe;
     window.removeEventListener("message", this.onMessage);
-    this.iframe?.remove();
     this.iframe = null;
     this.settleReady(false);
     for (const resolve of [...this.pending.values()]) resolve({ ok: false, error: "Sandbox disposed", killed: true });
     this.pending.clear();
+    if (!f) return;
+    if (!this.three) { f.remove(); return; }
+    // Let a 3D worker give its graphics memory back first; removing the iframe then ends it in any case.
+    f.contentWindow?.postMessage({ cmd: "free", rid: 0 }, "*");
+    setTimeout(() => f.remove(), 250);
   }
+
+  dispose() { this.life++; this.removeIframe(); }
 }
 
 /** The one way preview and export create a layer's sandbox and render its frames. */

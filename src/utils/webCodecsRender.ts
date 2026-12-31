@@ -353,17 +353,23 @@ export async function renderWithWebCodecs(params: WebCodecsRenderParams): Promis
   // sandbox as the live preview and Milestone 1/2 — never on this page/thread.
   const gcSandboxes = new Map<string, GeneratedCanvasSandbox>();
   const gcBitmaps = new GeneratedCanvasBitmapCache();
+  // 3D cannot run here (no WebGL2): stop with that sentence instead of making a video without the layer.
+  let no3d = "";
   for (const gc of generatedCanvases) {
     gcSandboxes.set(gc.id, createLayerSandbox(gc));
   }
   await Promise.all(generatedCanvases.map(async (gc) => {
     const sandbox = gcSandboxes.get(gc.id)!;
-    try { await sandbox.load(gc.code); } catch { /* render() below will keep failing harmlessly; never aborts the export */ }
+    try {
+      const r = await sandbox.load(gc.code);
+      if (!r.ok && r.unavailable) no3d = r.error;
+    } catch { /* render() below will keep failing harmlessly; never aborts the export */ }
   }));
   const getGeneratedFrame = (id: string) => gcBitmaps.get(id);
 
   try {
     for (let i = 0; i < totalFrames; i++) {
+      if (no3d) throw new Error(no3d);
       // FAIL-FAST GUARD (fixes the "VideoFrame was garbage collected without
       // being closed" warning): if the worker already died on a PRIOR
       // iteration, `workerFailure` is set here before we've had a chance to
@@ -394,6 +400,7 @@ export async function renderWithWebCodecs(params: WebCodecsRenderParams): Promis
           try {
             const r = await renderLayerFrame(sandbox, gc, localT);
             if (r.ok && r.bmp) gcBitmaps.set(gc.id, r.bmp);
+            else if (!r.ok && r.unavailable) no3d = r.error;
             // On failure (timeout/crash), deliberately keep whatever bitmap is
             // already cached (or null → placeholder) — never abort the export
             // over one bad frame.

@@ -7,6 +7,7 @@
  */
 
 import { useEffect, useRef } from "react";
+import { toast } from "react-toastify";
 import { useAppDetailsContext } from "../../context/useAppContext";
 import { CanvasEngine } from "../../utils/CanvasEngine";
 import { compositeFrame } from "../../utils/compositeFrame";
@@ -83,6 +84,8 @@ export default function CompositorCanvas({ width, height, onTimeUpdate, onEngine
         entry.sandbox.load(gc.code).then((r) => {
           entry!.loading = false;
           entry!.loadedCode = r.ok ? gc.code : null;
+          // 3D cannot run in this browser: say so once; the layer keeps its placeholder.
+          if (!r.ok && r.unavailable) toast.error(r.error, { toastId: "no-3d", autoClose: 8000 });
         });
       }
     }
@@ -113,7 +116,7 @@ export default function CompositorCanvas({ width, height, onTimeUpdate, onEngine
           if (r.ok && r.bmp) {
             gcBitmapsRef.current.set(gc.id, r.bmp);
             drawFrame();
-          }
+          } else if (!r.ok && r.unavailable) { entry.loadedCode = null; toast.error(r.error, { toastId: "no-3d", autoClose: 8000 }); }
           // On failure/timeout, deliberately keep the last-good bitmap (or the
           // placeholder, if there never was one) rather than clearing it — a single
           // bad frame must never blank out an already-visible layer.
