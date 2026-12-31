@@ -1,7 +1,10 @@
 // 3D drawings in real Chrome. No model calls, no database.
 //   PLAYWRIGHT_MODULE=.../playwright/index.mjs BASE_URL=http://localhost:3000 ONLY=sandbox node tests/ai-three.browser.mjs
 // sandbox: the real sandbox files in an empty page of the app (Three.js comes from /vendor)
+// nowebgl: the same, and the editor, in a browser without WebGL
+// camera, light, clear: a scene in the real editor: preview, trim, move, undo, save, reopen, export (needs ffmpeg)
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import ts from 'typescript';
 import { CAMERA, CLEAR, LIGHT } from './three-scenes.mjs';
@@ -31,7 +34,69 @@ async function sandboxPage(launched = browser) {
   return { page, requests };
 }
 
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+async function until(check, what, ms = 30000) { let last; const end = Date.now() + ms; while (Date.now() < end) { last = await check(); if (last === true) return; await sleep(150); } assert.fail(`${what}: ${JSON.stringify(last)}`); }
+const FLAT = "function draw(ctx,t,w,h){ctx.fillStyle='rgb(0,120,60)';ctx.fillRect(0,0,w,h);}";
+const layer = (id, code, more = {}) => ({ id, code, prompt: 'a test scene', periodSeconds: 3, x: 0, y: 0, width: 1280, height: 720, authorWidth: 640, authorHeight: 360, opacity: 1, startTime: 0, endTime: 5, animation: 'none', zIndex: 1, ...more });
+/** The editor with a fake account whose one project lives in `store`. */
+async function editor(store, launched = browser) {
+  const context = await launched.newContext({ viewport: { width: 1440, height: 900 }, acceptDownloads: true }), page = await context.newPage(); page.setDefaultTimeout(30000);
+  page.errors = []; page.on('pageerror', (e) => page.errors.push(e.message)); page.on('console', (m) => { if (m.type() === 'error' && m.text().includes('[generated-canvas]')) page.errors.push(m.text()); });
+  await page.addInitScript(() => { try { localStorage.setItem('clipflow:view', 'advanced'); sessionStorage.setItem('clipflow-guest-start-ack', '1'); } catch {} });
+  await page.route('**/api/auth/me', (r) => r.fulfill({ json: { user: { id: 'u', email: 'test@example.com', displayName: 'Test' } } }));
+  await page.route(/\/api\/projects(\/p1)?$/, (r) => {
+    const m = r.request().method(); if (m !== 'GET') { const p = r.request().postDataJSON(); store.ratio = p.aspectRatio ?? store.ratio; store.json = p.projectJson ?? store.json; }
+    const row = { id: 'p1', name: 'x', aspect_ratio: store.ratio, project_json: store.json };
+    return r.fulfill({ json: r.request().url().endsWith('p1') || m === 'POST' ? { project: row } : { projects: store.json ? [{ ...row, updated_at: '2026-12-30T10:00:00Z' }] : [] } });
+  });
+  await page.route('**/api/ai/**', (r) => r.fulfill({ json: { models: [] } }));
+  if (store.json) { await page.goto(base + '/editor?project=p1'); await page.getByTitle('Go to start', { exact: true }).waitFor(); return page; }
+  await page.goto(base + '/editor'); await page.evaluate((l) => sessionStorage.setItem('clipflow:pending-generated-canvas', JSON.stringify(l)), store.first); await page.reload();
+  const step = page.getByText('Choose a shape for your video');
+  await until(async () => { if (!await step.isVisible()) await page.getByText('Empty project', { exact: true }).click({ timeout: 2000 }).catch(() => {}); await sleep(200); return step.isVisible(); }, 'the ratio step');
+  await page.getByRole('button', { name: /^16:9/ }).click(); await page.getByRole('button', { name: 'Create Project' }).click();
+  await page.getByTitle('Go to start', { exact: true }).waitFor(); return page;
+}
+const small = (page) => page.evaluate(() => { const c = [...document.querySelectorAll('canvas')].find((c) => c.width === 1280 && c.height === 720), s = new OffscreenCanvas(160, 90), x = s.getContext('2d'); if (!c) return null; x.imageSmoothingQuality = 'high'; x.drawImage(c, 0, 0, 160, 90); return [...x.getImageData(0, 0, 160, 90).data].filter((_, i) => i % 4 < 3); });
+const exported = (file, t) => [...execFileSync('ffmpeg', ['-v', 'error', '-ss', String(t), '-i', file, '-frames:v', '1', '-vf', 'scale=160:90:flags=area', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'], { maxBuffer: 1 << 24 })];
+const apart = (a, b) => a.reduce((n, v, i) => n + Math.abs(v - b[i]), 0) / a.length;
+async function seek(page, t) { const bar = page.getByTitle('Seek', { exact: true }), b = await bar.boundingBox(); await bar.click({ position: { x: b.width * t / 5, y: b.height / 2 } }); }
+const row = (page) => page.locator('.video-generated-canvas');
+async function pull(page, x, y, dx) { await page.mouse.move(x, y); await page.mouse.down(); await page.mouse.move(x + dx / 2, y, { steps: 4 }); await page.mouse.move(x + dx, y, { steps: 4 }); await page.mouse.up(); }
+const TIMES = [0.4, 1.4, 2.4, 4.2];
+async function inEditor(name, code) {
+  const store = { first: layer('g3', code) }, page = await editor(store), mine = () => store.json?.generatedCanvases?.find((g) => g.id === 'g3');
+  await until(() => !!mine() || 'nothing saved', 'the new layer is saved');
+  if (name === 'camera') { // the same row as for a 2D drawing: trim, move, undo
+    const before = mine(); let b = await row(page).boundingBox(); await pull(page, b.x + 2, b.y + b.height / 2, b.width / 3);
+    await until(() => mine().startTime > 1 || mine().startTime, 'trimmed'); const short = mine();
+    b = await row(page).boundingBox(); await pull(page, b.x + b.width / 2, b.y + b.height / 2, -60); await until(() => mine().startTime < short.startTime - 0.1 || mine().startTime, 'moved');
+    await page.keyboard.press('Control+z'); await until(() => Math.abs(mine().startTime - short.startTime) < 0.01 || mine().startTime, 'undo the move');
+    await page.keyboard.press('Control+z'); await until(() => Math.abs(mine().startTime - before.startTime) < 0.01 || mine().startTime, 'undo the trim');
+  }
+  await page.context().close();
+  // Reopened in a new browser context, for the see-through scene with something behind it.
+  if (name === 'clear') store.json = { ...store.json, generatedCanvases: [...store.json.generatedCanvases, layer('back', FLAT, { zIndex: 9 })] };
+  const again = await editor(store); await row(again).first().waitFor();
+  const wait = again.waitForEvent('download', { timeout: 100000 }), begun = Date.now(); await again.getByRole('button', { name: 'Export', exact: true }).click();
+  const file = `${out}/${name}.mp4`; await (await wait).saveAs(file); const seconds = (Date.now() - begun) / 1000;
+  await again.getByRole('button', { name: 'Close', exact: true }).click();
+  const frames = TIMES.map((t) => exported(file, t)), gaps = [];
+  for (const [i, t] of TIMES.entries()) {
+    await seek(again, t); let gap;
+    await until(async () => { const now = await small(again); gap = now ? apart(now, frames[i]) : 99; return gap < 2.5 || gap; }, `${name}: preview and export at ${t} s`, 15000);
+    gaps.push(+gap.toFixed(2)); if (i === 1) await again.screenshot({ path: `${out}/${name}-editor.png` });
+  }
+  const moved = apart(frames[0], frames[1]); assert.ok(moved > 2 * Math.max(...gaps), `the video moves (${moved})`);
+  if (name === 'clear') for (const f of frames) assert.ok(f[0] < 12 && Math.abs(f[1] - 120) < 12 && Math.abs(f[2] - 60) < 12, `the layer behind shows through: ${f.slice(0, 3)}`);
+  console.log(`${name}: preview against export (0 to 255)`, gaps, 'movement', +moved.toFixed(1), 'export', seconds.toFixed(0) + ' s');
+  assert.deepEqual(again.errors, []); await again.context().close();
+}
+
 const sections = {
+  camera: () => inEditor('camera', CAMERA),
+  light: () => inEditor('light', LIGHT),
+  clear: () => inEditor('clear', CLEAR),
   async sandbox() {
     const { page, requests } = await sandboxPage();
     // 2D first: it must not even ask for Three.js.
@@ -96,7 +161,17 @@ const sections = {
     try {
       const { page } = await sandboxPage(plain), r = await page.evaluate((code) => once(code), CLEAR);
       assert.equal(r.ok, false); assert.equal(r.unavailable, true); assert.match(r.error, /WebGL2 is missing/);
+      // The editor says it once, stays usable, and does not export a video with a hole in it.
+      const store = { first: layer('g3', CLEAR) }, own = await editor(store, plain);
+      await own.getByText(/WebGL2 is missing/).first().waitFor(); assert.equal(await own.getByText(/WebGL2 is missing/).count(), 1); await own.screenshot({ path: `${out}/no-webgl.png` });
+      await own.getByRole('button', { name: 'Export', exact: true }).click(); await until(async () => await own.getByText(/WebGL2 is missing/).count() > 1, 'the export says why it stopped'); await own.screenshot({ path: `${out}/no-webgl-export.png` });
+      assert.equal(await row(own).count(), 1); assert.deepEqual(own.errors.filter((e) => !/WebGL2/.test(e)), []);
     } finally { await plain.close(); }
   },
 };
-try { for (const [name, run] of Object.entries(sections)) if (!only || only.includes(name)) { await run(); console.log('ok', name); } } finally { await browser.close(); }
+try {
+  for (const [name, run] of Object.entries(sections)) if (!only || only.includes(name)) await run().then(() => console.log('ok', name), async (e) => {
+    process.exitCode = 1; console.log('FAILED', name, e.message, e.stack.match(/ai-three.browser.mjs:\d+/g)?.join(' '));
+    for (const [i, p] of browser.contexts().flatMap((c) => c.pages()).entries()) await p.screenshot({ path: `${out}/failed-${name}-${i}.png` }).catch(() => {});
+  });
+} finally { await browser.close(); }
