@@ -15,6 +15,7 @@ import { useAuth } from "../../context/useAuthContext";
 import { useTheme } from "../../hooks/useTheme";
 import { aiAvailable } from "../../utils/editorView";
 import { useFileDrop } from "../../hooks/useFileDrop";
+import { useProjectPictures } from "../../hooks/useProjectPictures";
 import { pickMediaFiles, type PickedMediaFile } from "../../utils/pickMediaFiles";
 import Button from "../ui/Button";
 import {
@@ -76,6 +77,7 @@ export default function StartupScreen({ onStart, onResumeProject, resuming, resu
   useEffect(() => { setGraphicWaiting(readPendingHandoff() !== null); }, []);
 
   const [recentProjects, setRecentProjects] = useState<RecentProject[]>([]);
+  const pictures = useProjectPictures(recentProjects);
   const [loadingRecent, setLoadingRecent] = useState(false);
   const [recentError, setRecentError] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
@@ -265,9 +267,9 @@ export default function StartupScreen({ onStart, onResumeProject, resuming, resu
                       <li key={p.id} className="group relative">
                         <button onClick={() => onResumeProject(p.id)} disabled={resuming} className="block w-full text-left disabled:cursor-wait disabled:opacity-50">
                           <span className={`${card} flex items-center justify-center`}>
-                            {p.thumbnail_url
+                            {pictures[p.id] || p.thumbnail_url
                               // eslint-disable-next-line @next/next/no-img-element
-                              ? <img src={p.thumbnail_url} alt="" className="absolute inset-0 h-full w-full object-cover" />
+                              ? <img src={pictures[p.id] || p.thumbnail_url!} alt="" className="absolute inset-0 h-full w-full object-cover" />
                               : <Film size={22} className="text-ink-faint" />}
                           </span>
                           <span className="mt-2 block truncate text-[15px] font-medium text-ink-primary">{p.name}</span>

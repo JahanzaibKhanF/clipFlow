@@ -1,6 +1,6 @@
 // The Simple view in real Chrome: real editor, sandbox, undo and export. Model replies and the account are fake.
 //   PLAYWRIGHT_MODULE=.../playwright/index.mjs BASE_URL=http://localhost:3000 node tests/simple-view.browser.mjs
-// ONLY=switch,box,ask,trouble,kept,loose,files,live,phone picks sections.
+// ONLY=switch,box,ask,trouble,kept,loose,files,pictures,live,phone picks sections.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { mkdir, readFile } from 'node:fs/promises';
@@ -188,5 +188,18 @@ try {
     const other = await open({ url: base + '/editor' }); await other.getByLabel('Describe your video').waitFor(); await pick(other, [song, tall]); await other.getByLabel('Your files').getByText('tall.mp4').waitFor(); await other.screenshot({ path: `${out}/files-start.png` });
     other.ai.plan = () => ({ steps: [], say: 'What should happen?' }); await other.getByLabel('Describe your video').fill('make it nice'); await other.getByRole('button', { name: 'Start', exact: true }).click(); await other.locator('main').getByRole('status').filter({ hasText: 'What should happen?' }).waitFor();
     assert.deepEqual(other.ai.asked[0].layers.map((l) => l.kind).sort(), ['audio', 'video'], 'the files are there before the request is planned'); assert.ok(other.ai.asked[0].videoSeconds ?? other.ai.asked[0].total < 3.5); await other.screenshot({ path: `${out}/files-started.png` }); assert.deepEqual(other.errors, []);
+  }), section('pictures', async () => {
+    const page = await open(), { ai, store } = page, card = page.getByRole('list').filter({ has: page.getByTitle('Delete project') }), rows = () => page.evaluate(() => new Promise((done) => { const r = indexedDB.open('clipflow-projects', 1); r.onsuccess = () => { const q = r.result.transaction('pictures').objectStore('pictures').getAll(); q.onsuccess = () => { r.result.close(); done(q.result.map((x) => [x.key, x.value.size])); }; }; }));
+    const middle = () => card.locator('img').evaluate(async (img) => { await img.decode(); const c = document.createElement('canvas'); c.width = img.naturalWidth; c.height = img.naturalHeight; const x = c.getContext('2d'); x.drawImage(img, 0, 0); return [c.width, c.height, ...x.getImageData(c.width / 2, 8, 1, 1).data].slice(0, 5); });
+    // An empty project has no picture: the grey box stays. (A black title on black is a blank frame.)
+    ai.edit = () => [{ ...TITLE, values: { ...TITLE.values, textColor: '#000000' } }]; ai.plan = () => ({ steps: [{ kind: 'edit', doing: 'add', what: 'the title', text: 'Add the title "Hello"', words: 'Hello' }] });
+    await say(page, 'title Hello'); await page.getByText('Added the title').waitFor(); await until(() => texts(page).length === 1 || texts(page).length, 'saved'); await sleep(2500); await page.goto(base + '/editor'); await page.getByTitle('Delete project').waitFor({ state: 'attached' }); await sleep(500); assert.deepEqual([await card.locator('img').count(), await card.locator('svg.lucide-film').count(), await rows()], [0, 1, []]);
+    // A drawing makes one, small, of what the video shows.
+    await card.getByRole('button').first().click(); await box(page).waitFor(); ai.plan = () => ({ steps: [{ kind: 'draw', what: 'the ball', text: 'a ball rolling' }] }); await say(page, 'a ball rolling'); await page.getByText('Drew the ball').waitFor(); await until(async () => (await rows()).length === 1 || rows(), 'a picture is kept');
+    const [[key, size]] = await rows(); assert.equal(key, 'u p1'); assert.ok(size > 200 && size < 60000, `${size} bytes`); assert.ok(!JSON.stringify(store.json).includes('data:image'), 'nothing of it goes to the server');
+    await page.goto(base + '/editor'); await card.locator('img').waitFor(); const [w, h, ...rgb] = await middle(); assert.deepEqual([w, h], [320, 180]); assert.ok(near(rgb.join(), RED), rgb.join()); await page.screenshot({ path: `${out}/pictures.png` });
+    // Another account sees the grey box; deleting the project deletes the picture.
+    store.user = 'someone else'; await page.reload(); await page.getByTitle('Delete project').waitFor({ state: 'attached' }); await sleep(500); assert.equal(await card.locator('img').count(), 0, 'another account'); store.user = 'u'; await page.reload(); await card.locator('img').waitFor();
+    page.on('dialog', (d) => d.accept()); await page.getByTitle('Delete project').click({ force: true }); await page.getByText('Nothing here yet').waitFor(); await until(async () => (await rows()).length === 0 || rows(), 'deleted with the project'); assert.deepEqual(page.errors, []);
   })].filter(Boolean));
 } finally { await browser.close(); }

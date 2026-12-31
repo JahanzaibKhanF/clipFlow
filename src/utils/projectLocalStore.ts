@@ -43,6 +43,10 @@ const get = (name: Store, owner: string, project: string) => quietly(async () =>
 export const saveRequests = (owner: string, project: string, entries: unknown[]) => put("requests", owner, project, entries);
 export const loadRequests = (owner: string, project: string) => get("requests", owner, project);
 
+export const savePicture = (owner: string, project: string, picture: Blob) => put("pictures", owner, project, picture);
+export const loadPictures = (owner: string) => quietly(async () => (await run<Row[]>("pictures", "readonly", (s) => s.getAll()))
+  .flatMap((r) => (r.owner === owner && r.value instanceof Blob ? [{ project: r.project, picture: r.value }] : [])), []);
+
 /** The project was deleted. Its id is unique, so the account does not matter. */
 export const forgetProject = (project: string) => quietly(async () => {
   for (const name of STORES) for (const r of await run<Row[]>(name, "readonly", (s) => s.getAll())) if (r.project === project) await run(name, "readwrite", (s) => s.delete(r.key));

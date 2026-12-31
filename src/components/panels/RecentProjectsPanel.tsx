@@ -16,6 +16,7 @@
 import { useEffect, useState, MouseEvent } from "react";
 import { useAppDetailsContext } from "../../context/useAppContext";
 import { useAuth } from "../../context/useAuthContext";
+import { useProjectPictures } from "../../hooks/useProjectPictures";
 import { deleteBgRemovedForProject } from "../../utils/bgRemovedStore";
 import { forgetGoneProjects, forgetProject } from "../../utils/projectLocalStore";
 import { Clock, Trash2, RefreshCw, FolderOpen, LogIn, Plus } from "@/utils/icons";
@@ -36,6 +37,7 @@ export default function RecentProjectsPanel() {
   const { resumedProjectId, projectSaver } = useAppDetailsContext();
   const { user, promptLogin } = useAuth();
   const [projects, setProjects] = useState<RecentProject[]>([]);
+  const pictures = useProjectPictures(projects);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
@@ -146,9 +148,9 @@ export default function RecentProjectsPanel() {
                 }`}
               >
                 <div className="w-10 h-10 rounded-md bg-studio-void border border-studio-border flex items-center justify-center flex-shrink-0 overflow-hidden">
-                  {p.thumbnail_url ? (
+                  {pictures[p.id] || p.thumbnail_url ? (
                     // eslint-disable-next-line @next/next/no-img-element
-                    <img src={p.thumbnail_url} alt="" className="w-full h-full object-cover" />
+                    <img src={pictures[p.id] || p.thumbnail_url!} alt="" className="w-full h-full object-cover" />
                   ) : (
                     <FolderOpen size={15} className="text-ink-faint" />
                   )}

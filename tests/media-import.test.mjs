@@ -25,3 +25,8 @@ test('the first video decides the size in the chosen shape', () => {
   assert.deepEqual(compositionSize('original', { width: 360, height: 640 }), { width: 360, height: 640 }); assert.deepEqual(compositionSize('16:9', { width: 1080, height: 1920 }), { width: 1080, height: 608 });
   assert.deepEqual(compositionSize('9:16', { width: 0, height: 0 }), { width: 1280, height: 2276 });
 });
+test('a frame of one colour is no picture of a project', async () => {
+  const source = (await readFile('src/hooks/useProjectPictures.ts', 'utf8')).match(/export function isBlank[\s\S]*?\n}/)[0];
+  const { isBlank } = await import('data:text/javascript;base64,' + Buffer.from(ts.transpileModule(source, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext } }).outputText).toString('base64'));
+  assert.equal(isBlank([0, 0, 0, 255, 5, 5, 5, 255]), true); assert.equal(isBlank([0, 0, 0, 255, 0, 0, 0, 255, 0, 90, 0, 255]), false);
+});

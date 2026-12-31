@@ -12,6 +12,7 @@ import { CanvasEngine } from "../../utils/CanvasEngine";
 import { compositeFrame } from "../../utils/compositeFrame";
 import { createLayerSandbox, renderLayerFrame, type GeneratedCanvasSandbox } from "../../utils/ai/generatedCanvasSandbox";
 import { GeneratedCanvasBitmapCache } from "../../utils/ai/generatedCanvasBitmapCache";
+import { useKeepProjectPicture } from "../../hooks/useProjectPictures";
 import { loopPhase } from "@/app/experiments/graphics-agent/loop";
 
 interface Props {
@@ -27,7 +28,7 @@ interface Props {
 export default function CompositorCanvas({ width, height, onTimeUpdate, onEngineReady, onEnded }: Props) {
   const {
     clipsDetails, textsDetails, imagesDetails, blursDetails, shapesDetails, brushesDetails, clipEffects,
-    generatedCanvasesDetails, audioDetails, layerOrder, currentTime, fps, imageRefs, totalTime,
+    generatedCanvasesDetails, audioDetails, layerOrder, currentTime, fps, imageRefs, totalTime, resumedProjectId,
   } = useAppDetailsContext();
 
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -292,6 +293,13 @@ export default function CompositorCanvas({ width, height, onTimeUpdate, onEngine
     drawFrame();
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [textsDetails, imagesDetails, imageRefs, blursDetails, shapesDetails, brushesDetails, generatedCanvasesDetails]);
+
+  // The picture of the project in "Your projects".
+  useKeepProjectPicture(canvasRef, resumedProjectId, [clipsDetails, textsDetails, imagesDetails, blursDetails, shapesDetails, brushesDetails, generatedCanvasesDetails], () => {
+    const t = timeRef.current, now = (l: { startTime: number; endTime: number }) => t >= l.startTime && t <= l.endTime;
+    return clipsRef.current.filter((c) => !c.audioOnly && t >= c.startPosition && t <= c.endPosition).every((c) => (engineRef.current?.getVideoElement(c.id)?.readyState ?? 0) >= 2)
+      && imagesRef.current.filter(now).every((i) => !!i.src && !!imageRefsRef.current[i.id as never]) && generatedCanvasesRef.current.filter(now).every((g) => !!getGeneratedFrame(g.id));
+  });
 
   return (
     <canvas
