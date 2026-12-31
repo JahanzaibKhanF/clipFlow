@@ -16,15 +16,18 @@ export type AssistantStep =
    * Something that exists already, or a new title. `change`: AI Animate redraws a drawing. `edit`: the AI Director.
    * `adjust`: timing, size or removal of a drawing; the AI Director does not know drawings, so the page does it itself.
    */
-  | (Common & { kind: "change" | "edit" | "adjust"; doing: Doing; text: string; /** The exact words to show. */ words?: string; position?: string; layerId?: string; start?: number; seconds?: number; size?: number });
+  | (Common & { kind: "change" | "edit" | "adjust"; doing: Doing; text: string; /** The exact words to show. */ words?: string; position?: string; layerId?: string; start?: number; seconds?: number; size?: number;
+    /** Something new goes behind or in front of the layer `layerId`, which itself stays as it is. */ place?: Place });
+export type Place = "behind" | "front";
 export type Doing = "add" | "change" | "move" | "remove";
 export type AssistantPlan = { steps: AssistantStep[]; /** Instead of steps: why this cannot be done here. */ say?: string };
 /** `notDone`: parts that were undone, stopped or failed. `asked`: a question the editor asked back; the next request may answer it. */
 export type PlanHistory = { said: string; layers: string[]; notDone?: string[]; asked?: string };
-export type PlanRequest = { said: string; layers: Omit<AssistantLayer, "id">[]; history: PlanHistory[]; playhead: number; total: number };
+/** `backup`: 0 is the usual planner, 1 and 2 are the free backups. `timeoutMs`: what is left of the time for this request. */
+export type PlanRequest = { said: string; layers: Omit<AssistantLayer, "id">[]; history: PlanHistory[]; playhead: number; total: number; backup?: number; timeoutMs?: number };
 
 export const MAX_STEPS = 4, MAX_SAID = 1000, MAX_PLAN_LAYERS = 40;
-export const PLANNER = "gemini::gemini-3.5-flash-lite";
+export const PLANNER = "gemini::gemini-3.5-flash-lite", PLAN_TIMEOUT_MS = 60000;
 const DOING: Doing[] = ["add", "change", "move", "remove"];
 /** Names of AI models and their makers never belong into what a user reads. */
 export const NAMES_AI = /\b(gemini|gemma|gpt|openai|claude|anthropic|openrouter|ollama|qwen|llama|mistral|nemotron|deepseek|particle-)\S*/i;
@@ -47,7 +50,8 @@ const TASK: Record<Doing, string> = { add: "Add something new:", change: "Change
 export function instructionFor(step: LaterStep, layer?: Pick<AssistantLayer, "kind" | "name">): string {
   const quote = (s: string) => (s.includes('"') ? `\u201c${s.replace(/[\u201c\u201d]/g, "'")}\u201d` : `"${s}"`);
   return [
-    `${TASK[step.doing]} ${step.what}${layer ? ` (the existing layer of kind ${layer.kind} named ${quote(layer.name)}; it is selected)` : ""}.`,
+    step.place && layer ? `${TASK[step.doing]} ${step.what}, ${step.place === "behind" ? "behind" : "in front of"} the existing layer of kind ${layer.kind} named ${quote(layer.name)}.`
+      : `${TASK[step.doing]} ${step.what}${layer ? ` (the existing layer of kind ${layer.kind} named ${quote(layer.name)}; it is selected)` : ""}.`,
     step.text !== step.words && `Details: ${step.text}`,
     step.words && `Exact words to show: ${quote(step.words)}`,
     step.position && `Position: ${step.position}`,
@@ -62,8 +66,8 @@ type LaterStep = Exclude<AssistantStep, { kind: "draw" }>;
 /** Which tool does this step once its layer is known: drawings are redrawn or adjusted, everything else is edited. */
 export function forLayer(step: LaterStep, layer: Pick<AssistantLayer, "id" | "kind">): LaterStep {
   const drawing = layer.kind === "drawing", timed = step.start !== undefined || step.seconds !== undefined || step.size !== undefined;
-  const kind = !drawing ? "edit" : step.doing === "remove" || (step.kind !== "change" && timed) ? "adjust" : "change";
-  return { ...step, kind, what: step.what || (drawing ? "the drawing" : "the video"), layerId: layer.id, ask: undefined };
+  const kind = !drawing || step.place ? "edit" : step.doing === "remove" || (step.kind !== "change" && timed) ? "adjust" : "change";
+  return { ...step, kind, what: step.what || (step.place ? "something new" : drawing ? "the drawing" : "the video"), layerId: layer.id, ask: undefined };
 }
 
 /** The checked plan, or null when it cannot be used. Small mistakes are repaired, unknown layers are never guessed. */
@@ -92,9 +96,13 @@ export function readPlan(value: unknown, layers: AssistantLayer[]): AssistantPla
     }
     if ((s.kind !== "change" && s.kind !== "edit") || !text) return null;
     const step = { kind: s.kind as "change" | "edit", what, text, doing, start: number(s.start, 0, 3600), seconds: number(s.seconds, 0.5, 600), size: number(s.size, 0.1, 5), ...(words ? { words } : {}), ...(line(s.position, 80) ? { position: line(s.position, 80) } : {}) };
-    const only = among.length === 1 ? among[0] : !among.length && !s.ask && doing !== "add" && layers.length === 1 && (s.kind === "edit" || layers[0].kind === "drawing") ? layers[0] : undefined, target = named ?? only;
+    // "Behind" next to the name of a layer is clear enough when the planner forgot to say it in its own field.
+    const place: Place | undefined = doing !== "add" ? undefined : s.place === "behind" || s.place === "front" ? s.place : named && /\bbehind\b/i.test(`${step.position ?? ""} ${text}`) ? "behind" : undefined;
+    if (place) Object.assign(step, { kind: "edit", place });
+    const seen = layers.filter((l) => l.kind !== "audio");
+    const only = place && !named && !among.length ? (seen.length === 1 ? seen[0] : undefined) : among.length === 1 ? among[0] : !among.length && !s.ask && doing !== "add" && layers.length === 1 && (s.kind === "edit" || layers[0].kind === "drawing") ? layers[0] : undefined, target = named ?? only;
     if (target) { steps.push(forLayer(step, target)); continue; }
-    const from = among.length ? among : s.ask ? layers.filter((l) => s.kind === "edit" || l.kind === "drawing") : [];
+    const from = among.length ? among : place ? seen : s.ask ? layers.filter((l) => s.kind === "edit" || l.kind === "drawing") : [];
     steps.push({ ...step, what: what || (s.kind === "change" ? "the drawing" : "the video"), ...(from.length > 1 ? { ask: { text: question || WHICH, ids: from.map((l) => l.id).slice(0, 6) } } : {}) });
   }
   return { steps };
@@ -113,6 +121,7 @@ export const PLAN_SCHEMA = {
       kind: { type: "string", enum: ["draw", "change", "edit"] }, doing: { type: "string", enum: DOING }, what: { type: "string", description: "The thing, in at most five words." },
       text: { type: "string", description: "A complete instruction as a full sentence: what to do, to which thing, where and when. Never only the words to show." },
       words: { type: "string", description: "For anything written in the video: the exact words to show, and nothing else." }, position: { type: "string", description: "Where it goes, if the user said so." },
+      place: { type: "string", enum: ["behind", "front"], description: "Only when something new goes behind or in front of an existing layer; that layer is \"layer\"." },
       layer: { type: "string" }, ask: { type: "string" }, among: { type: "array", items: { type: "string" } },
       start: { type: "number" }, seconds: { type: "number" }, size: { type: "number" }, background: { type: "string", enum: ["scene", "none"] },
     } } },
@@ -125,7 +134,7 @@ export const PLANNER_RULES = `You plan the work of a small video editor. The use
 Kinds of steps:
 - "draw": an illustrator AI makes a NEW animated picture. "text": the subject, its movement and its setting in the user's words, complete, but without any title or caption. One step per separate picture; things that belong to one scene are ONE step. "background":"none" if it goes over existing video or pictures, "scene" if it is the scene itself. Optional "seconds" (length) and "start" (when it appears).
 - "change": the illustrator AI changes how an EXISTING layer of kind "drawing" looks or moves inside its picture (colour, shape, speed, details). "text": the change, complete.
-- "edit": an editing AI does everything else: titles and captions (always written text, never drawn), text style, position, timing, order, trimming, sound, fades, simple shapes, and removing layers. "text": one full sentence that somebody who has not read the request can follow: what to do, to which thing, with which words, where and when. Never only the words to show. Also give "words" (the exact words to show, copied letter by letter), "position" (where, as the user said it) and "start" and "seconds" if the user named a time. For example {"kind":"edit","doing":"add","what":"the title","text":"Add the title \"Good morning\" at the bottom","words":"Good morning","position":"bottom"}. Put everything about the same layer into ONE step. "doing": "add", "change", "move" or "remove". For a layer of kind "drawing" also give "start" and "seconds" (new timing), "size" (1.5 is half as big again) or "doing":"remove".
+- "edit": an editing AI does everything else: titles and captions (always written text, never drawn), text style, position, timing, order, trimming, sound, fades, simple shapes, and removing layers. "text": one full sentence that somebody who has not read the request can follow: what to do, to which thing, with which words, where and when. Never only the words to show. Also give "words" (the exact words to show, copied letter by letter), "position" (where, as the user said it) and "start" and "seconds" if the user named a time. For example {"kind":"edit","doing":"add","what":"the title","text":"Add the title \"Good morning\" at the bottom","words":"Good morning","position":"bottom"}. Put everything about the same layer into ONE step. When something NEW (a box, a line, a circle, a blur, a title) goes behind or in front of an existing layer of any kind, also a drawing: "doing":"add", "place":"behind" or "front", "layer" is the ref of that existing layer and "what" is the new thing, for example {"kind":"edit","doing":"add","what":"a dark box","text":"Add a dark box behind the title","layer":"text1","place":"behind"}. A new title that has a box around it is ONE step, because a title can have a background colour. "doing": "add", "change", "move" or "remove". For a layer of kind "drawing" also give "start" and "seconds" (new timing), "size" (1.5 is half as big again) or "doing":"remove".
 Every step has "what": the thing in at most five simple words, like "the title", to finish the sentence "Working on ...".
 Layers: "layer" is the ref of the existing layer that is meant. "it" and "that" usually mean the layers of the latest request, or the selected layer. Never invent refs. Layers of kind "image", "video" and "audio" are files the user added and are named after the file; words like "my picture", "the logo", "the clip" or "the music" mean the one of fitting kind and name, and placing, sizing, timing or loudness of such a file is an "edit" of its layer. You know only its name, kind and length, never what it shows. A step cannot use something that an earlier step of the same plan makes.
 In the latest requests, "notDone" names parts that were undone, stopped or failed: they are NOT in the video, so never treat them as done. "asked" is a question the editor asked back; if the new request answers it, plan the earlier request completed with that answer.

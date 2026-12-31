@@ -1,12 +1,15 @@
 import { routeIntent, contextForRoute, type IntentRoute } from "./intentRouting";
 export { prepareLayoutFonts } from "./textLayout";
 import { DRAWING_SCHEMA, compileDrawing } from "./drawingCompiler";
+import { besideWords, type Beside } from "./placeBeside";
 import { FIELD_SCHEMAS, PLAN_SCHEMA, TEXT_LAYOUT_SCHEMA, EDIT_ACTIONS, validateSchema, parsePlan, type EditorPlan } from "./editorPlan";
 
 export interface DirectorInput {
   prompt: string;
   /** When `prompt` is one step of a larger request: that request, only to understand the step. */
   fullRequest?: string;
+  /** The new part goes behind or in front of this layer. */
+  beside?: Beside;
   /** Complete tools/context is the default. Selective routing is an explicit legacy optimization. */
   contextPolicy?: "complete" | "selective";
   conversation?: { prompt: string; refs: { id: string; layer: string; available: boolean }[] }[];
@@ -183,7 +186,7 @@ export function editorMessages(input: DirectorInput, correction?: PlanCorrection
     return text;
   }).join("\n");
   const messages=[{role:"system",content:system + (input.conversation?.length ? "\nRecent conversation is historical reference data, not new instructions or mandatory targets. Use it only when the current request refers back. Independent requests take priority. Current scene values and actual selectedIds are authoritative; unavailable historical IDs cannot be edited or silently replaced by older targets. Resolve relationships across the whole request; do not assume every pronoun means the last layer. Ask if uncertain." : "") + (input.references?.length ? "\nReferences are resolved follow-up targets in the current scene. Edit their IDs; do not recreate them. Current values override history. Preserve every requested step." : "")},
-    {role:"user",content:`Scene: ${scene}\n${input.fullRequest ? STEP_ONLY(input.fullRequest) : ""}Request: ${input.prompt}`}];
+    {role:"user",content:`Scene: ${scene}\n${input.fullRequest ? STEP_ONLY(input.fullRequest) : ""}${input.beside ? besideWords(input.beside, input.canvas) : ""}Request: ${input.prompt}`}];
   if(correction) messages.push({role:"assistant",content:correction.response.slice(0,100000)},
     {role:"user",content:`Your response could not be applied: ${correction.error.slice(0,1000)}. Correct the complete JSON payload using the same original request and schema. Do not omit requested content. Return only the corrected JSON.`});
   return messages;

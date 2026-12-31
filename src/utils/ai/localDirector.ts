@@ -1,4 +1,5 @@
 import { abortable, DIRECTOR_TIMEOUT_MS, DIRECTOR_REPAIR_WINDOW_MS, DIRECTOR_MAX_CALLS, DIRECTOR_TIMEOUT_MESSAGE } from "./directorLimits";
+import { askWithBackup, busyReason, TRYING } from "./busyRetry";
 import { prepareLayoutFonts, parseEditorResponse, type DirectorInput } from "./editorProtocol";
 import type { EditorPlan } from "./editorPlan";
 
@@ -50,7 +51,7 @@ export class LocalDirector {
   constructor(private readonly timeoutMs = DIRECTOR_TIMEOUT_MS) {}
   dispose() { this.active?.abort(); }
 
-  async generate(input: DirectorInput & { model: string }, signal: AbortSignal, progress: (value: LocalProgress) => void, validate?: (plan: EditorPlan) => void, metrics?: (event: Record<string, unknown>) => void): Promise<EditorPlan> {
+  async generate(input: DirectorInput & { model: string }, signal: AbortSignal, progress: (value: LocalProgress) => void, validate?: (plan: EditorPlan) => void, metrics?: (event: Record<string, unknown>) => void, backup: { /** Given: a busy AI is asked once more, then these. */ models?: string[]; onBusy?: () => void } = {}): Promise<EditorPlan> {
     if (this.active) throw new Error("Please wait for the current edit to finish.");
     const controller = new AbortController(); this.active = controller;
     const cancel = () => controller.abort();
@@ -68,14 +69,17 @@ export class LocalDirector {
       metrics?.(diagnostic);
       recordDirectorMetric(diagnostic);
     };
+    let current = input.model;
     let correction: { response: string; error: string } | undefined;
     try {
       for (let attempt = 0; attempt < 2; attempt++) {
         attemptNumber = attempt + 1; lastRawResponse = "";
         if (debug) console.info(`[AI Director] Request started · ${input.model} · attempt ${attemptNumber}`);
         progress({ label: attempt ? "Checking and correcting the edit…" : "Connecting to your assistant…", preview: "" });
-        inferenceCalls++;
-        const response = await abortable(fetch("/api/ai/director", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ input, correction, model: input.model, timeoutMs: Math.max(1, timeoutMs - (performance.now() - started)) }), signal: controller.signal }), controller.signal);
+        const ask = async (model: string) => {
+          const counted = inferenceCalls++;
+          try {
+        const response = await abortable(fetch("/api/ai/director", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ input, correction, model, ...(model === input.model ? {} : { backup: true }), timeoutMs: Math.max(1, timeoutMs - (performance.now() - started)) }), signal: controller.signal }), controller.signal);
         report({ stage: "browserHeaders", elapsedMs: performance.now() - started, attempt: attemptNumber });
         if (!response.ok) throw new Error(await abortable(response.text(), controller.signal));
         if (!response.body) throw new Error("The assistant returned no response.");
@@ -109,7 +113,7 @@ export class LocalDirector {
               if (event.type === "result") {
                 result = event.text; lastRawResponse = event.text;
                 if (process.env.NODE_ENV === "development") {
-                  console.groupCollapsed(`[AI Director] ${input.model} · ${attempt ? "correction" : "initial"} response`);
+                  console.groupCollapsed(`[AI Director] ${model} · ${attempt ? "correction" : "initial"} response`);
                   console.log("Raw assistant response (before validation):", event.text);
                   console.groupEnd();
                 }
@@ -121,6 +125,13 @@ export class LocalDirector {
           }
         } finally { void reader.cancel().catch(() => {}); reader.releaseLock(); }
         if (result === undefined) throw new Error("The assistant stopped before finishing. Your scene was not changed.");
+          return result;
+          } catch (error) { inferenceCalls = counted; throw error; } // a call without an answer does not use up the correction
+        };
+        const result = !backup.models ? await ask(current) : await askWithBackup([current, ...backup.models.filter((m) => m !== current)],
+          async (model) => { const text = await ask(model); current = model; return text; }, // a correction goes to the one that answered
+          (error) => busyReason(error instanceof Error ? error.message : String(error)),
+          { signal: controller.signal, onBusy: () => { progress({ label: TRYING, preview: "" }); backup.onBusy?.(); } });
         if (controller.signal.aborted) throw new DOMException("Stopped", "AbortError");
         try {
           progress({ label: "Validating geometry, animation and native edits…", preview: "" });

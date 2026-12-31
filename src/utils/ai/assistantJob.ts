@@ -4,7 +4,9 @@
  * rules here can be tested with fake replies.
  */
 import { ERRORS, troubleOf } from "./animateJob";
-import { WHICH, forLayer, isQuestion, readPlan, readable, stepWords, type AssistantLayer, type AssistantStep, type PlanHistory, type PlanRequest } from "./assistantPlan";
+import { askWithBackup, busyReason, MAX_BACKUPS, TRYING } from "./busyRetry";
+import { COVERED } from "./placeBeside";
+import { PLAN_TIMEOUT_MS, WHICH, forLayer, isQuestion, readPlan, readable, stepWords, type AssistantLayer, type AssistantStep, type PlanHistory, type PlanRequest } from "./assistantPlan";
 
 export type StepState = "waiting" | "working" | "done" | "failed" | "stopped";
 export type WorkStep = { step: AssistantStep; state: StepState; error?: string; /** Something worth knowing about a finished step. */ note?: string; /** Layers it made or changed. */ layers: string[];
@@ -18,9 +20,10 @@ export type AssistantPorts = {
   plan(request: PlanRequest, signal: AbortSignal): Promise<{ status: number; data: any }>;
   layers(): AssistantLayer[];
   time(): { playhead: number; total: number };
-  /** `said`: the user's whole request, as background for the step. */
-  run(step: AssistantStep, signal: AbortSignal, said: string): Promise<StepResult>;
+  /** `said`: the user's whole request, as background for the step. `onBusy`: the AI is busy and is asked again. */
+  run(step: AssistantStep, signal: AbortSignal, said: string, onBusy: () => void): Promise<StepResult>;
   now?: () => number;
+  /** The short wait before a busy AI is asked again. */ pauseMs?: number;
 };
 export const BAD_PLAN = "I did not understand that well enough. Try it in other words, or ask for one thing at a time.";
 const GONE = "This layer is no longer in the video.", NOTHING = "There is no drawing to change yet. Describe a new one first.";
@@ -30,7 +33,7 @@ const UNSURE = "I am not sure what you mean here. Say it again with a little mor
 const askedBack = (message: string) => /^No edits applied\. ([\s\S]+)$/.exec(message)?.[1];
 /** Errors in simple words, without model names or technical details. */
 export function plainError(message: string): string {
-  if (Object.values(ERRORS).includes(message) || message === GONE || message === NOTHING) return message;
+  if (Object.values(ERRORS).includes(message) || message === GONE || message === COVERED || message === NOTHING) return message;
   if (/scene changed/i.test(message)) return "You changed the video while the AI was working, so this step was not used. Try again.";
   if (/daily|per[- ]day/i.test(message)) return ERRORS.daily;
   if (/429|rate limit|quota|busy|overloaded|high demand|HTTP 503/i.test(message)) return ERRORS.busy;
@@ -87,7 +90,7 @@ export function createAssistant(ports: AssistantPorts) {
       editStep(id, i, { state: "working", error: undefined, asks: undefined, step: found.step });
       set({ label: `${stepWords(found.step, false)}${steps.length > 1 ? `, step ${i + 1} of ${steps.length}` : ""}`, startedAt: now() });
       try {
-        const { layers, note, change } = await ports.run(found.step, signal, entry(id).said);
+        const { layers, note, change } = await ports.run(found.step, signal, entry(id).said, () => { if (!signal.aborted) set({ label: TRYING }); });
         editStep(id, i, { state: "done", layers, note, change, undone: false });
       } catch (e) {
         if (signal.aborted) return;
@@ -136,7 +139,18 @@ export function createAssistant(ports: AssistantPorts) {
         let reply: { status: number; data: any };
         const stopped = new Promise<null>((done) => controller.signal.addEventListener("abort", () => done(null), { once: true }));
         try {
-          const first = await Promise.race([ports.plan({ said, layers: layers.map(({ id: _id, ...l }) => l), history, ...ports.time() }, controller.signal), stopped]);
+          const began = now(), request = { said, layers: layers.map(({ id: _id, ...l }) => l), history, ...ports.time() };
+          // A busy planner is asked once more, then free backups; all of it shares the time of one request.
+          const ask = async (backup: number) => {
+            const answer = await ports.plan({ ...request, ...(backup ? { backup } : {}), timeoutMs: Math.max(1, PLAN_TIMEOUT_MS - (now() - began)) }, controller.signal);
+            const said = `${answer.data?.error ?? ""} ${answer.data?.debugUpstream?.reason ?? ""}`;
+            if (answer.status !== 200 && (backup || busyReason(said, answer.data?.code))) throw answer;
+            return answer;
+          };
+          const why = (answer: any) => (answer?.data ? busyReason(`${answer.data.error ?? ""} ${answer.data.debugUpstream?.reason ?? ""}`, answer.data.code) : null);
+          const planned = askWithBackup([0, ...Array.from({ length: MAX_BACKUPS }, (_, i) => i + 1)], ask, why, { signal: controller.signal, onBusy: () => set({ label: TRYING }), pauseMs: ports.pauseMs })
+            .catch((failed) => { if (failed?.data) return failed as typeof reply; throw failed; });
+          const first = await Promise.race([planned, stopped]);
           if (!first || controller.signal.aborted) return;
           reply = first;
         } catch { if (!controller.signal.aborted) set({ error: ERRORS.offline }); return; }

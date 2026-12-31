@@ -80,7 +80,9 @@ export function assertRequestedOutcomes(input: DirectorInput, plan: EditorPlan, 
       if (!satisfied) throw new Error(`Incomplete edit: the requested ${mute[1]} was not included. Nothing was applied. Please try again.`);
     }
   }
-  if (/\b(add|create|insert|write)\b/.test(words) && /\b(text|title)\b/.test(words) && !plan.operations.some(op => op.layer === "text" && ["add", "update"].includes(op.action))) throw new Error("Incomplete edit: the requested text was not included. Nothing was applied.");
+  // "Add a box behind the title" asks for a box: a text that only says where something goes is not itself asked for.
+  const wanted = words.replace(/\b(?:behind|beneath|under|underneath|below|above|over|around|beside|near|next to|in front of|on top of)\s+(?:(?:the|my|our|your|this|that|its|existing|selected|current|first|last)\s+)+(?:text|title)\b/g, " ");
+  if (!input.beside && /\b(add|create|insert|write)\b/.test(wanted) && /\b(text|title)\b/.test(wanted) && !plan.operations.some(op => op.layer === "text" && ["add", "update"].includes(op.action))) throw new Error("Incomplete edit: the requested text was not included. Nothing was applied.");
   for (const ref of input.references ?? []) {
     if (!plan.operations.some(op => op.targetId === ref.id)) throw new Error("Incomplete edit: the referenced layer was not edited. Nothing was applied.");
   }

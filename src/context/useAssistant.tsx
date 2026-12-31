@@ -12,6 +12,7 @@ import { animateJob } from "../utils/ai/animateBrowser";
 import { createAssistant, entriesToSave, readEntries, type Assistant, type StepResult } from "../utils/ai/assistantJob";
 import { MAX_PLAN_LAYERS, instructionFor, type AssistantLayer, type AssistantStep, type LayerKind } from "../utils/ai/assistantPlan";
 import { loadRequests, saveRequests } from "../utils/projectLocalStore";
+import { besideLayer } from "../utils/ai/layerBox";
 import { behindTitlesZ } from "../utils/zStack";
 
 /** Time for the page to show a step. Longer than the history's debounce, so that every step is an undo step of its own. */
@@ -43,12 +44,13 @@ function useAssistantJob(initialPrompt?: string, initialFiles?: PickedMediaFile[
   const engine = useEngineControls(), engineRef = useRef(engine); engineRef.current = engine;
   const director = useDirector(), layers = useGraphicLayers(), [text, setText] = useState("");
 
-  const run = async (step: AssistantStep, signal: AbortSignal, said: string): Promise<StepResult> => {
+  const run = async (step: AssistantStep, signal: AbortSignal, said: string, onBusy: () => void): Promise<StepResult> => {
     if (appRef.current.activeTemplate) throw new Error("Finish placing your template's media first. Press Advanced to do that.");
     const settled = async (result: StepResult) => { await new Promise((done) => setTimeout(done, OWN_UNDO_STEP_MS)); return result; };
     if (step.kind === "edit") {
       const layer = layersOf(appRef.current).find((l) => l.id === step.layerId);
-      return settled(await director.edit(instructionFor(step, layer), layer ? [layer.id] : [], signal, { fullRequest: said, sentence: step.text }));
+      const beside = layer && step.place ? await besideLayer(appRef.current, layer.id, layer.kind, layer.name, step.place, signal) : undefined;
+      return settled(await director.edit(instructionFor(step, layer), layer && !step.place ? [layer.id] : [], signal, { fullRequest: said, sentence: step.text, onBusy, ...(beside ? { beside } : {}) }));
     }
     const show = (at: number) => { engineRef.current.seekTo(at); engineRef.current.play(); };
     if (step.kind === "adjust") {

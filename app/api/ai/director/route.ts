@@ -29,7 +29,7 @@ export async function POST(request: Request) {
   let format: object;
   let messages: ReturnType<typeof editorMessages>;
   let sceneInput: DirectorInput;
-  let isCorrection = false;
+  let isCorrection = false, isBackup = false;
   let budgetMs = DIRECTOR_TIMEOUT_MS;
   let constructionMs = 0;
   let routing: ReturnType<typeof prepareDirectorRequest>["metrics"];
@@ -37,12 +37,12 @@ export async function POST(request: Request) {
   try {
     const raw = await request.text();
     if (raw.length > 100000) return new Response("The scene is too large.", { status: 413 });
-    const body = JSON.parse(raw) as { input: DirectorInput; correction?: PlanCorrection; model?: string; provider?: unknown; timeoutMs?: number };
+    const body = JSON.parse(raw) as { input: DirectorInput; correction?: PlanCorrection; model?: string; provider?: unknown; timeoutMs?: number; /** A free model that stands in for a busy one. */ backup?: boolean };
     if (typeof body.model !== "string" || !body.model || body.model.length > 200) throw new Error("Choose a model.");
     const selected = selection(body.model, body.provider);
     model = selected.model; providerId = selected.provider;
     sceneInput = body.input;
-    isCorrection = !!body.correction;
+    isCorrection = !!body.correction; isBackup = body.backup === true && providerId === "openrouter";
     if (typeof body.timeoutMs === "number" && Number.isFinite(body.timeoutMs)) budgetMs = Math.max(1, Math.min(DIRECTOR_TIMEOUT_MS, body.timeoutMs));
     const constructionStart = performance.now();
     const prepared = prepareDirectorRequest(body.input, body.correction);
@@ -99,7 +99,9 @@ export async function POST(request: Request) {
           const started = performance.now();
           let firstContentMs: number | undefined;
           await takeFreeSlot(providerId, model, abort.signal); // Gemini: free models only, inside the free limits
-          const response = provider.generate({ model, messages, schema: format, maxTokens: 4096, contextSize: 8192 });
+          const response = provider.generate({ model, messages, schema: format, maxTokens: 4096, contextSize: 8192,
+            // Free models that think need a limit, or they use the whole answer for it.
+            ...(isBackup ? { maxTokens: 8000, reasoning: { max_tokens: 2000 }, requireParameters: false } : {}) });
           let text = "";
           for await (const chunk of response) {
             if (chunk.type === "finish") {
