@@ -1,6 +1,6 @@
 # ClipFlow: project handover
 
-Last updated: **2026-12-30**. Start here, then read [CLAUDE.md](CLAUDE.md) (rules and key files) and the
+Last updated: **2026-12-31**. Start here, then read [CLAUDE.md](CLAUDE.md) (rules and key files) and the
 newest entry of [PROGRESS.md](PROGRESS.md). **A new session starts on the branch `feat/simple-view`**; it contains
 `fix/editor-bugs`, `feat/ai-animate`, `feat/graphics-agent-loop` and all work so far. "Current state" below is up to date. The numbered sections after
 it were written on 2026-12-04 and still describe the editor and the AI Director correctly; where they differ
@@ -25,7 +25,10 @@ It creates by code, not by generating pixels. No clipart, no fixed subjects, no 
 - **AI Animate** (`feat/ai-animate`): the same loop as a panel inside the editor, with "change it" and transparent
   backgrounds. See [docs/ai-audit/ai-animate](docs/ai-audit/ai-animate/README.md).
 - **Simple view** (`feat/simple-view`): one prompt box that plans drawings and edits and runs them step by step. "Advanced" is
-  the full editor. Only where the AI works: development, on localhost. Planning was tested with fake replies only.
+  the full editor. Only where the AI works: development, on localhost. The owner tried it with real AI; the
+  fixes of 2026-12-31 (complete instructions, loose-part check) were tested with fake replies only.
+- **Files in the prompt box** (`useMediaImport.ts`): photos, videos and music, by "+" or drag and drop. Music is a clip with `audioOnly`.
+- **Kept in this browser** (`projectLocalStore.ts`): the list of requests and a small picture per project, for the latest 20.
 - **Design**: charcoal and one accent (marigold), as tokens in `app/globals.css`. Pictures: `docs/design/simple-view/`.
 - **Saving** (`fix/editor-bugs`): `src/utils/projectSaver.ts` holds the rules. Bugs found, fixed and still open:
   [docs/ai-audit/editor-bugs](docs/ai-audit/editor-bugs/README.md).
@@ -87,13 +90,13 @@ call logs: [docs/ai-audit/graphics-gemini](docs/ai-audit/graphics-gemini/README.
 
 ## Next steps, in this order
 1. On a new computer: set it up (below), stay on `feat/simple-view`, run the unit tests, `tsc` and the browser tests.
-2. Try about 10 real requests in Simple view, and `npm run build` with the dev server stopped. Then run the "Next test"
+2. The "Exact next step" at the top of [PROGRESS.md](PROGRESS.md): real requests in Simple view, and `npm run build` with the dev server stopped. Then run the "Next test"
    of AI Animate in [PROGRESS.md](PROGRESS.md): normal against reduced thinking, then Best and "Change".
    At most 12 writer calls, after the daily limit has reset (about 13:00 Pakistan time).
 3. Check by hand what the bug check could not test (real Google sign-in, uploads, phone), then merge
    when the owner says so (`feat/simple-view` contains everything).
 4. Forgotten password and confirming addresses: planned in [docs/plans/account-emails.md](docs/plans/account-emails.md).
-5. Photo and video upload.
+5. Cloud upload of the user's files (now they stay on the device; another computer has to pick them again).
 6. 3D with Three.js.
 7. Live site with login and limits.
 

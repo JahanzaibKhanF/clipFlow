@@ -1,4 +1,37 @@
-## 2026-12-30: One prompt box, Simple view, new design (branch `feat/simple-view`, from `fix/editor-bugs`). Continue here
+## 2026-12-31: Fixes after the first real test, files, project pictures (branch `feat/simple-view`). Continue here
+
+All four parts are finished and pushed. Only fake AI replies, cost $0. Real database and Cloudinary not used.
+- **Prompt box.** The AI Director now always gets a complete instruction (`instructionFor` in `assistantPlan.ts`) and the full request
+  as background. Its questions are shown as questions, never as an error. Undone steps say "Undone", also for the planner; redo clears it.
+  The list survives a reload. The preview keeps its size.
+- **Loose parts.** The blind check also asks for detached or misplaced parts. If there are any, one small repair is made and kept only
+  if the comparison finds it better. The first drawing is shown meanwhile. Drawing and repair are one undo step.
+- **Files.** "+" or drag and drop, in the prompt box and on the start page: photos, videos, music. They stay on the device; the planner
+  gets name, kind and length. Music is new: a clip with `audioOnly`, so trimming, volume, saving and export work as for a video.
+- **Project pictures** in both project lists, renewed 1.5 s after a change; without one the grey box stays.
+
+Choices made without asking:
+- Requests and pictures are kept for the latest 20 projects per browser (`projectLocalStore.ts`), at most 20 requests each, only for
+  signed-in accounts and saved projects.
+- Music is cut to the length of the video. Added first, to an empty project, it keeps its full length and the video is that long.
+- Through the prompt box files are added whole and centred, and a video does not change the shape of a project that has content.
+  The Media panel places files as before, but accepts music now, on the live site too.
+- "+" is off while a request is being worked on. A browser that needs the FFmpeg export refuses music with a clear message.
+
+Tests: 280 unit tests and `tsc`; every browser suite with fake replies passed. With too many suites side by side (load 21 on 4 cores) some
+timed out; alone they pass. Run at most two at a time.
+
+Not tested: real AI with the new planner rules and the loose-part check, `npm run build`, real phones, Firefox and Safari.
+Seen, not tested: "add a box behind the title" might be refused, because `assertRequestedOutcomes` may expect a text edit.
+
+**Exact next step:** pull `feat/simple-view`, start the dev server, sign in, and type "a red fish swimming, with the title Hello on top".
+Both steps must finish. Then add a logo with "+" and type "put my logo in the corner". After that:
+1. About 8 more real requests; note wrong plans (`PLANNER_RULES`) and whether the loose-part check finds real faults or invents some
+   (`review/route.ts`). A drawing uses 1 to 3 writer calls, of 20 per model and day.
+2. Stop the dev server and run `npm run build` once.
+3. The owner's to-dos of `fix/editor-bugs` (below) are still open: the SQL file, checks by hand, the email service.
+
+## 2026-12-30: One prompt box, Simple view, new design (branch `feat/simple-view`, from `fix/editor-bugs`)
 
 All three parts are finished. No live AI calls, cost $0. Real database and Cloudinary not used.
 - **Simple view** (default where the AI works): preview, one prompt box, Play, Undo, Export. "Advanced" shows every panel.
@@ -15,7 +48,6 @@ Choices made without asking:
 - A template that needs footage opens in Advanced, a start-page prompt in Simple; neither changes the remembered view.
 - New drawings start at 0 s unless a time is named, and lie behind titles. A second drawing gets no background.
 - Gemini calls of the AI Director now count towards the free limits too; Gemini models that are not free are refused.
-- The list of requests in Simple view is kept until the page is reloaded.
 - Timeline clips are grey and told apart by name and icon. New shapes are marigold. Colours inside templates, and the
   colours a user can pick, are content and were mostly kept.
 - On the live site there is no AI, so there is no Simple view and no prompt box there; the new design does show.

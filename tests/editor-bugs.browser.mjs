@@ -2,7 +2,7 @@
 // database. Never run it against a server that has real keys; the first check below refuses that.
 //   1. PORT=3199 PGLITE_MODULE=... node tests/support/fake-db.mjs
 //   2. In a copy of the app WITHOUT any .env file: DATABASE_URL=postgresql://t:t@db.test.invalid/t JWT_SECRET=test ADMIN_PASSWORD=test-admin
-//      CLOUDINARY_CLOUD_NAME=fake CLOUDINARY_API_KEY=fake CLOUDINARY_API_SECRET=fake GOOGLE_CLIENT_ID=fake GOOGLE_CLIENT_SECRET=fake
+//      CLOUDINARY_CLOUD_NAME=fake CLOUDINARY_API_KEY=fake CLOUDINARY_API_SECRET=fake GOOGLE_CLIENT_ID=fake GOOGLE_CLIENT_SECRET=fake FAKE_GOOGLE_PROFILE='{}'
 //      NODE_OPTIONS="--import <repo>/tests/support/fake-services.mjs" npx next dev -p 3100
 //   3. BASE_URL=http://localhost:3100 PLAYWRIGHT_MODULE=... node tests/editor-bugs.browser.mjs
 // ONLY=api,google,... picks sections. One run at a time: "limits" and "notable" change things for the whole database.
