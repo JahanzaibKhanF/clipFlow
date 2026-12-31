@@ -1,7 +1,7 @@
 # ClipFlow: project handover
 
 Last updated: **2026-12-31**. Start here, then read [CLAUDE.md](CLAUDE.md) (rules and key files) and the
-newest entry of [PROGRESS.md](PROGRESS.md). **A new session starts on the branch `feat/3d`**; it contains `feat/simple-view`,
+newest entry of [PROGRESS.md](PROGRESS.md). **A new session starts on the branch `feat/3d`, the newest one**; it contains `feat/simple-view`,
 `fix/editor-bugs`, `feat/ai-animate`, `feat/graphics-agent-loop` and all work so far. "Current state" below is up to date. The numbered sections after
 it were written on 2026-12-04 and still describe the editor and the AI Director correctly; where they differ
 from "Current state", this part wins.
@@ -15,6 +15,9 @@ renders it in a sandbox, looks at the frames, fixes what is wrong, and hands ove
 It creates by code, not by generating pixels. No clipart, no fixed subjects, no prompt-specific rules.
 
 ## What works
+- **With real AI, confirmed by the owner:** flat drawings, titles, changes of a drawing, a box behind a title, a 3D planet with a moving camera.
+- **Not tested:** `npm run build` on `feat/3d`; with real AI: "make it 3D", changes of a 3D drawing, backups of a busy AI, repair of loose parts; real phones, Firefox, Safari.
+- **Project limit** (`projectRoom.ts`, `ProjectLimitDialog.tsx`): with all 3 projects used, the user is asked before AI work starts, and again if saving is refused: delete a chosen project or go on without saving.
 - **Graphics loop** (`src/utils/ai/graphicsLoop.ts`): three different first drawings, a blind check of each
   (the reviewer is not told the request), a ranking in random order, then at most three small fixes. A fix is
   kept only if a comparison finds it clearly better twice, with the order swapped.
@@ -26,11 +29,11 @@ It creates by code, not by generating pixels. No clipart, no fixed subjects, no 
   backgrounds. See [docs/ai-audit/ai-animate](docs/ai-audit/ai-animate/README.md).
 - **Simple view** (`feat/simple-view`): one prompt box that plans drawings and edits and runs them step by step. "Advanced" is
   the full editor. Only where the AI works: development, on localhost. The owner tried it with real AI, with
-  success; backups for a busy AI and "behind / in front of" were tested with fake replies only.
+  success; backups for a busy AI were tested with fake replies only.
 - **Busy AI** (`busyRetry.ts`): the planner and edit steps wait, ask once more, then use free OpenRouter models. Needs `OPENROUTER_API_KEY`
   and `:free` names in `OPENROUTER_MODELS`. **New shapes behind or in front of a layer**: `placeBeside.ts`, `layerBox.ts`.
 - **3D** (`feat/3d`, `threeSandbox.ts`): the AI writes Three.js code; preview, trim, undo, save, reopen and export work as for flat drawings.
-  Tested with hand-written scenes and fake replies only. Exact next step: the top entry of [PROGRESS.md](PROGRESS.md).
+  The owner made a 3D planet with real AI on a real graphics card, with success. Exact next steps: the top entry of [PROGRESS.md](PROGRESS.md).
 - **Files in the prompt box** (`useMediaImport.ts`): photos, videos and music, by "+" or drag and drop. Music is a clip with `audioOnly`.
 - **Kept in this browser** (`projectLocalStore.ts`, `startDraft.ts`): words not sent yet, the list of requests and a small picture per project, for the latest 20.
 - **Design**: charcoal and one accent (marigold), as tokens in `app/globals.css`. Pictures: `docs/design/simple-view/`.
@@ -93,15 +96,15 @@ call logs: [docs/ai-audit/graphics-gemini](docs/ai-audit/graphics-gemini/README.
 6. Each request was run once. The scores say nothing yet about how steady the results are.
 
 ## Next steps, in this order
-1. On a new computer: set it up (below), stay on `feat/simple-view`, run the unit tests, `tsc` and the browser tests.
-2. The "Exact next step" at the top of [PROGRESS.md](PROGRESS.md): real requests in Simple view, and `npm run build` with the dev server stopped. Then run the "Next test"
+1. On a new computer: set it up (below), stay on `feat/3d`, run the unit tests, `tsc` and the browser tests.
+2. The "Exact next steps" at the top of [PROGRESS.md](PROGRESS.md): real requests in Simple view, and `npm run build` with the dev server stopped. Then run the "Next test"
    of AI Animate in [PROGRESS.md](PROGRESS.md): normal against reduced thinking, then Best and "Change".
    At most 12 writer calls, after the daily limit has reset (about 13:00 Pakistan time).
 3. Check by hand what the bug check could not test (real Google sign-in, uploads, phone), then merge
-   when the owner says so (`feat/simple-view` contains everything).
+   when the owner says so (`feat/3d` contains everything).
 4. Forgotten password and confirming addresses: planned in [docs/plans/account-emails.md](docs/plans/account-emails.md).
 5. Cloud upload of the user's files (now they stay on the device; another computer has to pick them again).
-6. 3D with Three.js.
+6. 3D: more real requests, then better scenes (`CRAFT_3D`).
 7. Live site with login and limits.
 
 Smaller ideas for the drawing loop: give the reviewer measured movement next to the pictures
@@ -113,7 +116,8 @@ accepted or rejected live. Nothing is merged; a push to `main` deploys the live 
 | --- | --- | --- |
 | `main` | 1a55d67 | Live site |
 | `feat/graphics-agent-loop` | newest | Base of the current work |
-| `feat/simple-view` | newest | **Start here.** One prompt box, Simple view, new design, built on `fix/editor-bugs` |
+| `feat/3d` | newest | **Start here.** AI-written 3D and the project limit dialog, built on `feat/simple-view` |
+| `feat/simple-view` | a1bc2db | One prompt box, Simple view, new design, built on `fix/editor-bugs` |
 | `fix/editor-bugs` | newest | Bug fixes and export storage, built on `feat/ai-animate` |
 | `feat/ai-animate` | d616e10 | AI Animate panel, built on the loop branch |
 | `feat/graphics-agent-m3` | e9e718e | Timeline layer. Contained in the loop branch |
@@ -128,7 +132,7 @@ accepted or rejected live. Nothing is merged; a push to `main` deploys the live 
 2. Get the code. A plain clone brings every pushed branch:
    ```sh
    git clone https://github.com/JahanzaibKhanF/clipFlow.git && cd clipFlow
-   git switch feat/simple-view             # contains fix/editor-bugs, feat/ai-animate and feat/graphics-agent-loop
+   git switch feat/3d                      # contains feat/simple-view, fix/editor-bugs, feat/ai-animate and feat/graphics-agent-loop
    npm ci
    ```
 3. Create `.env.development.local` in the project folder. It is ignored by Git and must stay that way. Names:

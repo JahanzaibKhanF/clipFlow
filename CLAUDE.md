@@ -37,8 +37,8 @@ prompt-specific rules.
 | --- | --- | --- | --- |
 | `main` | 1a55d67 | Same as the live site. A push to main deploys it | Editor, AI Director, providers |
 | `feat/graphics-agent-loop` | newest | Current base: Gemini, best of 3, accept or reject fixes | The whole loop |
-| `feat/3d` | newest | Newest work, from `feat/simple-view`: AI-written Three.js as a timeline layer | Everything |
-| `feat/simple-view` | newest | From `fix/editor-bugs`: Simple view, one prompt box, files, project pictures, new design | Everything |
+| `feat/3d` | newest | THE NEWEST: start here. From `feat/simple-view`: AI-written Three.js as a timeline layer, project limit dialog | Everything |
+| `feat/simple-view` | a1bc2db | Contained in `feat/3d`. From `fix/editor-bugs`: Simple view, one prompt box, files, project pictures, new design | Everything |
 | `fix/editor-bugs` | newest | From `feat/ai-animate`: saving, media, export fixes, export storage | Everything |
 | `feat/ai-animate` | d616e10 | From the loop branch: "AI Animate" panel inside the editor | Panel, job store, export fix |
 | `feat/graphics-agent-m3` | e9e718e | Works. Contained in the loop branch | Sandbox, canvas-code layer, preview, export |
@@ -104,6 +104,8 @@ Timeline layer
 
 Saving and storage
 - `src/utils/projectSaver.ts`: when and how a project is saved (no React); `useProjectAutosave.ts` connects it
+- `src/utils/projectRoom.ts` (`useProjectRoom.ts`, `ProjectLimitDialog.tsx`): all projects of the account are used: asked before AI work and when
+  saving is refused. Every new way to start AI work must call `useRoomForWork` first. Never delete a project the user did not pick and confirm
 - `src/utils/recentVideosStore.ts`: exported videos in the browser, at most 5; never remove one the user was not told about
 - `src/utils/projectLocalStore.ts`: requests and small pictures per account and project, only in this browser, latest 20;
   `src/hooks/useProjectPictures.ts` takes and shows the pictures
@@ -136,6 +138,7 @@ Providers
 - Plan live calls and count them, failed ones too. The free tiers stop with HTTP 429.
 - Export: drawings use two temporal layers and frequent keyframes (`drawn` in `videoCodecSelect.ts`), because the
   software H.264 encoder leaves specks. Footage-only exports are unchanged. See `docs/ai-audit/ai-animate/README.md`.
+- With real AI the owner confirmed: flat drawings, titles, changes, a box behind a title, a 3D planet. Not tested: see the top of PROGRESS.md.
 - Valid code or JSON is not a good picture. Look at the rendered frames before judging.
 
 ## Tests
@@ -153,7 +156,7 @@ BASE_URL=http://localhost:3000 node tests/ai-generated-canvas.browser.mjs
 ```
 - `ONLY=core,portrait,errors,stacking,authoring` picks sections. All five pass. Run at most two suites side by side: under more load they time out.
 - `tests/ai-animate.browser.mjs`: `ONLY=flow,change,errors,mobile,transparent,live,video,specks`. Fake replies.
-- `simple-view.browser.mjs` (`ONLY=switch,box,ask,trouble,busy,lost,beside,kept,loose,files,pictures,live,phone`) and `design.browser.mjs` (`ONLY=desktop,phone,light,phone-light`,
+- `simple-view.browser.mjs` (`ONLY=switch,box,ask,trouble,busy,lost,room,beside,kept,loose,files,pictures,live,phone`) and `design.browser.mjs` (`ONLY=desktop,phone,light,phone-light`,
   `OUT_DIR=docs/design/simple-view` renews the pictures): fake replies only.
 - `ai-three.browser.mjs` (`ONLY=sandbox,nowebgl,prompt,camera,light,clear`): 3D; run `camera` and `light` one after the other. The scenes in `three-scenes.mjs` exist only for tests.
 - `editor-bugs.browser.mjs`: accounts, saving, media, export, storage on a fake database. Its header says how to start it.

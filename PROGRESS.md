@@ -1,7 +1,38 @@
-## 2026-12-31, third round: first 3D test (branch `feat/3d`, from `feat/simple-view`). Continue here
+## 2026-12-31, fourth round: project limit, handover for home (branch `feat/3d`, the newest). Continue here
+
+**Works with real AI, confirmed by the owner:** flat drawings, titles, changes of a drawing, a box behind a title, and 3D: "a rotating planet with
+rings in space, in 3D, the camera slowly moves around it" gave a beautiful scene on a real graphics card.
+
+**New: project limit.** The owner's account had its 3 projects. The AI worked 4 minutes, and only then saving was refused. Now:
+- Before AI work starts in an unsaved project (prompt box, AI Animate, AI Director), a dialog lists the old projects with picture and date. The user
+  deletes one (after a second, clear question), goes on without saving, or cancels. Cancel keeps the words in the box; no AI call is made.
+- If saving is refused later, the same dialog opens. After deleting, the open work is saved at once.
+- "Continue without saving" is asked once. The header then says "Not saved: project limit"; a click opens the choice again.
+- Nothing is deleted without a pick and a confirmation. If the list cannot be read, the work simply starts.
+- Files: `projectRoom.ts` (rules), `useProjectRoom.ts`, `ProjectLimitDialog.tsx`. The limit itself (3) is unchanged, in `app/api/projects/route.ts`.
+
+Tests, all with fake replies, cost $0, no live AI call here: 306 unit tests, `tsc`; all 17 sections of `editor-bugs` one after the other on a throwaway
+database, with the new section `room`; from `simple-view` `switch, box, lost, room`; `ai-animate` `flow, change`; `ai-three` `prompt`. No old check was changed.
+`editor-bugs` needed no fix in the app. `google` failed once because `FAKE_GOOGLE_PROFILE='{}'` was missing when the test server was started.
+
+**Not tested:** `npm run build` on this branch; real AI for "make it 3D" on a flat drawing, for changing a 3D drawing, for the backups of a busy AI and
+for the repair of loose parts; export of an AI-made 3D scene compared by eye; the project limit with the real account; real phones, Firefox, Safari.
+
+**Exact next steps at home:**
+1. `git fetch`, `git switch feat/3d`, `git pull`. Use an own `node_modules` (`npm install`) and copy `.env.development.local` by hand; it is not in git.
+2. `npx tsc --noEmit` and `node --test tests/*.test.mjs`. Then, with the dev server stopped, `npm run build` once.
+3. Start the dev server and sign in. With 3 projects in the account, ask for a drawing: the dialog must come before the AI starts. Delete one that you
+   do not need, and check that the new project is saved.
+4. Open a 3D scene, say "make the rings blue", then Undo. Export it and compare the video with the preview.
+5. Make a flat drawing, then "make it 3D". Then a request without any 3D words: it must stay flat (`dimension` in `PLANNER_RULES`, `assistantPlan.ts`).
+6. Two or three more 3D requests. Poor or dark scenes: change `CRAFT_3D` in `graphics-agent/shared.ts`. Refused code: the details in AI Animate name the limit.
+7. Still open from before: the steps of the second round below, and the owner's to-dos of `fix/editor-bugs` (the SQL file, checks by hand, the email service).
+8. Merge only when the owner says so: a push to `main` deploys the live site.
+
+## 2026-12-31, third round: first 3D test (branch `feat/3d`, from `feat/simple-view`)
 
 The AI can write Three.js code, and the result is the same kind of timeline layer as a flat drawing. All three parts are finished and pushed.
-Only fake AI replies, cost $0; **no real AI has written a 3D scene yet**. Real database and Cloudinary not used.
+Only fake AI replies, cost $0; no real AI had written a 3D scene at that time. Real database and Cloudinary not used.
 - **Before it, on `feat/simple-view`:** a box behind a title is centred on the letters (`measureTextInk`), commit a1bc2db.
 - **Sandbox** (`threeSandbox.ts`). Code with `function build(THREE, w, h)` returning `{ scene, camera, update }` is 3D; this is the only mark, layers
   have no new field. Same iframe, same content policy, another worker. Three.js 0.188.0 is one committed file,
@@ -20,14 +51,7 @@ Tests: 301 unit tests and `tsc`; all sections of `ai-three`, `ai-animate`, `ai-g
 export differ by about 1 of 255, also after save and reopen. Not run: `editor-bugs.browser.mjs`, `npm run build`. Not tested: real AI, a real
 graphics card (the test browser calculates 3D on the processor, so its times say nothing), phones, Firefox and Safari.
 
-**Exact next step (home computer):** `git fetch`, `git switch feat/3d`. No `npm install` is needed to run it. Start the dev server, sign in, then:
-1. "a 3D glass bottle on a wooden table, the camera moves around it". Look at the frames: light, shadows, does it stay in view, does the loop close?
-2. "make it green", then Undo. Then export and compare with the preview.
-3. A normal request without 3D words. It must stay flat; if not, adjust the `dimension` sentence in `PLANNER_RULES` (`assistantPlan.ts`).
-4. A flat drawing, then "make it 3D".
-5. If scenes look poor or dark, change `CRAFT_3D`. If code is refused often, read the error in the details of AI Animate: it names the limit.
-6. Stop the dev server and run `npm run build` once.
-The list of the second round below is also still open.
+The next steps are in the fourth round above.
 
 ## 2026-12-31, second round: busy AI, lost words, shapes behind a layer (branch `feat/simple-view`)
 
