@@ -40,8 +40,15 @@ const put = (name: Store, owner: string, project: string, value: unknown) => qui
 }, undefined);
 const get = (name: Store, owner: string, project: string) => quietly(async () => (await run<Row | undefined>(name, "readonly", (s) => s.get(keyOf(owner, project))))?.value, undefined);
 
-export const saveRequests = (owner: string, project: string, entries: unknown[]) => put("requests", owner, project, entries);
-export const loadRequests = (owner: string, project: string) => get("requests", owner, project);
+/** `text`: what is still in the prompt box. `added`: the line that names the files added for it. */
+export type KeptRequests = { entries: unknown; text: string; added: string };
+/** Rows from before the words were kept are only the list. */
+export const readKept = (value: unknown): KeptRequests => {
+  const v = (Array.isArray(value) ? { entries: value } : value ?? {}) as Partial<KeptRequests>;
+  return { entries: v.entries, text: typeof v.text === "string" ? v.text.slice(0, 1000) : "", added: typeof v.added === "string" ? v.added.slice(0, 300) : "" };
+};
+export const saveRequests = (owner: string, project: string, kept: KeptRequests) => put("requests", owner, project, kept);
+export const loadRequests = async (owner: string, project: string) => readKept(await get("requests", owner, project));
 
 export const savePicture = (owner: string, project: string, picture: Blob) => put("pictures", owner, project, picture);
 export const loadPictures = (owner: string) => quietly(async () => (await run<Row[]>("pictures", "readonly", (s) => s.getAll()))

@@ -9,6 +9,7 @@ import { useEffect, useRef, useState, MouseEvent } from "react";
 import { AspectRatio } from "../../types/types";
 import { TEMPLATES, Template } from "../../utils/templates";
 import { deleteBgRemovedForProject } from "../../utils/bgRemovedStore";
+import { loadStart } from "../../utils/startDraft";
 import { forgetGoneProjects, forgetProject } from "../../utils/projectLocalStore";
 import { readPendingHandoff } from "../../utils/ai/generatedCanvasHandoff";
 import { useAuth } from "../../context/useAuthContext";
@@ -69,6 +70,16 @@ export default function StartupScreen({ onStart, onResumeProject, resuming, resu
   const [prompt, setPrompt] = useState("");
   const [files, setFiles] = useState<PickedMediaFile[]>([]);
   const [shape, setShape] = useState<AspectRatio>("16:9");
+  const owner = user?.id ?? "";
+  useEffect(() => {
+    if (checkingSession) return;
+    let current = true;
+    void loadStart(owner).then((draft) => {
+      if (!current || !draft) return;
+      setPrompt((now) => now || draft.text); setFiles((now) => (now.length ? now : draft.files)); setShape(draft.shape);
+    });
+    return () => { current = false; };
+  }, [checkingSession, owner]);
   const [allProjects, setAllProjects] = useState(false);
   const [selAspect, setSelAspect] = useState<AspectRatio | null>(null);
   const [closing, setClosing] = useState(false);

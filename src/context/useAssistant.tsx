@@ -12,6 +12,7 @@ import { animateJob } from "../utils/ai/animateBrowser";
 import { createAssistant, entriesToSave, readEntries, type Assistant, type StepResult } from "../utils/ai/assistantJob";
 import { MAX_PLAN_LAYERS, instructionFor, type AssistantLayer, type AssistantStep, type LayerKind } from "../utils/ai/assistantPlan";
 import { loadRequests, saveRequests } from "../utils/projectLocalStore";
+import { dropStart, retypeStart } from "../utils/startDraft";
 import { besideLayer } from "../utils/ai/layerBox";
 import { behindTitlesZ } from "../utils/zStack";
 
@@ -42,7 +43,7 @@ function layersOf(app: AppContextType): AssistantLayer[] {
 function useAssistantJob(initialPrompt?: string, initialFiles?: PickedMediaFile[]) {
   const app = useAppDetailsContext(), appRef = useRef(app); appRef.current = app;
   const engine = useEngineControls(), engineRef = useRef(engine); engineRef.current = engine;
-  const director = useDirector(), layers = useGraphicLayers(), [text, setText] = useState("");
+  const director = useDirector(), layers = useGraphicLayers(), [text, setText] = useState(""), [added, setAdded] = useState("");
 
   const run = async (step: AssistantStep, signal: AbortSignal, said: string, onBusy: () => void): Promise<StepResult> => {
     if (appRef.current.activeTemplate) throw new Error("Finish placing your template's media first. Press Advanced to do that.");
@@ -109,18 +110,28 @@ function useAssistantJob(initialPrompt?: string, initialFiles?: PickedMediaFile[
   const { undoneChanges } = app;
   useEffect(() => { assistant.markUndone(undoneChanges); }, [assistant, undoneChanges, state.entries]);
 
-  // The list belongs to a saved project and an account, and stays in this browser.
+  // The list, and words not sent yet, belong to a saved project and an account, and stay in this browser.
   const owner = useAuth().user?.id, project = app.resumedProjectId, place = owner && project ? `${owner} ${project}` : "", [loaded, setLoaded] = useState("");
   useEffect(() => {
     if (!owner || !project) return;
     let current = true;
-    void loadRequests(owner, project).then((saved) => { if (current) { assistant.restore(readEntries(saved)); setLoaded(`${owner} ${project}`); } });
+    void loadRequests(owner, project).then((saved) => {
+      if (!current) return;
+      assistant.restore(readEntries(saved.entries)); setLoaded(`${owner} ${project}`);
+      if (saved.text) { setText((now) => now || saved.text); setAdded((now) => now || saved.added); }
+    });
     return () => { current = false; };
   }, [assistant, owner, project]);
-  useEffect(() => { if (owner && project && loaded === place && state.entries.length) void saveRequests(owner, project, entriesToSave(state.entries)); }, [owner, project, place, loaded, state.entries]);
+  const kept = useRef(""), typed = useRef(false);
+  useEffect(() => {
+    if (!place || loaded !== place) { typed.current ||= !!text; if (typed.current) retypeStart(text); return; }
+    // From here on a reload opens the project itself, not the start page.
+    if (!state.entries.length && !text && kept.current !== place) { void dropStart(); return; }
+    kept.current = place; void saveRequests(owner!, project!, { entries: entriesToSave(state.entries), text, added: text ? added : "" }).then(dropStart);
+  }, [owner, project, place, loaded, state.entries, text, added]);
 
   // Files become normal layers in this browser. The planner gets only their names, kinds and lengths (see layersOf).
-  const importFiles = useMediaImport(), [adding, setAdding] = useState(false), [added, setAdded] = useState(""), canAdd = !state.busy && !adding && !app.activeTemplate;
+  const importFiles = useMediaImport(), [adding, setAdding] = useState(false), canAdd = !state.busy && !adding && !app.activeTemplate;
   const addFiles = async (files: PickedMediaFile[]) => {
     if (!files.length) return;
     setAdding(true); setAdded("");
@@ -131,12 +142,15 @@ function useAssistantJob(initialPrompt?: string, initialFiles?: PickedMediaFile[
     } finally { setAdding(false); }
   };
 
-  const send = () => { const said = text.trim(); setAdded(""); return assistant.send(said, () => setText((now) => (now.trim() === said ? "" : now))); };
+  /** The words and the names of the added files stay in the box until the request became a plan. */
+  const ask = (said: string) => assistant.send(said, () => { setText((now) => (now.trim() === said ? "" : now)); setAdded(""); void dropStart(); });
+  const send = () => ask(text.trim());
   // What was typed on the start page, sent once, as soon as the size of the video is known.
   const started = useRef(false), ready = app.containerDimenions.width > 0;
   useEffect(() => { if (!ready || started.current || !(initialPrompt || initialFiles?.length)) return;
     started.current = true;
-    void (async () => { await addFiles(initialFiles ?? []); if (initialPrompt) { setAdded(""); void assistant.send(initialPrompt); } })();
+    if (initialPrompt) setText(initialPrompt);
+    void (async () => { await addFiles(initialFiles ?? []); if (initialPrompt) void ask(initialPrompt); })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [initialPrompt, initialFiles, ready, assistant]);
   const { cancel, answer, retry } = assistant;

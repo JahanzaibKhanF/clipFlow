@@ -14,6 +14,7 @@ import { Template, templateDuration } from "@/utils/templates";
 import { aspectRatioDimensions } from "@/utils/aspectRatios";
 import { allLayerZs, frontmostZ } from "@/utils/zStack";
 import type { PickedMediaFile } from "@/utils/pickMediaFiles";
+import { dropStart, keepStart } from "@/utils/startDraft";
 import { restoreProjectMedia } from "@/utils/restoreProjectMedia";
 import { restoreGeneratedCanvases, readPendingHandoff, clearPendingHandoff, fitToComposition, mergeHandoff } from "@/utils/ai/generatedCanvasHandoff";
 
@@ -232,6 +233,8 @@ function ClipFlowAppInner() {
               setTemplate(tpl);
               setPrompt(said);
               setFiles(added);
+              // A reload before the request became a plan shows the start page with the same words and files.
+              void (said ? keepStart(user?.id ?? "", { text: said, shape: aspect, files: added ?? [] }) : dropStart());
               setInitialAspect(tpl ? tpl.aspectRatio : aspect);
               if (searchParams.get("project")) router.replace("/editor", { scroll: false });
             }}

@@ -53,7 +53,7 @@ test('the right tool for a layer: drawings are redrawn or adjusted, the rest is 
 /** An assistant whose plans and steps are given by the test. */
 function setup(plans, { layers = [D1, D2, T1], run = async () => ({ layers: [] }) } = {}) {
   const asked = [], done = [], project = { layers };
-  const a = createAssistant({ layers: () => project.layers, time: () => ({ playhead: 1, total: 5 }), plan: async (r) => { asked.push(r); const p = plans.shift(); return p.status ? p : { status: 200, data: { plan: p } }; }, run: async (step, signal, said) => { const r = await run(step, signal, done.length, said); done.push(step); return r; } });
+  const a = createAssistant({ pauseMs: 1, layers: () => project.layers, time: () => ({ playhead: 1, total: 5 }), plan: async (r) => { asked.push(r); const p = plans.shift(); return p.status ? p : { status: 200, data: { plan: p } }; }, run: async (step, signal, said) => { const r = await run(step, signal, done.length, said); done.push(step); return r; } });
   return { a, asked, done, project, last: () => a.get().entries.at(-1), states: () => a.get().entries.at(-1).steps.map((s) => s.state) };
 }
 const draw = (what) => ({ kind: 'draw', what, text: what }), title = { kind: 'edit', doing: 'add', what: 'the title', text: 'Add a title' };
@@ -69,8 +69,9 @@ test('steps run in order with plain progress; a failed one can be tried again an
 });
 
 test('a bad plan, a busy AI or a missing key: a clear sentence, and the words stay in the box', async () => {
+  // Four times the same reply: a busy AI is asked again, then two backups.
   for (const [reply, error] of [[{ steps: 5 }, BAD_PLAN], [{ status: 502, data: { code: 'invalid_response' } }, BAD_PLAN], [{ status: 429, data: { code: 'rate_limit', error: 'x' } }, ERRORS.busy], [{ status: 429, data: { code: 'rate_limit', error: 'Daily free limit' } }, ERRORS.daily], [{ status: 503, data: { code: 'configuration' } }, ERRORS.key], [{ steps: [], say: 'Choose a photo first.' }, 'Choose a photo first.']]) {
-    const { a } = setup([reply]); let planned = 0; await a.send('x', () => { planned++; });
+    const { a } = setup(Array(4).fill(reply)); let planned = 0; await a.send('x', () => { planned++; });
     assert.deepEqual([a.get().error, a.get().entries.length, a.get().busy, planned], [error, 0, false, 0]);
   }
   const a = createAssistant({ layers: () => [], time: () => ({ playhead: 0, total: 0 }), plan: async () => { throw new TypeError('Failed to fetch'); }, run: async () => ({ layers: [] }) });
@@ -199,3 +200,91 @@ test('the list can be kept: small, nothing left running, and only what this vers
 });
 
 test('the planner is told rules, not subjects', () => { for (const word of ['cat', 'dog', 'fish', 'bird', 'car', 'butterfly', 'person', 'tree']) assert.ok(!new RegExp(`\\b${word}s?\\b`, 'i').test(PLANNER_RULES), word); });
+
+const { askWithBackup, backupModels, busyReason, TRYING } = await import(await mod('src/utils/ai/busyRetry.ts'));
+const BUSY = { status: 502, data: { code: 'provider_request', error: 'gemini request failed (HTTP 503). Check model and structured-output compatibility.' } }, DAILY = { status: 429, data: { code: 'rate_limit', error: 'Daily free limit of 500 calls for x reached.' } };
+
+test('a busy AI: short wait, once more, then free backups; anything else fails at once', async () => {
+  assert.deepEqual(['gemini request failed (HTTP 503).', 'x (HTTP 429). Rate or quota limit reached.', 'openrouter reported an error (code 429).', 'Daily free limit of 500', 'x (HTTP 400)', 'x (HTTP 401)', 'Provider returned no usable text.'].map((m) => busyReason(m)), ['busy', 'busy', 'busy', 'daily', null, null, null]);
+  // Never a big Gemini model, never a paid one.
+  assert.deepEqual(backupModels(['gemini::gemini-4-hydrogen', 'openrouter::a/paid', 'openrouter::a/b:free', 'openrouter::openrouter/free', 'openai::gpt', 'openrouter::c/d:free', 'openrouter::e/f:free']), ['openrouter::a/b:free', 'openrouter::c/d:free']);
+  assert.deepEqual(backupModels(['openrouter::a/b:free'], 'openrouter::a/b:free'), []);
+  const run = async (answers) => { const asked = []; let busy = 0; const signal = new AbortController().signal; const out = await askWithBackup(['main', 'b1', 'b2'], async (m) => { asked.push(m); const a = answers.shift(); if (a !== 'ok') throw new Error(a); return m; }, (e) => busyReason(e.message), { signal, onBusy: () => busy++, pauseMs: 1 }).catch((e) => e.message); return [asked.join(), out, busy]; };
+  assert.deepEqual(await run(['ok']), ['main', 'main', 0]); assert.deepEqual(await run(['HTTP 503', 'ok']), ['main,main', 'main', 1]); assert.deepEqual(await run(['HTTP 503', 'HTTP 503', 'ok']), ['main,main,b1', 'b1', 1]);
+  assert.deepEqual(await run(['Daily limit', 'ok']), ['main,b1', 'b1', 1], 'waiting does not help today'); assert.deepEqual(await run(['HTTP 503', 'HTTP 429', 'HTTP 429', 'broken']), ['main,main,b1,b2', 'HTTP 503', 1]); assert.deepEqual(await run(['HTTP 401']), ['main', 'HTTP 401', 0]);
+  const c = new AbortController(), waiting = askWithBackup(['main', 'b1'], async () => { throw new Error('HTTP 503'); }, (e) => busyReason(e.message), { signal: c.signal, pauseMs: 60000 }); setTimeout(() => c.abort(), 10); await assert.rejects(waiting, { name: 'AbortError' });
+});
+
+test('the planner: "The AI is busy, trying again", then a backup plans; one time limit; Cancel works while waiting', async () => {
+  const make = (replies, more = {}) => { const asked = [], labels = []; const a = createAssistant({ layers: () => [], time: () => ({ playhead: 0, total: 0 }), plan: async (r) => { asked.push(r); const p = replies.shift(); return p.status ? p : { status: 200, data: { plan: p } }; }, run: async () => ({ layers: [] }), pauseMs: 1, ...more }); a.subscribe(() => labels.at(-1) !== a.get().label && labels.push(a.get().label)); return { a, asked, labels }; };
+  const { a, asked, labels } = make([BUSY, BUSY, { steps: [draw('the boat')] }]); await a.send('a boat');
+  assert.deepEqual(asked.map((r) => r.backup ?? 0), [0, 0, 1]); assert.deepEqual(labels.filter(Boolean), ['Reading your request', TRYING, 'Drawing the boat']); assert.equal(a.get().entries.length, 1); assert.equal(TRYING, 'The AI is busy, trying again');
+  let clock = 0; const timed = make([BUSY, BUSY, BUSY, BUSY], { now: () => (clock += 5000) }); await timed.a.send('x'); const left = timed.asked.map((r) => r.timeoutMs); assert.equal(left.length, 4); assert.ok(left[0] <= 60000 && left.every((t, i) => !i || t < left[i - 1]), left.join()); assert.equal(timed.a.get().error, ERRORS.busy);
+  const daily = make([DAILY, { status: 503, data: { code: 'no_backup', error: 'x' } }, { status: 503, data: { code: 'no_backup', error: 'x' } }]); await daily.a.send('x'); assert.deepEqual([daily.asked.map((r) => r.backup ?? 0), daily.a.get().error], [[0, 1, 2], ERRORS.daily]);
+  const slow = make([BUSY], { pauseMs: 60000 }), sent = slow.a.send('x'); await new Promise((r) => setTimeout(r, 20)); assert.equal(slow.a.get().label, TRYING); slow.a.cancel(); await sent; assert.deepEqual([slow.a.get().busy, slow.a.get().error, slow.asked.length], [false, '', 1]);
+  // The same words while a step waits for its AI.
+  const step = make([{ steps: [title] }], { run: async (s, _signal, _said, onBusy) => { onBusy(); return { layers: [] }; } }); await step.a.send('x'); assert.ok(step.labels.includes(TRYING));
+});
+
+test('route: the backup is a configured ":free" model, never a big Gemini one, and nothing is asked without one', async () => {
+  const realFetch = globalThis.fetch, sent = [], env = { GEMINI_API_KEY: 'g', GEMINI_MODELS: 'gemini-4-hydrogen,gemini-3.5-flash-lite', OPENROUTER_API_KEY: 'o', OPENROUTER_MODELS: 'paid/model,a/b:free', NODE_ENV: 'development', GEMINI_QUOTA_FILE: join(mkdtempSync(join(tmpdir(), 'q-')), 'q.json') }, old = {}; for (const k in env) { old[k] = process.env[k]; process.env[k] = env[k]; }
+  globalThis.fetch = async (url, init) => { sent.push({ url: String(url), body: JSON.parse(init.body) }); return Response.json({ choices: [{ message: { content: JSON.stringify({ steps: [draw('the boat')] }) }, finish_reason: 'stop' }] }); };
+  const ask = async (backup) => { const r = await route.POST(new Request('http://localhost:3000/api/ai/assistant', { method: 'POST', body: JSON.stringify({ said: 'a boat', layers: [], history: [], playhead: 0, total: 0, backup, timeoutMs: 5000 }) })); return { status: r.status, data: await r.json() }; };
+  try {
+    const ok = await ask(1); assert.equal(ok.status, 200, JSON.stringify(ok.data)); assert.match(sent[0].url, /openrouter\.ai/); assert.deepEqual([sent[0].body.model, sent[0].body.reasoning], ['a/b:free', { max_tokens: 2000 }]);
+    for (const none of [2, 'x', -1, 1e9]) assert.equal((await ask(none)).data.code, 'no_backup'); assert.equal(sent.length, 1);
+  } finally { globalThis.fetch = realFetch; for (const k in old) { if (old[k] === undefined) delete process.env[k]; else process.env[k] = old[k]; } }
+});
+
+test('AI Director: a busy step goes to a backup inside its own time limit; the panel keeps the model that was chosen', async () => {
+  const { LocalDirector } = await import(await mod('src/utils/ai/localDirector.ts')), realFetch = globalThis.fetch, bodies = []; let replies;
+  const line = (o) => new Response(JSON.stringify(o) + '\n'), busyLine = () => line({ type: 'error', message: 'gemini request failed (HTTP 503). Check model. Your scene was not changed.' }), good = () => line({ type: 'result', text: JSON.stringify({ version: 1, summary: 'x', operations: [] }) });
+  globalThis.fetch = async (_url, init) => { bodies.push(JSON.parse(init.body)); return replies.shift()(); }; const info = console.info, warn = console.warn, err = console.error; console.info = console.warn = console.error = () => {};
+  const input = { prompt: 'x', canvas: { width: 1280, height: 720 }, totalTime: 5, selectedIds: [], scene: {}, model: 'gemini::small' }, go = (more, signal = new AbortController().signal, validate) => new LocalDirector().generate(input, signal, () => {}, validate, undefined, more);
+  try {
+    let busy = 0, wrong = true; replies = [busyLine, busyLine, good, good];
+    // The backup's first answer is invalid: it gets the correction, because calls without an answer do not count.
+    await go({ models: ['openrouter::a/b:free'], onBusy: () => busy++ }, undefined, () => { if (wrong) { wrong = false; throw new Error('bad'); } });
+    assert.deepEqual(bodies.map((b) => [b.model, !!b.backup, !!b.correction]), [['gemini::small', false, false], ['gemini::small', false, false], ['openrouter::a/b:free', true, false], ['openrouter::a/b:free', true, true]]); assert.equal(busy, 1); assert.ok(bodies.every((b, i) => b.timeoutMs <= 180000 && (!i || b.timeoutMs < bodies[i - 1].timeoutMs)));
+    bodies.length = 0; replies = [busyLine]; await assert.rejects(go({}), /HTTP 503/); assert.equal(bodies.length, 1);
+    bodies.length = 0; replies = [busyLine]; const c = new AbortController(); setTimeout(() => c.abort(), 50); await assert.rejects(go({ models: ['openrouter::a/b:free'] }, c.signal)); assert.equal(bodies.length, 1, 'cancelled while waiting');
+  } finally { globalThis.fetch = realFetch; console.info = info; console.warn = warn; console.error = err; }
+});
+
+test('"a dark box behind the title": the plan names the layer and the side, for every kind of layer', () => {
+  const step = (s, layers = [D1, T1, V1]) => readPlan({ steps: [{ kind: 'edit', doing: 'add', what: 'a dark box', text: 'Add a dark box', ...s }] }, layers).steps[0];
+  for (const l of [T1, D1, V1]) { const s = step({ layer: l.ref, place: 'behind' }); assert.deepEqual([s.kind, s.layerId, s.place], ['edit', l.id, 'behind']); assert.equal(stepWords(s, true), 'Added a dark box'); }
+  assert.equal(step({ kind: 'change', layer: 'drawing1', place: 'front' }).kind, 'edit', 'the drawing itself is not drawn again');
+  assert.equal(step({ layer: 'text1', text: 'Put a dark box behind the title' }).place, 'behind', 'the planner forgot the field'); assert.equal(step({ doing: 'change', layer: 'drawing1', place: 'behind' }).kind, 'change', 'only for new things');
+  assert.deepEqual(step({ place: 'behind' }).ask.ids, [D1.id, T1.id, V1.id], 'not guessed'); assert.equal(step({ place: 'behind' }, [T1, layer('audio1', 'audio')]).layerId, T1.id);
+  assert.equal(instructionFor(step({ layer: 'text1', place: 'behind' }), T1), 'Add something new: a dark box, behind the existing layer of kind text named "Hello".\nDetails: Add a dark box');
+  assert.ok(PLAN_SCHEMA.properties.steps.items.properties.place); assert.match(PLANNER_RULES, /"place":"behind"/);
+});
+
+test('the check for missing text looks at what is asked for, not at where it goes', async () => {
+  const { assertRequestedOutcomes } = await import(await mod('src/utils/ai/conversation.ts')), doc = { clips: [], texts: [], images: [], blurs: [], shapes: [], brushes: [], audio: [], effects: [] };
+  const check = (prompt, op = 'shape') => () => assertRequestedOutcomes({ prompt, selectedIds: [], scene: {} }, { version: 1, summary: '', operations: [{ action: 'add', layer: op }] }, doc, doc);
+  for (const fine of ['Add a dark box behind the title', 'add a line under my title', 'Insert a circle in front of the existing text']) assert.doesNotThrow(check(fine), fine);
+  for (const missing of ['Add the title "Hello"', 'add a title behind the box', 'Add a box behind the title and add a title at the top', 'write some text over the video']) { assert.throws(check(missing), /requested text/, missing); assert.doesNotThrow(check(missing, 'text')); }
+});
+
+test('something new behind or in front of a layer: order, size, place, time and movement', async () => {
+  const { placeBeside, boxAround, besideWords } = await import(await mod('src/utils/ai/placeBeside.ts')), canvas = { width: 1280, height: 720 }, box = { x: 500, y: 40, width: 280, height: 60 };
+  const T = { id: 't', zIndex: -2 }, before = { clips: [{ id: 'v', zIndex: 0 }], texts: [T], images: [{ id: 'i', zIndex: -1 }], blurs: [], shapes: [], brushes: [], audio: [], effects: [], totalTime: 10 }, drawings = [{ zIndex: -1.5 }, { zIndex: -4 }];
+  const fit = boxAround(box, canvas), good = { id: 's', x: 480, y: 30, width: 320, height: 80, zIndex: -9, startTime: 0, endTime: 10 }, at = (o) => ({ x: o.x, y: o.y, width: o.width, height: o.height });
+  const put = (shapes, more = {}) => placeBeside(before, { ...before, shapes, texts: [T, ...(more.texts ?? [])] }, { kind: 'text', name: 'Hello', place: 'behind', box, zIndex: -2, start: 2, end: 6, ...more.beside }, drawings, canvas);
+  assert.ok(fit.x < box.x && fit.y < box.y && fit.x + fit.width > 780 && fit.y + fit.height > 100); assert.deepEqual(boxAround({ x: 0, y: 0, width: 1280, height: 720 }, canvas), { x: 0, y: 0, width: 1280, height: 720 });
+  const kept = put([good]).shapes[0]; assert.ok(kept.zIndex > -2 && kept.zIndex < -1.5, 'behind the title, in front of the drawing'); assert.deepEqual(at(kept), at(good), 'a sensible size stays'); assert.deepEqual([kept.startTime, kept.endTime], [2, 6]);
+  // Far away, hidden behind the layer, or never chosen: it gets a border around the layer.
+  for (const wrong of [{ x: 0, y: 600, width: 100, height: 50 }, { x: 520, y: 50, width: 100, height: 20 }, { x: 512, y: 288, width: 256, height: 144 }]) assert.deepEqual(at(put([{ ...good, ...wrong }]).shapes[0]), fit);
+  const two = put([{ ...good, x: 0, y: 600, width: 100, height: 50 }, { ...good, id: 's2', zIndex: -10, x: 25, y: 610, width: 50, height: 30 }]).shapes; assert.ok(two[0].zIndex > two[1].zIndex && two[1].zIndex > -2); assert.ok(two[1].x > two[0].x && two[1].width < two[0].width, 'parts keep their places');
+  const front = put([{ ...good, startTime: 3, endTime: 4 }], { beside: { place: 'front' } }).shapes[0]; assert.ok(front.zIndex < -2 && front.zIndex > -4); assert.deepEqual([front.startTime, front.endTime], [3, 4], 'a chosen time stays');
+  assert.ok(put([], { texts: [{ id: 'new', zIndex: -3, startTime: 0, endTime: 10 }], beside: { place: 'front' } }).texts[1].zIndex < -4, 'new words are never covered');
+  const motion = [{ prop: 'x', keys: [{ id: 'k', t: 2, value: 0 }, { id: 'l', t: 6, value: 100 }] }, { prop: 'opacity', keys: [{ id: 'o', t: 2, value: 0 }] }], moved = put([good], { beside: { motion } }).shapes[0].keyframes; assert.deepEqual([moved.length, moved[0].keys[1].value, moved[0].keys[0].id !== 'k'], [1, 100, true]);
+  assert.equal(put([]).texts[0], T, 'nothing new: nothing is touched'); assert.match(besideWords({ kind: 'text', name: 'Hello', place: 'behind', box, zIndex: 0, start: 2, end: 6 }, canvas), new RegExp(`x ${fit.x}, y ${fit.y}, width ${fit.width}`));
+});
+
+test('words that were not sent are kept with the list; older rows still open', async () => {
+  const { readKept } = await import(await mod('src/utils/projectLocalStore.ts'));
+  assert.deepEqual(readKept([1]), { entries: [1], text: '', added: '' }); assert.deepEqual(readKept(undefined), { entries: undefined, text: '', added: '' }); assert.deepEqual(readKept({ entries: [], text: 'a kite', added: 'Added.' }), { entries: [], text: 'a kite', added: 'Added.' });
+});
