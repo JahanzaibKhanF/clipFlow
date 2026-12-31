@@ -14,6 +14,7 @@ import { DirectorProvider } from "../../context/useDirector";
 import { useEngineControls } from "../../context/useAppContext";
 import { aiAvailable, readView, saveView, type EditorView } from "../../utils/editorView";
 import VideoOutputModal from "../modals/VideoOutputModal";
+import ProjectLimitDialog from "../modals/ProjectLimitDialog";
 import RenderingLoader from "../ui/RenderingLoader";
 import Importing from "../ui/Importing";
 import CompositionSettingsModal from "../modals/CompositionSettingsModal";
@@ -101,6 +102,7 @@ export default function EditorShell({ pendingTemplate, initialPrompt, initialFil
       {/* Shared overlay layer — same on both surfaces */}
       {isShowProcessedVideo && <VideoOutputModal setIsShowProcessedVideo={setIsShowProcessedVideo} />}
       <RenderingLoader />
+      <ProjectLimitDialog />
       {isMediaImporting && <Importing />}
       {isCompositionSettingsOpen && <CompositionSettingsModal />}
     </AssistantProvider></DirectorProvider>

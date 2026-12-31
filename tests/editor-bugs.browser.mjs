@@ -144,6 +144,28 @@ try {
     await page.setViewportSize({ width: 390, height: 844 }); await page.waitForTimeout(400); await page.screenshot({ path: `${out}/storage-phone.png` }); await page.setViewportSize({ width: 1440, height: 900 }); if (!(await panel.count())) await page.getByTitle('Recent', { exact: true }).first().click();
     await panel.getByRole('button', { name: 'Delete all' }).click(); await panel.getByText(/0 of 5/).waitFor(); assert.deepEqual(await names(), ['theirs.mp4']); assert.match(page.dialogs.at(-1), /Delete all 4 exported videos.*projects are not touched/); assert.equal((await api(page, '/api/projects')).data.projects.length, 1); assert.deepEqual(page.errors, []);
   }),
+  section('room', async () => {
+    // All 3 projects are used. The user hears it before any AI works, and only the project they pick and confirm is deleted.
+    const page = await editor('room'), list = async () => (await api(page, '/api/projects')).data.projects.map((p) => p.name).sort(), dialog = page.getByRole('dialog', { name: /no room to save|not saved yet/ }); let asked = 0;
+    for (const name of ['One', 'Two', 'Three']) assert.equal((await api(page, '/api/projects', { name, aspectRatio: '16:9', projectJson: {} })).status, 201);
+    await page.route('**/api/ai/**', (r) => { if (r.request().url().endsWith('/director') && r.request().method() === 'GET') return r.fulfill({ json: { models: ['gemini::gemini-4-hydrogen', 'gemini::gemini-3.5-flash-lite'].map((name) => ({ name, size: 0 })) } }); asked++;
+      const path = new URL(r.request().url()).pathname; return r.fulfill({ json: { apiCalls: 1, ...(path.endsWith('/assistant') ? { plan: { steps: [{ kind: 'draw', what: 'the square', text: 'a red square' }] } } : path.endsWith('/review') ? { blind: { subject: 'a square', motion: '', unclear: '' } } : { code: "function draw(ctx,t,w,h){ctx.fillStyle='rgb(224,32,32)';ctx.fillRect(0,0,w,h);}" }) } }); });
+    await page.getByRole('button', { name: 'Simple', exact: true }).click(); const words = page.getByLabel('What should happen in your video?'), create = page.getByRole('button', { name: 'Create', exact: true });
+    await words.fill('a red square'); await create.click(); await dialog.waitFor(); await page.screenshot({ path: `${out}/room-before.png` });
+    await dialog.getByRole('button', { name: 'Cancel' }).click(); await dialog.waitFor({ state: 'detached' }); assert.deepEqual([asked, await words.inputValue(), await list()], [0, 'a red square', ['One', 'Three', 'Two']], 'nothing started, nothing lost');
+    await create.click(); await dialog.getByRole('button', { name: 'Delete Two' }).click(); await dialog.getByText('This cannot be undone.', { exact: false }).waitFor(); await page.screenshot({ path: `${out}/room-confirm.png` }); await dialog.getByRole('button', { name: 'Keep it' }).click();
+    await page.keyboard.press('Delete'); assert.equal((await list()).length, 3, 'asking is not deleting'); assert.equal(asked, 0);
+    await dialog.getByRole('button', { name: 'Delete Two' }).click(); await dialog.getByRole('button', { name: 'Yes, delete it' }).click(); await dialog.waitFor({ state: 'detached' });
+    await until(async () => (await share(page, RED)) > 0.9, 'the work goes on by itself'); const id = await saved(page); assert.equal((await project(page, id)).generatedCanvases.length, 1); assert.deepEqual(await list(), ['One', 'Three', 'Untitled project']);
+    // Without a question at the start: the refused save asks, and the open work is saved after deleting. Going on without saving is never asked again by itself.
+    await page.evaluate(() => localStorage.setItem('clipflow:view', 'advanced')); await page.goto(base + '/editor'); await start(page); await ready(page); await addText(page); await dialog.waitFor(); await page.screenshot({ path: `${out}/room-later.png` });
+    await dialog.getByRole('button', { name: 'Continue without saving' }).click(); await addText(page); await page.waitForTimeout(5000); assert.equal(await dialog.count(), 0); assert.equal(await texts(page), 2); assert.equal((await list()).length, 3);
+    // Deleting fails: said, and nothing is lost. Then it works.
+    await page.getByRole('button', { name: 'Not saved: project limit' }).click(); await page.route(/api\/projects\/[0-9a-f-]{36}$/, (r) => r.fulfill({ status: 500, json: {} }), { times: 1 });
+    await dialog.getByRole('button', { name: 'Delete One' }).click(); await dialog.getByRole('button', { name: 'Yes, delete it' }).click(); await dialog.getByRole('alert').waitFor(); assert.equal((await list()).length, 3);
+    await dialog.getByRole('button', { name: 'Yes, delete it' }).click(); await dialog.waitFor({ state: 'detached' }); const next = await saved(page); assert.notEqual(next, id); assert.equal((await project(page, next)).texts.length, 2, 'the open work is saved at once'); assert.deepEqual(await list(), ['Three', 'Untitled project', 'Untitled project']);
+    assert.deepEqual(page.errors, []); assert.deepEqual(page.dialogs, []);
+  }),
   section('limits', async () => {
     const page = await open(), owner = (await account(page, 'limits')).email, wrong = 'Incorrect email or password.';
     const send = async (path, ip, body) => { const r = await fetch(base + path, { method: 'POST', headers: { 'x-nf-client-connection-ip': ip + run }, body: JSON.stringify(body) }); return { status: r.status, wait: +r.headers.get('retry-after'), error: (await r.json()).error, cookie: r.headers.get('set-cookie') }; };

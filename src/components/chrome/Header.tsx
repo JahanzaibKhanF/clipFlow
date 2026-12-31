@@ -21,7 +21,7 @@ export default function Header({ view = "advanced", onSwitchView }: { view?: Edi
     totalTime, videos, clipsDetails, setIsCompositionSettingsOpen, fps, projectSaver, undo,
   } = useAppDetailsContext();
   const { user, promptLogin } = useAuth();
-  const { status: saveStatus, errorMessage: saveErrorMessage, limitReached } = useProjectAutosave();
+  const { status: saveStatus, errorMessage: saveErrorMessage, limitReached, makeRoom } = useProjectAutosave();
   const { theme, toggleTheme, mounted } = useTheme();
   const primary = videos.find(v => v.name === clipsDetails[0]?.name);
 
@@ -83,7 +83,7 @@ export default function Header({ view = "advanced", onSwitchView }: { view?: Edi
             {saveStatus === "saving" ? "Saving…"
               : saveStatus === "saved" ? "Saved"
               : saveStatus === "unsaved" ? "Not saved yet"
-              : saveStatus === "error" ? (limitReached ? "Project limit reached" : "Save failed")
+              : saveStatus === "error" ? (limitReached ? <button type="button" onClick={makeRoom} className="underline">Not saved: project limit</button> : "Save failed")
               : ""}
           </span>
         )}

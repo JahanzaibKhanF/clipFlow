@@ -2,6 +2,7 @@
 
 import { useEffect } from "react";
 import { Sparkles, Play, Square, Loader2, Undo2, RefreshCw } from "lucide-react";
+import { useRoomForWork } from "../../hooks/useProjectRoom";
 import { useDirector } from "../../context/useDirector";
 import { PanelShell, PanelHeader, PanelBody } from "../ui/Panel";
 
@@ -19,6 +20,7 @@ export default function AiDirectorPanel() {
     prompt, setPrompt, busy, progress, elapsed, error, setError, notice, autoApply, setAutoApply, shortcuts, setShortcuts,
     result, commit, generate, cancel, replay, undo, clearConversation,
   } = useDirector();
+  const room = useRoomForWork();
   useEffect(() => refreshModels(), [refreshModels]);
 
   return (
@@ -64,7 +66,7 @@ export default function AiDirectorPanel() {
           <label className="flex gap-2 items-center text-xs text-ink-secondary"><input type="checkbox" checked={autoApply} disabled={!!busy} onChange={e => setAutoApply(e.target.checked)} />Apply and play automatically</label>
           {activeTemplate && <p className="text-xs text-ink-muted">Finish placing your template’s media to use AI edits.</p>}
           {busy === "generating" ? <button type="button" className={`${control} flex justify-center items-center gap-2`} onClick={cancel}><Square size={13} />Cancel · {elapsed}s</button> :
-            <button type="button" onClick={generate} disabled={!!busy || !prompt.trim() || !!activeTemplate} className="w-full rounded-lg bg-signal py-2.5 text-xs font-bold text-signal-ink disabled:opacity-40 flex justify-center items-center gap-2"><Sparkles size={14} />Create</button>}
+            <button type="button" onClick={() => void room().then((go) => { if (go) void generate(); })} disabled={!!busy || !prompt.trim() || !!activeTemplate} className="w-full rounded-lg bg-signal py-2.5 text-xs font-bold text-signal-ink disabled:opacity-40 flex justify-center items-center gap-2"><Sparkles size={14} />Create</button>}
           {busy === "generating" && <div role="status" aria-live="polite" className="space-y-2 text-xs text-ink-secondary">
             <p className="flex items-center gap-2"><Loader2 size={13} className="animate-spin shrink-0" />{progress.label}</p>
             <p className="text-[13px] text-ink-muted">Up to 3 minutes total, including checks. Cancel stops this request.</p>

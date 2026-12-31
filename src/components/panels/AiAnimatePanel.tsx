@@ -6,6 +6,7 @@ import { Sparkles } from "@/utils/icons";
 import { useAppDetailsContext } from "../../context/useAppContext";
 import { animateJob } from "../../utils/ai/animateBrowser";
 import type { AnimateBackground, AnimateDetail, AnimateDrawing, AnimateMode, AnimateStep } from "../../utils/ai/animateJob";
+import { useRoomForWork } from "../../hooks/useProjectRoom";
 import { roughCode } from "../../utils/ai/roughCode";
 import { LOOP_SECONDS } from "../../utils/ai/graphicsLoop";
 import { AUTHOR_HEIGHT, AUTHOR_WIDTH, GeneratedCanvasSandbox } from "../../utils/ai/generatedCanvasSandbox";
@@ -140,6 +141,7 @@ export default function AiAnimatePanel() {
     return () => clearInterval(timer);
   }, [job.busy]);
 
+  const room = useRoomForWork();
   const layer = app.generatedCanvasesDetails.find((g) => g.id === app.selectedGeneratedCanvasId);
   const picked = job.drawings.find((d) => d.id === job.picked) ?? job.drawings[0];
   // The latest run side by side, everything older below it.
@@ -163,14 +165,14 @@ export default function AiAnimatePanel() {
     <PanelShell>
       <PanelHeader icon={<Sparkles size={14} />} title="AI Animate" subtitle="Describe it. AI draws it in code." />
       <PanelBody padded gap>
-        {layer && !job.busy && !change && <form className="space-y-2 rounded-xl border border-signal/30 bg-signal/5 p-3" onSubmit={(e) => { e.preventDefault(); if (text.trim()) { setAdded(""); void animateJob.change({ id: layer.id, code: layer.code, prompt: layer.prompt, seconds: layer.endTime - layer.startTime }, text.trim()); } }}>
+        {layer && !job.busy && !change && <form className="space-y-2 rounded-xl border border-signal/30 bg-signal/5 p-3" onSubmit={(e) => { e.preventDefault(); if (text.trim()) { setAdded(""); void room().then((go) => { if (go) void animateJob.change({ id: layer.id, code: layer.code, prompt: layer.prompt, seconds: layer.endTime - layer.startTime }, text.trim()); }); } }}>
           <SectionLabel inset={false}>Change the selected graphic</SectionLabel>
           <input aria-label="What should change?" className={field} maxLength={500} value={text} onChange={(e) => setText(e.target.value)} placeholder="make it blue, run faster…" />
           <Button type="submit" variant="primary" className="w-full" disabled={!text.trim()}>Change it</Button>
           <Hint>The graphic stays as it is until you accept the new version.</Hint>
         </form>}
 
-        {!change && <form className="space-y-2.5" onSubmit={(e) => { e.preventDefault(); if (prompt.trim() && !job.busy) { setAdded(""); void animateJob.make(prompt.trim(), mode, seconds, background); } }}>
+        {!change && <form className="space-y-2.5" onSubmit={(e) => { e.preventDefault(); if (prompt.trim() && !job.busy) { setAdded(""); void room().then((go) => { if (go) void animateJob.make(prompt.trim(), mode, seconds, background); }); } }}>
           <label htmlFor="animate-prompt" className="text-xs font-semibold text-ink-primary">What should be animated?</label>
           <textarea id="animate-prompt" className={`${field} min-h-[84px] resize-y`} maxLength={1000} disabled={job.busy} value={prompt} onChange={(e) => setPrompt(e.target.value)} placeholder="Describe the subject and how it moves" />
           <div className="flex items-center justify-between gap-2">

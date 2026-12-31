@@ -13,10 +13,11 @@ import { toast } from "react-toastify";
 import { useAppDetailsContext } from "../context/useAppContext";
 import { useAuth } from "../context/useAuthContext";
 import { migrateUntitledHandles } from "../utils/mediaHandleStore";
+import { projectRoom } from "./useProjectRoom";
 import { createProjectSaver, type SaveState } from "../utils/projectSaver";
 
 export type AutosaveStatus = "signed-out" | SaveState["status"];
-const LIMIT_TOAST = "clipflow-project-limit", CONFLICT_TOAST = "clipflow-project-conflict";
+const CONFLICT_TOAST = "clipflow-project-conflict";
 
 export function useProjectAutosave() {
   const { user, sessionExpired } = useAuth();
@@ -41,11 +42,10 @@ export function useProjectAutosave() {
       },
     }),
     onCreated: async (id: string) => {
-      toast.dismiss(LIMIT_TOAST);
       await migrateUntitledHandles(id, [...clipsDetails.map((c) => c.sourceFileName ?? ""), ...imagesDetails.map((i) => i.sourceFileName ?? ""), ...videos.map((v) => v.video.name)]);
       setResumedProjectId(id); router.replace(`/editor?project=${id}`, { scroll: false });
     },
-    onLimit: (message: string) => { toast.error(message, { toastId: LIMIT_TOAST, autoClose: false }); },
+    onLimit: () => { if (user) void projectRoom.later(user.id); },
     onSignedOut: () => { sessionExpired(); toast.warn("You were signed out. Sign in again to keep saving; your work is still here.", { toastId: "clipflow-signed-out", autoClose: false }); },
     onGone: () => { toast.info("This project was deleted somewhere else. Your open copy is saved as a new project."); },
     onConflict: () => {
@@ -73,5 +73,6 @@ export function useProjectAutosave() {
     return () => { window.removeEventListener("beforeunload", onLeave); document.removeEventListener("visibilitychange", onHide); window.removeEventListener("clipflow:project-slot-freed", onSlotFreed); };
   }, [saver]);
 
-  return { projectId: state.projectId, status: (user ? state.status : "signed-out") as AutosaveStatus, saveNow: saver.save, errorMessage: state.error, limitReached: state.limitReached };
+  return { projectId: state.projectId, status: (user ? state.status : "signed-out") as AutosaveStatus, saveNow: saver.save, errorMessage: state.error, limitReached: state.limitReached,
+    /** The user asks for the choice again. */ makeRoom: () => { if (user) void projectRoom.later(user.id, true); } };
 }

@@ -158,6 +158,26 @@ try {
     // A guest has no saved project: the start page keeps the file itself.
     const guest = await open({ url: 'about:blank' }); await guest.route('**/api/auth/me', (r) => r.fulfill({ json: { user: null } })); await guest.addInitScript(() => { try { sessionStorage.setItem('clipflow-guest-start-ack', '1'); } catch { /* the drawing sandbox */ } }); await guest.goto(base + '/editor'); guest.ai.plan = () => busy; await go(guest, [logo]); await alert(guest).waitFor();
     await guest.reload(); await guest.getByLabel('Your files').getByText('lost-logo.png').waitFor(); assert.equal(await start(guest).inputValue(), words); guest.ai.plan = () => ({ steps: [{ kind: 'draw', what: 'the ball', text: 'a ball' }] }); await guest.getByRole('button', { name: 'Start', exact: true }).click(); await guest.getByText('Drew the ball').waitFor(); assert.equal(guest.ai.asked.at(-1).layers[0].name, 'lost-logo.png'); for (const p of [page, own, guest]) assert.deepEqual(p.errors, []);
+  }), section('room', async () => {
+    // From the start page with every project used, on a computer and a phone: the question comes before the planner is asked.
+    for (const device of [undefined, { viewport: { width: 390, height: 760 }, hasTouch: true, isMobile: true }]) {
+      const page = await open({ url: 'about:blank', ...(device ? { device } : {}) }); let ids = ['a', 'b', 'c'], saves = 0; const removed = [];
+      await page.route(/\/api\/projects(\/\w+)?$/, (r) => {
+        const m = r.request().method(), id = r.request().url().split('/projects/')[1], row = (id) => ({ id, name: `Old ${id}`, aspect_ratio: '16:9', updated_at: '2026-12-30T10:00:00Z' });
+        if (m === 'DELETE') { removed.push(id); ids = ids.filter((i) => i !== id); return r.fulfill({ json: { ok: true } }); }
+        if (m === 'POST') { saves++; if (ids.length >= 3) return r.fulfill({ status: 403, json: { error: 'limit' } }); ids.push('p1'); }
+        if (m === 'POST' || m === 'PUT') return r.fulfill({ json: { project: row('p1') } });
+        return r.fulfill({ json: { projects: ids.map(row), limit: 3 } });
+      });
+      await page.goto(base + '/editor'); await page.getByText('Old a').waitFor(); await page.getByLabel('Describe your video').fill('a ball rolling'); await page.getByRole('button', { name: 'Start', exact: true }).click();
+      const dialog = page.getByRole('dialog', { name: /no room to save/ }); await dialog.waitFor(); await page.waitForTimeout(400); assert.equal(page.ai.asked.length, 0); await page.screenshot({ path: `${out}/room${device ? '-phone' : ''}.png` });
+      if (device) { await dialog.getByRole('button', { name: 'Continue without saving' }).click(); await shows(page, RED, 'the work starts, unsaved'); await page.getByText('Not saved: project limit').waitFor(); assert.deepEqual(removed, []); assert.ok(saves > 0); }
+      else {
+        await page.keyboard.press('Escape'); await dialog.waitFor({ state: 'detached' }); assert.equal(await box(page).inputValue(), 'a ball rolling'); assert.equal(page.ai.asked.length, 0);
+        await create(page).click(); await dialog.getByRole('button', { name: 'Delete Old b' }).click(); await dialog.getByRole('button', { name: 'Yes, delete it' }).click(); await shows(page, RED, 'the work starts'); await page.waitForURL(/project=p1/); assert.deepEqual(removed, ['b']);
+      }
+      assert.deepEqual(page.errors, []); await page.context().close();
+    }
   }), section('beside', async () => {
     const page = await open(), { ai, store } = page, shapes = () => store.json?.shapes ?? [], BOX = '32,64,96', alert = page.locator('main').getByRole('alert');
     // The fake AI Director puts every box in a useless place, in front of everything: order, size and place must be mended.

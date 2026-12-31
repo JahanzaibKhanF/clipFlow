@@ -5,6 +5,7 @@ import { useAppDetailsContext, useEngineControls } from "./useAppContext";
 import { useAuth } from "./useAuthContext";
 import { useDirector } from "./useDirector";
 import { useGraphicLayers } from "../hooks/useGraphicLayers";
+import { useRoomForWork } from "../hooks/useProjectRoom";
 import { useMediaImport } from "../hooks/useMediaImport";
 import type { PickedMediaFile } from "../utils/pickMediaFiles";
 import type { AppContextType } from "../types/types";
@@ -143,7 +144,8 @@ function useAssistantJob(initialPrompt?: string, initialFiles?: PickedMediaFile[
   };
 
   /** The words and the names of the added files stay in the box until the request became a plan. */
-  const ask = (said: string) => assistant.send(said, () => { setText((now) => (now.trim() === said ? "" : now)); setAdded(""); void dropStart(); });
+  const room = useRoomForWork();
+  const ask = async (said: string) => { if (said && !assistant.get().busy && await room()) await assistant.send(said, () => { setText((now) => (now.trim() === said ? "" : now)); setAdded(""); void dropStart(); }); };
   const send = () => ask(text.trim());
   // What was typed on the start page, sent once, as soon as the size of the video is known.
   const started = useRef(false), ready = app.containerDimenions.width > 0;
@@ -153,7 +155,7 @@ function useAssistantJob(initialPrompt?: string, initialFiles?: PickedMediaFile[
     void (async () => { await addFiles(initialFiles ?? []); if (initialPrompt) void ask(initialPrompt); })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [initialPrompt, initialFiles, ready, assistant]);
-  const { cancel, answer, retry } = assistant;
+  const { cancel, answer } = assistant, retry = async (id: number) => { if (await room()) await assistant.retry(id); };
   return { ...state, text, setText, send, cancel, answer, retry, addFiles, adding, added, canAdd };
 }
 
