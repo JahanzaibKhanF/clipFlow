@@ -113,28 +113,35 @@ export const AppContextProvider = ({ children }: { children: React.ReactNode }) 
     setGeneratedCanvasesDetails(s.generatedCanvases);
   }, []);
 
-  const historyRef = useRef<{ past: DocSnapshot[]; future: DocSnapshot[] }>({ past: [], future: [] });
-  const lastCommittedRef = useRef<DocSnapshot | null>(null);
+  /** Every committed state has a number, so that a request can tell whether its own change was undone. */
+  type HistoryStep = { doc: DocSnapshot; change: number };
+  const historyRef = useRef<{ past: HistoryStep[]; future: HistoryStep[] }>({ past: [], future: [] });
+  const lastCommittedRef = useRef<HistoryStep | null>(null);
+  const lastChangeRef = useRef(0);
+  const [undoneChanges, setUndoneChanges] = useState<ReadonlySet<number>>(() => new Set());
   const restoringRef = useRef(false);
   /** A project that is being opened, until the state shows it. */
   const openedRef = useRef<DocSnapshot | null>(null);
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const HISTORY_LIMIT = 100;
+  const newChange = () => (lastChangeRef.current += 1);
+  /** The number the next change will get. */
+  const upcomingChange = useCallback(() => lastChangeRef.current + 1, []);
 
   // Debounce-commit a history step whenever the tracked document actually
   // changes — skipped right after an undo/redo applies its own snapshot, so
   // restoring history doesn't get recorded as a NEW change.
   useEffect(() => {
-    if (lastCommittedRef.current === null) { lastCommittedRef.current = snapshot(); return; }
-    if (debounceRef.current) { clearTimeout(debounceRef.current); debounceRef.current = null; }
-    if (openedRef.current && textsDetails === openedRef.current.texts) { openedRef.current = null; historyRef.current = { past: [], future: [] }; restoringRef.current = false; lastCommittedRef.current = snapshot(); return; }
-    if (restoringRef.current) { restoringRef.current = false; lastCommittedRef.current = snapshot(); return; }
     const prev = lastCommittedRef.current;
+    if (prev === null) { lastCommittedRef.current = { doc: snapshot(), change: 0 }; return; }
+    if (debounceRef.current) { clearTimeout(debounceRef.current); debounceRef.current = null; }
+    if (openedRef.current && textsDetails === openedRef.current.texts) { openedRef.current = null; historyRef.current = { past: [], future: [] }; restoringRef.current = false; lastCommittedRef.current = { doc: snapshot(), change: newChange() }; return; }
+    if (restoringRef.current) { restoringRef.current = false; lastCommittedRef.current = { doc: snapshot(), change: prev.change }; return; }
     debounceRef.current = setTimeout(() => {
       historyRef.current.past.push(prev);
       if (historyRef.current.past.length > HISTORY_LIMIT) historyRef.current.past.shift();
       historyRef.current.future = [];
-      lastCommittedRef.current = snapshot();
+      lastCommittedRef.current = { doc: snapshot(), change: newChange() };
       debounceRef.current = null;
     }, 600);
     return () => { if (debounceRef.current) clearTimeout(debounceRef.current); };
@@ -146,20 +153,20 @@ export const AppContextProvider = ({ children }: { children: React.ReactNode }) 
   // generated-canvas layer and must never be able to clear one, so the CURRENT
   // generatedCanvasesDetails value is merged straight back in here rather than ever
   // being read from (or defaulted away by) the AI's own plan document.
-  const applyAiDocument = useCallback((next: EditorDocument) => {
+  const applyAiDocument = useCallback((next: EditorDocument): number => {
     if (debounceRef.current) { clearTimeout(debounceRef.current); debounceRef.current = null; }
     const before = snapshot();
     const committed = lastCommittedRef.current;
-    if (committed && Object.keys(before).some(k => before[k as keyof DocSnapshot] !== committed[k as keyof DocSnapshot])) {
-      historyRef.current.past.push(committed);
-    }
-    historyRef.current.past.push(before);
+    const pending = !!committed && Object.keys(before).some(k => before[k as keyof DocSnapshot] !== committed.doc[k as keyof DocSnapshot]);
+    if (pending) historyRef.current.past.push(committed);
+    historyRef.current.past.push({ doc: before, change: pending ? newChange() : committed?.change ?? 0 });
     historyRef.current.past = historyRef.current.past.slice(-HISTORY_LIMIT);
     historyRef.current.future = [];
     restoringRef.current = true;
-    const full: DocSnapshot = mergeAiDocument(next, generatedCanvasesDetails);
-    lastCommittedRef.current = full;
+    const full: DocSnapshot = mergeAiDocument(next, generatedCanvasesDetails), change = newChange();
+    lastCommittedRef.current = { doc: full, change };
     applySnapshot(full);
+    return change;
   }, [snapshot, applySnapshot, generatedCanvasesDetails]);
 
   const loadDocument = useCallback((doc: DocSnapshot) => {
@@ -168,30 +175,37 @@ export const AppContextProvider = ({ children }: { children: React.ReactNode }) 
   }, [applySnapshot]);
   const skipHistoryStep = useCallback(() => { restoringRef.current = true; }, []);
 
+  /** An edit still waiting for the debounce becomes a step of its own. */
+  const commitPending = useCallback(() => {
+    if (!debounceRef.current) return;
+    clearTimeout(debounceRef.current); debounceRef.current = null;
+    if (!lastCommittedRef.current) return;
+    historyRef.current.past.push(lastCommittedRef.current); historyRef.current.future = [];
+    lastCommittedRef.current = { doc: snapshot(), change: newChange() };
+  }, [snapshot]);
+
   const undo = useCallback(() => {
+    commitPending();
     const { past, future } = historyRef.current;
-    // An edit still waiting for the debounce is a step of its own: undo it, not the one before it too.
-    if (debounceRef.current) {
-      clearTimeout(debounceRef.current); debounceRef.current = null;
-      if (lastCommittedRef.current) { past.push(lastCommittedRef.current); future.length = 0; }
-    }
     if (past.length === 0) return;
-    const prevSnap = past.pop()!;
-    future.push(snapshot());
+    const prevStep = past.pop()!, change = lastCommittedRef.current?.change ?? 0;
+    future.push({ doc: snapshot(), change });
     restoringRef.current = true;
-    lastCommittedRef.current = prevSnap;
-    applySnapshot(prevSnap);
-  }, [snapshot, applySnapshot]);
+    lastCommittedRef.current = prevStep;
+    setUndoneChanges(was => new Set(was).add(change));
+    applySnapshot(prevStep.doc);
+  }, [commitPending, snapshot, applySnapshot]);
 
   const redo = useCallback(() => {
     if (debounceRef.current) { clearTimeout(debounceRef.current); debounceRef.current = null; }
     const { past, future } = historyRef.current;
     if (future.length === 0) return;
-    const nextSnap = future.pop()!;
-    past.push(snapshot());
+    const nextStep = future.pop()!;
+    past.push({ doc: snapshot(), change: lastCommittedRef.current?.change ?? 0 });
     restoringRef.current = true;
-    lastCommittedRef.current = nextSnap;
-    applySnapshot(nextSnap);
+    lastCommittedRef.current = nextStep;
+    setUndoneChanges(was => { const now = new Set(was); now.delete(nextStep.change); return now; });
+    applySnapshot(nextStep.doc);
   }, [snapshot, applySnapshot]);
 
   // Ctrl/Cmd+Z to undo, Ctrl/Cmd+Shift+Z (or Ctrl+Y) to redo — ignored while
@@ -313,7 +327,7 @@ export const AppContextProvider = ({ children }: { children: React.ReactNode }) 
       activeTemplate, setActiveTemplate,
       missingMediaNames, setMissingMediaNames,
       resumedProjectId, setResumedProjectId,
-      undo, redo, applyAiDocument, loadDocument, skipHistoryStep, projectSaver, projectSavedAt,
+      undo, redo, undoneChanges, upcomingChange, applyAiDocument, loadDocument, skipHistoryStep, projectSaver, projectSavedAt,
     }}>
       {children}
     </AppContext.Provider>

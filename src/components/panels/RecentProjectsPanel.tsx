@@ -17,6 +17,7 @@ import { useEffect, useState, MouseEvent } from "react";
 import { useAppDetailsContext } from "../../context/useAppContext";
 import { useAuth } from "../../context/useAuthContext";
 import { deleteBgRemovedForProject } from "../../utils/bgRemovedStore";
+import { forgetGoneProjects, forgetProject } from "../../utils/projectLocalStore";
 import { Clock, Trash2, RefreshCw, FolderOpen, LogIn, Plus } from "@/utils/icons";
 import { leaveProject } from "../../utils/startNewProject";
 import { PanelShell, PanelHeader, PanelBody } from "../ui/Panel";
@@ -48,6 +49,8 @@ export default function RecentProjectsPanel() {
         const data = await res.json();
         if (!res.ok) throw new Error(data.error ?? "Could not load your projects.");
         if (!cancelled) setProjects(data.projects ?? []);
+        // A full answer (50) may leave older projects out.
+        if (data.projects?.length < 50) void forgetGoneProjects(user.id, data.projects.map((p: RecentProject) => p.id));
       })
       .catch((err) => { if (!cancelled) setError((err as Error).message); })
       .finally(() => { if (!cancelled) setLoading(false); });
@@ -70,7 +73,7 @@ export default function RecentProjectsPanel() {
         const data = await res.json().catch(() => ({}));
         throw new Error(data.error ?? "Could not delete that project.");
       }
-      void deleteBgRemovedForProject(id);
+      void deleteBgRemovedForProject(id); await forgetProject(id);
       setProjects((prev) => prev.filter((p) => p.id !== id));
       // Deleted the project we're currently sitting in — nothing left to
       // show here, so go back to a clean start instead of a dead editor.

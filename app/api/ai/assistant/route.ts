@@ -20,7 +20,7 @@ export async function POST(request: Request) {
     const body = JSON.parse(raw) as Partial<PlanRequest>, said = typeof body.said === 'string' ? body.said.trim() : '';
     if (!said || said.length > MAX_SAID || !Array.isArray(body.layers) || body.layers.length > MAX_PLAN_LAYERS || !Array.isArray(body.history)) throw new ProviderError('input', 'Invalid request.', 400);
     const layers = body.layers.map((l) => ({ ref: short(l?.ref, 20), kind: l?.kind, name: short(l?.name, 80), start: number(l?.start), end: number(l?.end), ...(l?.selected ? { selected: true } : {}) }));
-    const history = body.history.slice(-6).map((h) => ({ said: short(h?.said, 300), layers: Array.isArray(h?.layers) ? h.layers.slice(0, 8).map((r) => short(r, 20)) : [] }));
+    const history = body.history.slice(-6).map((h) => ({ said: short(h?.said, 300), layers: Array.isArray(h?.layers) ? h.layers.slice(0, 8).map((r) => short(r, 20)) : [], ...(Array.isArray(h?.notDone) && h.notDone.length ? { notDone: h.notDone.slice(0, 4).map((w) => short(w, 60)) } : {}), ...(h?.asked ? { asked: short(h.asked, 240) } : {}) }));
     freeOnly(chosen.provider, chosen.model, true);
     const signal = AbortSignal.any([request.signal, AbortSignal.timeout(TIMEOUT_MS)]);
     client = createProvider(chosen.provider, signal); await client.validate(chosen.model);

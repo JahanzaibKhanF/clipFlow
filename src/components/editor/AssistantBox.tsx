@@ -5,7 +5,7 @@ import { useAssistant } from "../../context/useAssistant";
 import { animateJob } from "../../utils/ai/animateBrowser";
 import type { AssistantEntry, StepState } from "../../utils/ai/assistantJob";
 import { stepWords } from "../../utils/ai/assistantPlan";
-import { Check, Loader2, X } from "@/utils/icons";
+import { Check, Loader2, Undo2, X } from "@/utils/icons";
 import Button from "../ui/Button";
 
 const clock = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
@@ -21,11 +21,11 @@ function Entry({ entry, idle, onAnswer, onRetry }: { entry: AssistantEntry; idle
   return <li className="space-y-1">
     <p className="break-words text-[15px] font-medium text-ink-primary">{entry.said}</p>
     <ul className="space-y-1">
-      {entry.steps.map((s, i) => <li key={i} className="flex gap-2 text-[15px] text-ink-secondary">
-        <span aria-hidden="true" className="flex h-[22px] w-4 flex-shrink-0 items-center justify-center">{ICONS[s.state]}</span>
+      {entry.steps.map((s, i) => <li key={i} className={`flex gap-2 text-[15px] ${s.undone ? "text-ink-muted" : "text-ink-secondary"}`}>
+        <span aria-hidden="true" className="flex h-[22px] w-4 flex-shrink-0 items-center justify-center">{s.undone ? <Undo2 size={15} /> : s.asks ? <span className="font-semibold text-ink-primary">?</span> : ICONS[s.state]}</span>
         <span className="min-w-0 break-words">
-          {stepWords(s.step, s.state === "done")}{SAYS[s.state] && `: ${SAYS[s.state]}`}
-          {s.error && <span role="alert" className="block text-danger">{s.error}</span>}
+          {s.undone ? <><s>{stepWords(s.step, true)}</s> Undone</> : <>{stepWords(s.step, s.state === "done")}{s.asks ? ": needs your answer" : SAYS[s.state] && `: ${SAYS[s.state]}`}</>}
+          {s.error && (s.asks ? <span role="status" className="block text-ink-primary">{s.error}</span> : <span role="alert" className="block text-danger">{s.error}</span>)}
           {s.note && <span className="block text-[13px] text-ink-muted">{s.note}</span>}
         </span>
       </li>)}
@@ -54,10 +54,12 @@ export default function AssistantBox() {
 
   return (
     <div className="flex min-h-0 flex-col gap-2.5">
-      {entries.length > 0 && <ol ref={list} aria-label="What you asked for" className="studio-scroll max-h-[22dvh] space-y-3 overflow-y-auto pr-1 [@media(max-height:700px)]:max-h-[16dvh]">
+      {/* Always the same height, so that the preview above never changes its size. */}
+      <div className="flex h-[24dvh] flex-col gap-2 [@media(max-height:700px)]:h-[20dvh]">
+      {entries.length > 0 ? <ol ref={list} aria-label="What you asked for" className="studio-scroll min-h-0 flex-1 space-y-3 overflow-y-auto pr-1">
         {entries.map((e) => <Entry key={e.id} entry={e} idle={!busy} onAnswer={(id) => void answer(e.id, id)} onRetry={() => void retry(e.id)} />)}
-      </ol>}
-      {busy && <div className="flex items-center gap-3">
+      </ol> : <p className="flex min-h-0 flex-1 items-center justify-center px-4 text-center text-[15px] text-ink-muted">{busy ? "" : "What you ask for is listed here, step by step."}</p>}
+      {busy && <div className="flex flex-shrink-0 items-center gap-3">
         <div className="min-w-0 flex-1">
           <p role="status" aria-live="polite" className="text-[15px] text-ink-primary">{label}</p>
           {drawing.busy && <p className="text-[13px] text-ink-muted">{writing ? `${STAGES[writing.stage]}. ${animateJob.left(writing, now)}` : drawing.label}</p>}
@@ -65,7 +67,8 @@ export default function AssistantBox() {
         <span className="text-[13px] tabular-nums text-ink-muted" aria-label="Time so far">{clock(Math.max(0, Math.floor((now - startedAt) / 1000)))}</span>
         <Button onClick={cancel} className="text-[15px]">Cancel</Button>
       </div>}
-      {error && <p role="alert" className="text-[15px] text-danger">{error}</p>}
+      {error && <p role="alert" className="flex-shrink-0 text-[15px] text-danger">{error}</p>}
+      </div>
       <form className="flex items-end gap-2 rounded-2xl bg-studio-raised p-2 focus-within:ring-2 focus-within:ring-signal" onSubmit={(e) => { e.preventDefault(); void send(); }}>
         <label htmlFor="assistant-prompt" className="sr-only">What should happen in your video?</label>
         <textarea id="assistant-prompt" rows={2} maxLength={1000} value={text} onChange={(e) => setText(e.target.value)} placeholder={entries.length ? "What next? For example: make it blue, or title bigger" : "Describe your video. For example: a cat running, with the title Hello on top"}

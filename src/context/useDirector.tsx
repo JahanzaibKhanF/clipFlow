@@ -11,6 +11,8 @@ import { raiseNewLayers } from "../utils/ai/applyAiDocument";
 import { editModel } from "../utils/ai/assistantPlan";
 import type { DirectorInput } from "../utils/ai/editorProtocol";
 
+/** `fullRequest`: what the user wrote. `sentence`: this step in the planner's words, without the details added to it. */
+export type DirectorStep = { fullRequest: string; sentence: string };
 function useDirectorJob() {
   const app = useAppDetailsContext();
   // The work outlives many renders, so it always reads and changes the project as it is now.
@@ -58,6 +60,8 @@ function useDirectorJob() {
   const [result, setResult] = useState<{ plan: EditorPlan; before: typeof current.current; applied: boolean; input: DirectorInput } | null>(null);
   const [playRequest, setPlayRequest] = useState(0);
   const request = useRef<AbortController | null>(null);
+  /** The latest applied edit in the undo history. */
+  const lastChange = useRef<number | undefined>(undefined);
 
   useEffect(() => () => { request.current?.abort(); director.current?.dispose(); }, []);
   useEffect(() => {
@@ -89,8 +93,8 @@ function useDirectorJob() {
     const next = executeEditorPlan(latest.doc, plan, latest.canvas);
     assertRequestedOutcomes(input, plan, latest.doc, next);
     engineRef.current.pause();
-    appRef.current.applyAiDocument(raiseNewLayers(latest.doc, next, appRef.current.generatedCanvasesDetails));
-    appRef.current.aiConversation.current = rememberEdit(appRef.current.aiConversation.current, input.prompt, latest.doc, next);
+    const change = lastChange.current = appRef.current.applyAiDocument(raiseNewLayers(latest.doc, next, appRef.current.generatedCanvasesDetails));
+    appRef.current.aiConversation.current = rememberEdit(appRef.current.aiConversation.current, input.prompt, latest.doc, next).map((turn, i, all) => (i === all.length - 1 ? { ...turn, change } : turn));
     if (process.env.NODE_ENV === "development") {
       recordDirectorMetric({ stage: "commit", executeAndDispatchMs: performance.now() - applyStarted });
       requestAnimationFrame(() => requestAnimationFrame(() => recordDirectorMetric({ stage: "paint", elapsedMs: performance.now() - applyStarted })));
@@ -101,11 +105,13 @@ function useDirectorJob() {
   };
 
   /** One request from words to applied edits. Throws when nothing was applied; a cancelled request returns quietly. */
-  const work = async ({ prompt, model, ids, shortcuts, autoApply }: { prompt: string; model: string; ids: string[]; shortcuts: boolean; autoApply: boolean }, controller: AbortController) => {
+  const work = async ({ prompt, model, ids, shortcuts, autoApply, step }: { prompt: string; model: string; ids: string[]; shortcuts: boolean; autoApply: boolean; /** One step of a larger request, see `edit`. */ step?: DirectorStep }, controller: AbortController) => {
     const before = current.current;
     const started = performance.now();
     const dispatch = dispatchCommand({ prompt, scene: sceneForModel(before.doc, before.canvas), canvas: before.canvas,
-      totalTime: before.doc.totalTime, playhead: appRef.current.currentTime, selectedIds: ids }, before.doc, appRef.current.aiConversation.current, shortcuts);
+      totalTime: before.doc.totalTime, playhead: appRef.current.currentTime, selectedIds: ids, ...(step ? { fullRequest: step.fullRequest } : {}) }, before.doc,
+      // What was undone did not happen.
+      appRef.current.aiConversation.current.filter((turn) => turn.change === undefined || !appRef.current.undoneChanges.has(turn.change)), shortcuts);
     const input = dispatch.input;
     recordDirectorMetric({ stage: "dispatch", mode: dispatch.mode, reason: dispatch.reason,
       historyTurns: input.conversation?.length ?? 0, routingMs: performance.now() - started });
@@ -132,6 +138,8 @@ function useDirectorJob() {
     if (controller.signal.aborted) return;
     const proposed = executeEditorPlan(before.doc, plan, before.canvas);
     assertRequestedOutcomes(input, plan, before.doc, proposed);
+    // The plain sentence of the step is checked as well: simple commands are only recognised without the added details.
+    if (step) assertRequestedOutcomes({ ...input, prompt: step.sentence }, plan, before.doc, proposed);
     if (autoApply) { setProgress({ label: "Applying validated edits…" }); commit(plan, before, input); }
     else { setResult({ plan, before, applied: false, input }); setNotice("Validated proposal — not applied. Apply it to preview."); }
   };
@@ -148,7 +156,7 @@ function useDirectorJob() {
   };
 
   /** The same work for the one prompt box: own words, own free model, applied at once. Returns the layers it touched. */
-  const edit = async (prompt: string, ids: string[], signal: AbortSignal): Promise<string[]> => {
+  const edit = async (prompt: string, ids: string[], signal: AbortSignal, step?: DirectorStep): Promise<{ layers: string[]; change?: number }> => {
     if (request.current) throw new Error("Another AI edit is still running. Wait until it is ready.");
     const controller = new AbortController(); request.current = controller;
     const stop = () => controller.abort(); signal.addEventListener("abort", stop, { once: true }); if (signal.aborted) stop();
@@ -157,9 +165,9 @@ function useDirectorJob() {
       const response = await fetch("/api/ai/director", { signal: controller.signal });
       const model = response.ok ? editModel(((await response.json()) as { models: { name: string }[] }).models.map((m) => m.name)) : undefined;
       if (!model) throw new Error("This request needs an AI model.");
-      await work({ prompt, model, ids, shortcuts: false, autoApply: true }, controller);
+      await work({ prompt, model, ids, shortcuts: false, autoApply: true, step }, controller);
       if (controller.signal.aborted) throw new Error("The request was cancelled.");
-      return appRef.current.aiConversation.current.at(-1)?.refs.map((r) => r.id) ?? [];
+      return { layers: appRef.current.aiConversation.current.at(-1)?.refs.map((r) => r.id) ?? [], change: lastChange.current };
     } finally { signal.removeEventListener("abort", stop); request.current = null; setBusy(null); }
   };
 

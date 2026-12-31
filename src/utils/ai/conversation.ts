@@ -2,7 +2,7 @@ import { assertSimpleOutcome } from "./simpleCommands";
 import { sameEditorDocument, type EditorDocument, type EditorPlan } from "./editorPlan";
 import type { DirectorInput } from "./editorProtocol";
 
-export type ConversationTurn = { prompt: string; refs: { id: string; layer: string }[] };
+export type ConversationTurn = { prompt: string; refs: { id: string; layer: string }[]; /** Its number in the undo history. */ change?: number };
 export const CONVERSATION_LIMIT = 6;
 const collections = { video: "clips", image: "images", text: "texts", audio: "audio", shape: "shapes", brush: "brushes", blur: "blurs" } as const;
 const withoutLiterals = (s: string) => s.replace(/"[^"\n]*"|'[^'\n]*'|“[^”\n]*”/g, " ");

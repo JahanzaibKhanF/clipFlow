@@ -20,8 +20,8 @@ async function mod(file) {
   }
   const url = data(code); cache.set(file, url); return url;
 }
-const { readPlan, stepWords, editModel, PLANNER_RULES, WHICH } = await import(await mod('src/utils/ai/assistantPlan.ts'));
-const { createAssistant, plainError, BAD_PLAN } = await import(await mod('src/utils/ai/assistantJob.ts')), { ERRORS } = await import(await mod('src/utils/ai/animateJob.ts'));
+const { readPlan, readable, instructionFor, stepWords, editModel, PLANNER_RULES, PLAN_SCHEMA, WHICH } = await import(await mod('src/utils/ai/assistantPlan.ts'));
+const { createAssistant, plainError, readEntries, entriesToSave, MAX_SAVED, BAD_PLAN } = await import(await mod('src/utils/ai/assistantJob.ts')), { ERRORS } = await import(await mod('src/utils/ai/animateJob.ts'));
 const { behindTitlesZ } = await import(await mod('src/utils/zStack.ts')), { raiseNewLayers } = await import(await mod('src/utils/ai/applyAiDocument.ts'));
 const route = await import(await mod('app/api/ai/assistant/route.ts'));
 const layer = (ref, kind, name = ref, more = {}) => ({ ref, id: 'id-' + ref, kind, name, start: 0, end: 5, ...more });
@@ -53,7 +53,7 @@ test('the right tool for a layer: drawings are redrawn or adjusted, the rest is 
 /** An assistant whose plans and steps are given by the test. */
 function setup(plans, { layers = [D1, D2, T1], run = async () => ({ layers: [] }) } = {}) {
   const asked = [], done = [], project = { layers };
-  const a = createAssistant({ layers: () => project.layers, time: () => ({ playhead: 1, total: 5 }), plan: async (r) => { asked.push(r); const p = plans.shift(); return p.status ? p : { status: 200, data: { plan: p } }; }, run: async (step, signal) => { const r = await run(step, signal, done.length); done.push(step); return r; } });
+  const a = createAssistant({ layers: () => project.layers, time: () => ({ playhead: 1, total: 5 }), plan: async (r) => { asked.push(r); const p = plans.shift(); return p.status ? p : { status: 200, data: { plan: p } }; }, run: async (step, signal, said) => { const r = await run(step, signal, done.length, said); done.push(step); return r; } });
   return { a, asked, done, project, last: () => a.get().entries.at(-1), states: () => a.get().entries.at(-1).steps.map((s) => s.state) };
 }
 const draw = (what) => ({ kind: 'draw', what, text: what }), title = { kind: 'edit', doing: 'add', what: 'the title', text: 'Add a title' };
@@ -143,6 +143,59 @@ test('AI Director: Gemini calls stay on the free list and count towards the free
     assert.match(await ask('gemini::gemini-3.5-flash-lite'), /"type":"result"/); assert.equal(calls, 1); assert.equal(JSON.parse(await read(file, 'utf8')).count['gemini-3.5-flash-lite'], 1);
     assert.match(await ask('gemini::gemini-paid'), /free list/); assert.equal(calls, 1, 'a model that is not free is never called');
   } finally { globalThis.fetch = realFetch; for (const k in old) { if (old[k] === undefined) delete process.env[k]; else process.env[k] = old[k]; } }
+});
+
+test('an edit step always becomes a complete instruction, whatever the planner wrote into "text"', () => {
+  const step = (s, layers = [T1]) => readPlan({ steps: [{ kind: 'edit', doing: 'add', what: 'the title', ...s }] }, layers).steps[0];
+  // What really happened: the planner returned only the word to show.
+  assert.equal(instructionFor(step({ text: 'Hello' })), 'Add something new: the title.\nDetails: Hello');
+  assert.equal(instructionFor(step({ text: 'Hello', words: 'Hello', position: 'top', start: 1, seconds: 4 })), 'Add something new: the title.\nExact words to show: "Hello"\nPosition: top\nStarts at: 1 seconds\nLength: 4 seconds');
+  assert.equal(instructionFor(step({ words: 'Say "hi"' })), 'Add something new: the title.\nExact words to show: \u201cSay "hi"\u201d', 'text may even be missing');
+  assert.equal(instructionFor(step({ doing: 'change', text: 'Make it bigger', layer: 'text1' }), T1), 'Change the title (the existing layer of kind text named "Hello"; it is selected).\nDetails: Make it bigger');
+  assert.equal(instructionFor(step({ doing: 'remove', layer: 'text1', text: '' }), T1).split('\n')[1], 'Details: Remove this layer.');
+  const item = PLAN_SCHEMA.properties.steps.items; assert.ok(item.required.includes('doing') && item.properties.words && item.properties.position); assert.match(PLANNER_RULES, /Never only the words to show/);
+});
+
+test('the AI Director gets the whole request as background and is told to do one step', async () => {
+  const { editorMessages } = await import(await mod('src/utils/ai/editorProtocol.ts')), input = { prompt: 'Add something new: the title.\nDetails: Hello', canvas: { width: 1280, height: 720 }, totalTime: 5, selectedIds: [], scene: {} };
+  const user = (i) => editorMessages(i).at(-1).content, full = 'a kite, with the title "Hello" on top';
+  assert.match(user(input), /\nRequest: Add something new/); assert.ok(!user(input).includes('Background'));
+  const text = user({ ...input, fullRequest: full }); assert.ok(text.includes(JSON.stringify(full))); assert.match(text, /Do ONLY the one step/); assert.ok(text.endsWith('Request: ' + input.prompt));
+  // Every run, also after "Try again", hears the request the step came from.
+  const heard = []; let broken = true; const { a, last } = setup([{ steps: [title] }], { run: async (s, _, n, said) => { heard.push([said, s.text]); if (broken) throw new Error('x'); return { layers: [] }; } });
+  await a.send(full); broken = false; await a.retry(last().id); assert.deepEqual(heard, [[full, 'Add a title'], [full, 'Add a title']]);
+});
+
+test('labels like "Clarification request" are never shown; a real question is shown as a question', async () => {
+  for (const bad of ['Clarification request', 'Clarification needed.', 'Missing details', 'No operations could be created for this.', 'The targetId is unknown here.', 'Hello?', 'OK.', '']) {
+    assert.equal(readable(bad), '', bad); const said = plainError(`No edits applied. ${bad}`); assert.ok(!bad || !said.includes(bad), said); assert.match(said, /^(I am not sure|Nothing had)/);
+  }
+  for (const good of ['Where should the title go?', 'There is no sound in this video.', '\u0622\u067e \u06a9\u0648\u0646 \u0633\u0627 \u0639\u0646\u0648\u0627\u0646 \u0686\u0627\u06c1\u062a\u06d2 \u06c1\u06cc\u06ba\u061f']) assert.equal(plainError(`No edits applied. ${good}`), good);
+  assert.equal(readPlan({ steps: [], say: 'Clarification request' }, []), null); assert.equal(readPlan({ steps: [{ kind: 'change', text: 'x', among: ['drawing1', 'drawing2'], ask: 'Clarification request' }] }, [D1, D2]).steps[0].ask.text, WHICH);
+  const { a, last, asked } = setup([{ steps: [title] }, { steps: [title] }], { run: async () => { throw new Error('No edits applied. What should the title say?'); } });
+  await a.send('a title'); assert.deepEqual([last().steps[0].asks, last().steps[0].error], [true, 'What should the title say?']);
+  await a.send('Hello'); assert.deepEqual(asked[1].history, [{ said: 'a title', layers: [], notDone: ['the title'], asked: 'What should the title say?' }], 'the answer can be understood');
+  const down = setup([{ steps: [title] }], { run: async () => { throw new TypeError('Failed to fetch'); } }); await down.a.send('x'); assert.equal(down.last().steps[0].asks, false, 'an error with a question mark is still an error');
+});
+
+test('undone steps are marked, the mark goes on redo, and the planner does not count them as done', async () => {
+  let n = 0; const { a, last, asked } = setup([{ steps: [draw('the boat'), title] }, { steps: [title] }, { steps: [title] }], { run: async (s) => ({ layers: [s.kind === 'draw' ? 'id-drawing1' : 'id-text1'], change: ++n }) }), marks = () => a.get().entries[0].steps.map((s) => !!s.undone);
+  await a.send('x'); a.markUndone(new Set([2])); assert.deepEqual(marks(), [false, true]);
+  await a.send('y'); assert.deepEqual(asked[1].history, [{ said: 'x', layers: ['drawing1'], notDone: ['the title'] }]);
+  a.markUndone(new Set()); assert.deepEqual(marks(), [false, false]); await a.send('z'); assert.equal(asked[2].history[0].notDone, undefined);
+  a.markUndone(new Set([1])); const saved = JSON.parse(JSON.stringify(entriesToSave(a.get().entries))); assert.ok(!JSON.stringify(saved).includes('"change":')); const later = setup([]); later.a.restore(readEntries(saved)); later.a.markUndone(new Set()); assert.deepEqual(later.a.get().entries[0].steps.map((s) => !!s.undone), [true, false], 'kept after a reload'); assert.equal(last().said, 'z');
+});
+
+test('the list can be kept: small, nothing left running, and only what this version understands', async () => {
+  const step = { step: { kind: 'edit', doing: 'add', what: 'the title', text: 'Hi' }, layers: [] }, e = (said, state, more) => ({ id: 1, said, steps: [{ ...step, state }], ...more });
+  assert.equal(readEntries(Array.from({ length: 50 }, (_, i) => e('r' + i, 'done'))).length, MAX_SAVED); assert.equal(readEntries(Array.from({ length: 50 }, (_, i) => e('r' + i, 'done'))).at(-1).said, 'r49');
+  assert.deepEqual(entriesToSave([e('a', 'working'), e('b', 'waiting'), e('c', 'waiting', { question: { text: 'Which one?', options: [] } })]).map((x) => x.steps[0].state), ['stopped', 'stopped', 'waiting']);
+  for (const bad of [undefined, null, 'x', {}, [null], [{ said: 'x' }], [{ said: 1, steps: [] }], [e('x', 'flying')], [{ said: 'x', steps: [{ state: 'done', layers: [], step: { kind: 'dance', what: 'x' } }] }], [e('x', 'done', { question: { text: 'x' } })]]) assert.deepEqual(readEntries(bad), [], JSON.stringify(bad));
+  const { a, done } = setup([{ steps: [title] }]); await a.send('new'); a.restore(readEntries([e('old', 'stopped')])); assert.deepEqual(a.get().entries.map((x) => x.said), ['old', 'new']); assert.equal(new Set(a.get().entries.map((x) => x.id)).size, 2);
+  await a.retry(a.get().entries[0].id); assert.equal(done.at(-1).text, 'Hi', 'it can go on after a reload');
+  const { rowsToDrop, goneRows } = await import(await mod('src/utils/projectLocalStore.ts')), row = (owner, project, at) => ({ owner, project, at }), H = 3600000;
+  assert.deepEqual(rowsToDrop([row('a', '1', 5), row('a', '2', 9), row('a', '3', 1)], 2).map((r) => r.project), ['3']);
+  assert.deepEqual(goneRows([row('a', 'kept', 0), row('a', 'gone', 0), row('b', 'other', 0), row('a', 'fresh', 9.5 * H)], 'a', ['kept'], 10 * H).map((r) => r.project), ['gone'], 'never of another account, never a new project');
 });
 
 test('the planner is told rules, not subjects', () => { for (const word of ['cat', 'dog', 'fish', 'bird', 'car', 'butterfly', 'person', 'tree']) assert.ok(!new RegExp(`\\b${word}s?\\b`, 'i').test(PLANNER_RULES), word); });

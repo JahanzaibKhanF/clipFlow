@@ -9,6 +9,7 @@ import { useEffect, useRef, useState, MouseEvent } from "react";
 import { AspectRatio } from "../../types/types";
 import { TEMPLATES, Template } from "../../utils/templates";
 import { deleteBgRemovedForProject } from "../../utils/bgRemovedStore";
+import { forgetGoneProjects, forgetProject } from "../../utils/projectLocalStore";
 import { readPendingHandoff } from "../../utils/ai/generatedCanvasHandoff";
 import { useAuth } from "../../context/useAuthContext";
 import { useTheme } from "../../hooks/useTheme";
@@ -86,7 +87,7 @@ export default function StartupScreen({ onStart, onResumeProject, resuming, resu
         const data = await res.json().catch(() => ({}));
         throw new Error(data.error ?? "Could not delete that project.");
       }
-      void deleteBgRemovedForProject(projectId);
+      void deleteBgRemovedForProject(projectId); await forgetProject(projectId);
       setRecentProjects((prev) => prev.filter((p) => p.id !== projectId));
     } catch (err) {
       setRecentError((err as Error).message);
@@ -105,6 +106,8 @@ export default function StartupScreen({ onStart, onResumeProject, resuming, resu
         const data = await res.json();
         if (!res.ok) throw new Error(data.error ?? "Could not load your projects.");
         setRecentProjects(data.projects ?? []);
+        // A full answer (50) may leave older projects out.
+        if (data.projects?.length < 50) void forgetGoneProjects(user.id, data.projects.map((p: RecentProject) => p.id));
       })
       .catch((err) => setRecentError((err as Error).message))
       .finally(() => setLoadingRecent(false));

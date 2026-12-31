@@ -4,24 +4,30 @@
  * rules here can be tested with fake replies.
  */
 import { ERRORS, troubleOf } from "./animateJob";
-import { NAMES_AI, WHICH, forLayer, readPlan, stepWords, type AssistantLayer, type AssistantStep, type PlanRequest } from "./assistantPlan";
+import { WHICH, forLayer, isQuestion, readPlan, readable, stepWords, type AssistantLayer, type AssistantStep, type PlanHistory, type PlanRequest } from "./assistantPlan";
 
 export type StepState = "waiting" | "working" | "done" | "failed" | "stopped";
-export type WorkStep = { step: AssistantStep; state: StepState; error?: string; /** Something worth knowing about a finished step. */ note?: string; /** Layers it made or changed. */ layers: string[] };
+export type WorkStep = { step: AssistantStep; state: StepState; error?: string; /** Something worth knowing about a finished step. */ note?: string; /** Layers it made or changed. */ layers: string[];
+  /** `error` is a question of the AI: the user answers it in the box. */ asks?: boolean;
+  /** Its number in the undo history, only in this tab. */ change?: number; undone?: boolean };
 export type AssistantEntry = { id: number; said: string; steps: WorkStep[]; say?: string; question?: { text: string; options: { id: string; name: string }[] } };
 export type AssistantState = { entries: AssistantEntry[]; busy: boolean; label: string; startedAt: number; error: string };
 /** A step ends with the layers it touched, or throws an Error whose message is shown (see `plainError`). */
-export type StepResult = { layers: string[]; note?: string };
+export type StepResult = { layers: string[]; note?: string; change?: number };
 export type AssistantPorts = {
   plan(request: PlanRequest, signal: AbortSignal): Promise<{ status: number; data: any }>;
   layers(): AssistantLayer[];
   time(): { playhead: number; total: number };
-  run(step: AssistantStep, signal: AbortSignal): Promise<StepResult>;
+  /** `said`: the user's whole request, as background for the step. */
+  run(step: AssistantStep, signal: AbortSignal, said: string): Promise<StepResult>;
   now?: () => number;
 };
 export const BAD_PLAN = "I did not understand that well enough. Try it in other words, or ask for one thing at a time.";
 const GONE = "This layer is no longer in the video.", NOTHING = "There is no drawing to change yet. Describe a new one first.";
 
+const UNSURE = "I am not sure what you mean here. Say it again with a little more detail: which thing, and what should happen to it.";
+/** What the AI Director said instead of editing. It is often a label like "Clarification request", so it is never shown as it is. */
+const askedBack = (message: string) => /^No edits applied\. ([\s\S]+)$/.exec(message)?.[1];
 /** Errors in simple words, without model names or technical details. */
 export function plainError(message: string): string {
   if (Object.values(ERRORS).includes(message) || message === GONE || message === NOTHING) return message;
@@ -32,11 +38,23 @@ export function plainError(message: string): string {
   if (/3-minute limit|timed out|too long|cancelled/i.test(message)) return ERRORS.slow;
   if (/failed to fetch|network/i.test(message)) return ERRORS.offline;
   // The AI Director asks back or explains instead of editing.
-  const said = /^No edits applied\. ([\s\S]+)$/.exec(message)?.[1] ?? (/^(Finish placing|A drawing is already|Another AI edit|The drawing was stopped)/.test(message) ? message : "");
-  if (said && said.length <= 240 && !NAMES_AI.test(said)) return said;
+  const back = askedBack(message);
+  if (back !== undefined) return readable(back) || UNSURE;
+  if (/^(Finish placing|A drawing is already|Another AI edit|The drawing was stopped)/.test(message)) return message;
   if (/^No edits applied/.test(message)) return "Nothing had to be changed. If you meant something else, say it in other words.";
   return "This step did not work, and nothing was changed by it. Try again or say it in other words.";
 }
+
+export const MAX_SAVED = 20;
+/** The list as it is kept in the browser: the latest requests, with nothing in it still running. */
+export const entriesToSave = (entries: AssistantEntry[]): AssistantEntry[] => entries.slice(-MAX_SAVED).map((e) => ({
+  ...e, steps: e.steps.map(({ change: _change, ...s }) => (s.state === "working" || (s.state === "waiting" && !e.question) ? { ...s, state: "stopped" as const } : s)),
+}));
+const STATES: StepState[] = ["waiting", "working", "done", "failed", "stopped"], KINDS = ["draw", "change", "edit", "adjust"];
+/** Only entries this version can show. */
+export const readEntries = (saved: unknown): AssistantEntry[] => entriesToSave((Array.isArray(saved) ? saved : []).filter((e) => e && typeof e.said === "string" && Array.isArray(e.steps) && e.steps.length > 0
+  && (!e.question || (typeof e.question.text === "string" && Array.isArray(e.question.options)))
+  && e.steps.every((s: any) => STATES.includes(s?.state) && KINDS.includes(s.step?.kind) && typeof s.step.what === "string" && Array.isArray(s.layers))));
 
 export function createAssistant(ports: AssistantPorts) {
   const now = ports.now ?? Date.now, listeners = new Set<() => void>();
@@ -66,14 +84,15 @@ export function createAssistant(ports: AssistantPorts) {
       const found = target(steps[i].step);
       if ("ask" in found) { editStep(id, i, { state: "waiting", error: undefined }); edit(id, (e) => ({ ...e, question: found.ask })); return; }
       if ("error" in found) { editStep(id, i, { state: "failed", error: found.error }); return; }
-      editStep(id, i, { state: "working", error: undefined, step: found.step });
+      editStep(id, i, { state: "working", error: undefined, asks: undefined, step: found.step });
       set({ label: `${stepWords(found.step, false)}${steps.length > 1 ? `, step ${i + 1} of ${steps.length}` : ""}`, startedAt: now() });
       try {
-        const { layers, note } = await ports.run(found.step, signal);
-        editStep(id, i, { state: "done", layers, note });
+        const { layers, note, change } = await ports.run(found.step, signal, entry(id).said);
+        editStep(id, i, { state: "done", layers, note, change, undone: false });
       } catch (e) {
         if (signal.aborted) return;
-        editStep(id, i, { state: "failed", error: plainError(e instanceof Error ? e.message : String(e)) }); return;
+        const message = e instanceof Error ? e.message : String(e), error = plainError(message);
+        editStep(id, i, { state: "failed", error, asks: askedBack(message) !== undefined && isQuestion(error) }); return;
       }
     }
   }
@@ -84,8 +103,9 @@ export function createAssistant(ports: AssistantPorts) {
     try { await task(controller); }
     finally {
       running = null;
-      // Cancelled: what was being worked on is stopped, everything before it stays.
-      set({ busy: false, label: "", entries: state.entries.map((e) => ({ ...e, steps: e.steps.map((s) => (s.state === "working" ? { ...s, state: "stopped" as const } : s)) })) });
+      // Cancelled: the step that would go on is stopped, everything before it stays.
+      const next = (e: AssistantEntry) => (controller.signal.aborted && !e.question && e.steps.some((s) => s.state === "done") ? e.steps.findIndex((s) => s.state !== "done") : -1);
+      set({ busy: false, label: "", entries: state.entries.map((e) => ({ ...e, steps: e.steps.map((s, i) => (s.state === "working" || (s.state === "waiting" && i === next(e)) ? { ...s, state: "stopped" as const } : s)) })) });
     }
   }
 
@@ -94,6 +114,13 @@ export function createAssistant(ports: AssistantPorts) {
     get: () => state,
     subscribe: (l: () => void) => { listeners.add(l); return () => { listeners.delete(l); }; },
     cancel: () => running?.abort(),
+    /** After Undo or Redo: which changes are taken back right now. Steps from before a reload keep their mark. */
+    markUndone: (undone: ReadonlySet<number>) => {
+      const wrong = (s: WorkStep) => s.change !== undefined && !!s.undone !== undone.has(s.change);
+      if (state.entries.some((e) => e.steps.some(wrong))) set({ entries: state.entries.map((e) => ({ ...e, steps: e.steps.map((s) => (wrong(s) ? { ...s, undone: !s.undone } : s)) })) });
+    },
+    /** Requests kept from an earlier visit go before those made since. */
+    restore: (saved: AssistantEntry[]) => { if (saved.length) set({ entries: [...saved.map((e) => ({ ...e, id: ++count })), ...state.entries].slice(-30) }); },
     clearError: () => { if (state.error) set({ error: "" }); },
 
     /** `onPlanned`: the request became a plan, so the box can be emptied. Until then the user's words stay in it. */
@@ -102,7 +129,10 @@ export function createAssistant(ports: AssistantPorts) {
       if (!said || running) return;
       await busy("Reading your request", async (controller) => {
         const layers = ports.layers(), refs = new Map(layers.map((l) => [l.id, l.ref]));
-        const history = state.entries.slice(-6).map((e) => ({ said: e.said, layers: [...new Set(e.steps.flatMap((s) => s.layers))].flatMap((id) => refs.get(id) ?? []) }));
+        const history = state.entries.slice(-6).map((e): PlanHistory => {
+          const there = (s: WorkStep) => s.state === "done" && !s.undone, notDone = e.steps.filter((s) => !there(s)).map((s) => s.step.what), asked = e.steps.find((s) => s.asks)?.error;
+          return { said: e.said, layers: [...new Set(e.steps.filter(there).flatMap((s) => s.layers))].flatMap((id) => refs.get(id) ?? []), ...(notDone.length ? { notDone } : {}), ...(asked ? { asked } : {}) };
+        });
         let reply: { status: number; data: any };
         const stopped = new Promise<null>((done) => controller.signal.addEventListener("abort", () => done(null), { once: true }));
         try {

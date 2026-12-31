@@ -491,7 +491,11 @@ export interface AppContextType {
   // Lightweight session-only undo/redo — see useAppContext.tsx. Ctrl/Cmd+Z
   // and Ctrl/Cmd+Shift+Z (or Ctrl+Y) are already wired globally; these are
   // exposed too for a future toolbar button.
-  applyAiDocument: (document: EditorDocument) => void;
+  /** Returns the number of the change in the undo history. */
+  applyAiDocument: (document: EditorDocument) => number;
+  /** Numbers of the changes that are undone right now. */
+  undoneChanges: ReadonlySet<number>;
+  upcomingChange: () => number;
   /** Shows a saved project. It is the starting point: undo cannot go behind it. */
   loadDocument: (document: EditorDocument & { generatedCanvases: GeneratedCanvasDetails[] }) => void;
   /** The next change only links media files again, so it is no undo step. */
