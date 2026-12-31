@@ -3,6 +3,7 @@
  * lives outside React, so it goes on while the user edits or opens another panel. No network or
  * DOM code here: both are passed in, so the rules can be tested with fake replies.
  */
+import { isThreeCode } from "./generatedCanvasSandbox";
 import { sayLeft, sayUsual, secondsLeft, usual, type Effort, type WriteProgress, type WriteTime } from "./animateTimes";
 import { FREE_REVIEWERS, FREE_WRITERS, isFreeModel, runGraphicsLoop, type Blind, type Drawing, type LoopResult, type Problem, type Reply } from "./graphicsLoop";
 
@@ -30,7 +31,9 @@ export type AnimatePorts = {
   post(path: string, body: object, signal: AbortSignal, onEvent?: (e: AnimateEvent) => void): Promise<{ status: number; data: any }>;
   /** Names of the models this server has a key for. */
   models(): Promise<string[]>;
-  render(code: string): Promise<{ frames: AnimateFrames } | { error: string }>;
+  /** `unavailable`: 3D cannot run in this browser, whatever the code. */
+  render(code: string): Promise<{ frames: AnimateFrames } | { error: string; unavailable?: boolean }>;
+  /** Why 3D cannot be shown here, or "". */ no3d?(): Promise<string>;
   /** Drawings are kept one by one, so that a second tab cannot overwrite them. */
   load?(): Promise<AnimateDrawing[]>; save?(drawing: AnimateDrawing, max: number): Promise<void>; remove?(id: string): Promise<void>;
   loadTimes?(): WriteTime[]; saveTimes?(times: WriteTime[]): void;
@@ -211,7 +214,10 @@ export function createAnimateJob(ports: AnimatePorts) {
     usual: () => `${times.some((t) => t.effort === "medium") ? "usually" : "about"} ${sayUsual(usual("medium", times).seconds)}, longer when the free AI is busy`,
     left: (p: WriteProgress, at: number) => sayLeft(secondsLeft(p, times, at), p.stage),
 
-    make: (prompt: string, mode: AnimateMode, seconds: number, background: AnimateBackground = "scene") => run("make", async ({ models, signal, ask, trouble }) => {
+    make: (prompt: string, mode: AnimateMode, seconds: number, background: AnimateBackground = "scene", dimension?: "3d") => run("make", async ({ models, signal, ask, trouble }) => {
+      const kind = dimension ? { dimension } : {}, missing = dimension && await until(signal, ports.no3d?.() ?? Promise.resolve(""));
+      if (missing) { set({ error: missing }); return; }
+      if (signal.aborted) return;
       const id = `${now()}-${++runs}`, takes = mode === "best" ? 3 : 1, setup = options(models, signal), last = setup.writers[setup.writers.length - 1];
       const as = (name = "") => ({ name: name.replace("first", "Drawing").replace("fix", "Fix"), last, hurry: mode === "fast" });
       chosen = false; set({ mode, run: id });
@@ -237,13 +243,13 @@ export function createAnimateJob(ports: AnimatePorts) {
       const result = await until(signal, runGraphicsLoop<AnimateFrames>({
         write: ({ name, take, problems, runError, ...rest }, model) => {
           set(take ? { step: "draw", label: takes > 1 ? "Drawing three versions…" : "Drawing…" } : { step: "fix", label: runError ? "Repairing the code…" : mode === "fast" ? "Putting a loose part in its place…" : "Fixing what looked wrong…" });
-          return take ? ask("", model, { prompt, take, background }, code, { ...as(name), timed: true }) : ask("/refine", model, { prompt, code: rest.code, good: rest.good, problems, runError, images: rest.frames?.look }, code, as(name));
+          return take ? ask("", model, { prompt, take, background, ...kind }, code, { ...as(name), timed: true }) : ask("/refine", model, { prompt, code: rest.code, good: rest.good, problems, runError, images: rest.frames?.look, ...kind }, code, as(name));
         },
         render: renderFor,
-        blind: (f, model) => { set({ step: "look", label: "Looking at the drawing…" }); return ask("/review", model, { mode: "blind", prompt, background, sets: [f.look] }, (d) => d.blind as Blind, as("AI check")); },
-        rank: (list, model) => { set({ step: "look", label: "Comparing the drawings…" }); return ask("/review", model, { mode: "rank", prompt, background, sets: list.map((f) => f.look) }, (d) => ({ order: d.order as number[], why: d.why as string }), as("AI ranking")); },
-        review: (f, { blind, tried }, model) => { set({ step: "look", label: "Looking for problems…" }); return ask("/review", model, { mode: "review", prompt, background, sets: [f.look], blind, tried }, (d) => ({ good: d.good as string[], problems: d.problems as Problem[] }), as("AI review")); },
-        compare: (a, b, model) => { set({ step: "look", label: "Comparing old and new…" }); return ask("/review", model, { mode: "compare", prompt, background, sets: [a.look, b.look] }, (d) => d.verdict as { better: 0 | 1 | null; clearly: boolean; why: string }, as("AI comparison")); },
+        blind: (f, model) => { set({ step: "look", label: "Looking at the drawing…" }); return ask("/review", model, { mode: "blind", prompt, background, ...kind, sets: [f.look] }, (d) => d.blind as Blind, as("AI check")); },
+        rank: (list, model) => { set({ step: "look", label: "Comparing the drawings…" }); return ask("/review", model, { mode: "rank", prompt, background, ...kind, sets: list.map((f) => f.look) }, (d) => ({ order: d.order as number[], why: d.why as string }), as("AI ranking")); },
+        review: (f, { blind, tried }, model) => { set({ step: "look", label: "Looking for problems…" }); return ask("/review", model, { mode: "review", prompt, background, ...kind, sets: [f.look], blind, tried }, (d) => ({ good: d.good as string[], problems: d.problems as Problem[] }), as("AI review")); },
+        compare: (a, b, model) => { set({ step: "look", label: "Comparing old and new…" }); return ask("/review", model, { mode: "compare", prompt, background, ...kind, sets: [a.look, b.look] }, (d) => d.verdict as { better: 0 | 1 | null; clearly: boolean; why: string }, as("AI comparison")); },
       }, { ...setup, takes, parallel: true, maxRounds: mode === "best" ? undefined : 0, onUpdate: show }));
       if (!result || signal.aborted) return;
       show(result);
@@ -256,10 +262,12 @@ export function createAnimateJob(ports: AnimatePorts) {
       else if (mode === "fast" && !result.final.blind) set({ notice: "The AI could not check this drawing. Look at it yourself." });
     }),
 
-    change: (layer: { id: string; code: string; prompt?: string; seconds: number }, text: string) => run("change", async ({ models, signal, ask, trouble }) => {
-      const prompt = layer.prompt?.trim() || "an animation", old = await until(signal, ports.render(layer.code));
+    change: (layer: { id: string; code: string; prompt?: string; seconds: number }, text: string, dimension?: "3d") => run("change", async ({ models, signal, ask, trouble }) => {
+      const prompt = layer.prompt?.trim() || "an animation", kind = dimension || isThreeCode(layer.code) ? { dimension: "3d" as const } : {}, old = await until(signal, ports.render(layer.code));
       if (!old || signal.aborted) return;
-      if ("error" in old) { set({ error: "This graphic does not run, so it cannot be changed." }); return; }
+      if ("error" in old) { set({ error: old.unavailable ? old.error : "This graphic does not run, so it cannot be changed." }); return; }
+      const missing = kind.dimension && !isThreeCode(layer.code) && await until(signal, ports.no3d?.() ?? Promise.resolve(""));
+      if (missing) { set({ error: missing }); return; }
       const setup = options(models, signal), job = { name: "New version", hurry: true, last: setup.writers[setup.writers.length - 1] };
       const change: AnimateChange = { layerId: layer.id, oldCode: layer.code, oldThumb: old.frames.thumb, text };
       set({ change });
@@ -267,12 +275,12 @@ export function createAnimateJob(ports: AnimatePorts) {
       const result = await until(signal, runGraphicsLoop<AnimateFrames>({
         write: ({ runError, code: broken }, model) => {
           set({ step: "fix", label: runError ? "Repairing the code…" : "Changing the drawing…" });
-          return ask("/refine", model, runError ? { prompt: `${prompt}. ${text}`.slice(0, 1000), code: broken, runError } : { prompt, code: layer.code, change: text, images: old.frames.look }, code, job);
+          return ask("/refine", model, runError ? { prompt: `${prompt}. ${text}`.slice(0, 1000), code: broken, runError, ...kind } : { prompt, code: layer.code, change: text, images: old.frames.look, ...kind }, code, job);
         },
         render,
         blind: (f, model) => {
           set({ step: "look", label: "Checking the change…" });
-          return ask("/review", model, { mode: "change", prompt, change: text, sets: [old.frames.look, f.look] }, (d) => {
+          return ask("/review", model, { mode: "change", prompt, change: text, ...kind, sets: [old.frames.look, f.look] }, (d) => {
             verdict = `${d.change.done ? (d.change.kept ? "The change is visible and the rest is the same." : "The change is visible, but something else changed too.") : "The change is hard to see."} ${d.change.why}`;
             return { subject: verdict, motion: "", unclear: "" };
           }, { ...job, name: "AI check" });

@@ -18,6 +18,8 @@ const PROMPTS = {
   compare: `You are a strict art director. ${LOOK} You get two versions, A and B, of a drawing made for the same request; which one is newer is unknown and means nothing. Check in both: is the subject recognisable, are all parts joined and well built, is the movement believable, does it look good. Decide which is better overall, and whether the difference is clear or only slight. New damage counts more than a small gain. ${ONLY_JSON} {"better":"<A, B or same>","clearly":<true or false>,"why":"<one or two sentences>"}`,
   change: `A user asked for one change to an existing drawing. ${LOOK} You get the old version (A) and the new one (B). Compare them. ${ONLY_JSON} {"done":<true if the change is clearly visible in B>,"kept":<true if everything else stayed as it was and is still well built>,"why":"<one short sentence in simple words>"}`,
 };
+// Says only how the picture was made, never what it shows.
+const THREE_NOTE = '\n\nThe drawing is a 3D scene filmed by a camera that may move. When it does, everything shifts together, sides turn into view, and parts cover each other for a moment: that is the camera, not a fault, and a part hidden behind another one is not missing. Judge as well: light and dark sides that give volume, shadows that touch the thing that casts them, things that float above the ground or sink into it, parts cut off by the edge of the picture, and areas that are black or burnt out.';
 const SETS = { change: [2, 2], blind: [1, 1], review: [1, 1], rank: [2, 4], compare: [2, 2] };
 
 export async function POST(request: Request) {
@@ -27,7 +29,7 @@ export async function POST(request: Request) {
   try {
     const body = await request.text();
     if (body.length > 12_000_000) throw new ProviderError('input', 'Request too large.', 413);
-    const { mode, reviewer, sets, prompt, blind, tried, change, background } = JSON.parse(body) as { mode: keyof typeof PROMPTS; reviewer: unknown; sets: string[][]; prompt?: unknown; blind?: Record<string, unknown>; tried?: unknown; change?: unknown; background?: unknown };
+    const { mode, reviewer, sets, prompt, blind, tried, change, background, dimension } = JSON.parse(body) as { mode: keyof typeof PROMPTS; reviewer: unknown; sets: string[][]; prompt?: unknown; blind?: Record<string, unknown>; tried?: unknown; change?: unknown; background?: unknown; dimension?: unknown };
     if (!Object.prototype.hasOwnProperty.call(PROMPTS, mode)) throw new ProviderError('input', 'Unknown review mode.', 400);
     const chosen = selection(typeof reviewer === 'string' ? reviewer : '');
     freeOnly(chosen.provider, chosen.model, true); picked = chosen;
@@ -40,7 +42,7 @@ export async function POST(request: Request) {
     const seen = mode === 'review' ? readBlind(blind ?? {}) : null, skip = mode === 'review' ? readProblems(tried) ?? [] : [];
     const parts: ({ type: 'text'; text: string } | { type: 'image_url'; image_url: { url: string } })[] = [
       // A blind check never carries the request, even if a caller sends it.
-      { type: 'text', text: PROMPTS[mode] + (background === 'none' ? '\n\nThe drawing is made to lie over a video, so it has no background on purpose. The plain grey behind it is not part of it; never count a missing background, ground or shadow as a problem.' : '') + (mode === 'blind' ? '' : `\n\nRequest: ${prompt}`)
+      { type: 'text', text: PROMPTS[mode] + (background === 'none' ? '\n\nThe drawing is made to lie over a video, so it has no background on purpose. The plain grey behind it is not part of it; never count a missing background, ground or shadow as a problem.' : '') + (dimension === '3d' ? THREE_NOTE : '') + (mode === 'blind' ? '' : `\n\nRequest: ${prompt}`)
         + (mode === 'change' ? `\n\nChange the user asked for: ${change}` : '')
         + (seen ? `\n\nBefore knowing the request, you described the same drawing as: ${JSON.stringify(seen)}` : '')
         + (skip.length ? `\n\nThese repairs were tried and did not make it better. Do not list them again; choose different problems:\n${skip.map((p) => `- ${p.part}: ${p.wrong}`).join('\n')}` : '') },

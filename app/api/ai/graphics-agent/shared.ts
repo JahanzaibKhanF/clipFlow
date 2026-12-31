@@ -1,6 +1,7 @@
 // Shared by both /api/ai/graphics-agent and /api/ai/graphics-agent/refine, so their
 // system prompts and limits stay in sync rather than drifting apart.
 import { ProviderError } from '../../../../src/server/ai/providers';
+import { isThreeCode } from '../../../../src/utils/ai/generatedCanvasSandbox';
 import { FREE_WRITERS, isFreeModel } from '../../../../src/utils/ai/graphicsLoop';
 
 export const MAX_CODE = 60000;
@@ -49,6 +50,34 @@ export const CRAFT = `Work like an illustrator and animator.
 /** For a graphic that will lie over the user's own video. */
 export const NO_BACKGROUND = 'IMPORTANT, this overrides anything above about backgrounds and settings: draw ONLY the subject and what belongs directly to it. The rest of the canvas must stay fully transparent, because the graphic is placed over a video: no sky, ground, scenery, backdrop, frame, vignette or fill over the whole canvas, and no shadow on a floor that is not there. Do not clear or paint the canvas first. The subject must stand out on both dark and light pictures, for example with a thin darker contour and a light rim.';
 
+/** 3D drawings: what the code may use and must return. The limits are those of threeSandbox.ts; breaking them is an error the writer gets back. */
+export const SIGNATURE_3D = 'function build(THREE, w, h) { ... return { scene, camera, update }; }';
+export const CODE_RULES_3D = `Rules of the 3D runtime:
+- THREE is the core Three.js library (release 188), without add-ons and without loaders of files. The renderer exists already and is not yours: sRGB output, ACES tone mapping, antialiasing and soft shadows are on. Never create a renderer, never render yourself.
+- build runs once and makes everything: geometry, materials, textures, lights. It returns { scene, camera, update }. update(t) gets the time in seconds, 0 <= t < 3, and only sets positions, rotations, scales, colours, intensities and the camera, each computed from t alone. The same t must always give the same picture, in any order: never add to an earlier value, keep no state between calls, create and remove nothing in update.
+- The movement loops seamlessly: update(0) and update(3) must give the same picture. Build every movement from whole repeats of Math.PI * 2 * t / 3.
+- Only THREE and plain JavaScript: no DOM, document, window, network, files, timers, clock, workers, imports or eval. Math.random gives the same numbers every time.
+- Pictures for textures are painted in code: const c = new OffscreenCanvas(1024, 1024), its "2d" context, then new THREE.CanvasTexture(c); set colorSpace = THREE.SRGBColorSpace for colour maps, none for bump or roughness maps. At most 2048 px wide and high, at most 32 textures.
+- Limits: 300000 triangles in all (copies in an InstancedMesh count), 3000 objects, 8 lights, 3 of them with castShadow, shadow maps up to 2048. Use InstancedMesh for many equal things.
+- Do not use Points or Line objects: their size is in pixels and changes with the output size. Use small meshes, thin tubes or cylinders.`;
+
+// GENERAL craft advice only: nothing here may name or describe a particular subject.
+export const CRAFT_3D = `Work like a sculptor, a lighting artist and a camera operator.
+1. Plan first: the real proportions of the subject in scene units, where its parts join, what stands where, and the path of the camera. Work out real coordinates. y points up; put the ground at y = 0.
+2. Form: the subject must be recognisable from its outline, from every side the camera shows. Use the geometry that fits the form: LatheGeometry for turned forms, ExtrudeGeometry with a bevel for flat outlines, TubeGeometry along a CatmullRomCurve3 for long bent parts, spheres whose vertices you move for organic forms, and your own BufferGeometry with computeVertexNormals() where nothing fits. Plain boxes and spheres alone look like a toy kit. Round the edges and give curved surfaces 32 or more segments.
+3. Attachment: parts of one thing belong into one THREE.Group and overlap where they join, with no gaps. Joints are nested groups that turn around their own origin. Then nothing is left behind when the thing moves.
+4. Contact: whatever rests on a surface touches it. Compute its height from its own size.
+5. Materials: MeshStandardMaterial or MeshPhysicalMaterial with a fitting roughness and metalness for each surface, and slight differences between neighbouring parts. Give large surfaces structure with a texture or bump map painted in code. Metal and glass need something to reflect: paint a soft gradient with a few bright areas on a canvas, make it a CanvasTexture with mapping = THREE.EquirectangularReflectionMapping and set it as scene.environment.
+6. Light: one strong key light from the side and above with castShadow, a weaker fill (HemisphereLight) and a rim light from behind. Light strengths are physical: about 2 to 4 for a DirectionalLight, about 1 for a HemisphereLight, 50 to 300 for a PointLight or SpotLight a few units away. Nothing important may be black or burnt out.
+7. Soft shadows: castShadow and receiveShadow on everything solid, mapSize 2048, shadow.radius 4 to 8, normalBias about 0.03, and the shadow camera set tightly around the scene (left, right, top, bottom, near, far), so that no shadow is cut off.
+8. Camera: a PerspectiveCamera with a field of view of 30 to 45 degrees that looks at the subject in every frame with lookAt. If it moves, it moves on one smooth closed path at an even or gently changing speed, never through an object or below the ground, and the subject stays completely in view. Show depth: something in front, the subject, something behind.
+9. Size: the subject fills roughly half of the frame height. Check it with the distance and the field of view.
+10. Setting: a background colour or a painted gradient texture as scene.background, a ground that reaches beyond the picture or fades out in THREE.Fog of the same colour, and fewer and calmer things than the subject.`;
+
+export const NO_BACKGROUND_3D = 'IMPORTANT, this overrides anything above about backgrounds and settings: the graphic is placed over a video, so everything around the subject must stay transparent. Do not set scene.background or fog, and add no ground, walls, sky, scenery or backdrop. Light, reflections and shadows of the subject on itself stay. The subject must stand out on both dark and light pictures, for example with a light rim.';
+
+export const CODE_FORMAT_3D = 'Write as much code as a good scene needs; do not shorten it. Put the complete source in ONE ```js code block with the top-level function build, whose first parameter is named THREE; your own helper functions may stand next to it and get THREE passed in. Its first line must be the comment "// cycle: S", where S is how many seconds one full repeat of the main movement takes (3 if it repeats once per loop, as for a camera that goes around once).';
+
 export const CODE_FORMAT = 'Write as much code as a good drawing needs; do not shorten it. You may define your own helper functions and constants next to draw. Order, because the drawing is previewed while you write: shared constants first; then draw, which paints the background and calls one helper per part; then those helpers as top-level function declarations (never inside draw), in the order in which they paint. Put the complete source in ONE ```js code block. Its first line must be the comment "// cycle: S", where S is how many seconds one full repeat of the subject\'s own main movement takes (3 if it repeats once per loop).';
 
 /** Gemini is approved for its free tier only, so a model that is not on the free list is refused before any call. */
@@ -56,9 +85,9 @@ export function freeOnly(provider: string, model: string, strict = false) {
   if ((strict || provider === 'gemini') && !isFreeModel(`${provider}::${model}`)) throw new ProviderError('model', 'Only free models may be used here: OpenRouter names ending in :free, or Gemini models on the free list.', 400);
 }
 
-/** The code from a reply: the last fenced block that has draw(), a {"code"} object, or bare code. */
+/** The code from a reply: the last fenced block that has draw() or, for 3D, build(THREE), a {"code"} object, or bare code. */
 export function extractCode(raw: string): { code: string; before: string } {
-  const blocks = [...raw.matchAll(/```[a-zA-Z]*[ \t]*\n([\s\S]*?)```/g)].filter((m) => /\bdraw\b/.test(m[1]));
+  const blocks = [...raw.matchAll(/```[a-zA-Z]*[ \t]*\n([\s\S]*?)```/g)].filter((m) => /\bdraw\b/.test(m[1]) || isThreeCode(m[1]));
   const block = blocks[blocks.length - 1], inside = (block ? block[1] : raw).trim(), before = block ? raw.slice(0, block.index) : '';
   if (inside.startsWith('{')) {
     const { code } = parseJsonObject(inside);
@@ -67,8 +96,13 @@ export function extractCode(raw: string): { code: string; before: string } {
   }
   if (block) return { code: inside, before };
   const start = /^(?:async )?(?:function|const|let|var)\b/m.exec(raw), end = Math.max(raw.lastIndexOf('}'), raw.lastIndexOf(';'));
-  if (!start || raw.includes('```') || !/function draw\b|\bdraw\s*=/.test(raw) || end < start.index) throw new ProviderError('invalid_response', 'The assistant response did not include a draw function in a code block.', 502);
+  if (!start || raw.includes('```') || !(/function draw\b|\bdraw\s*=/.test(raw) || isThreeCode(raw)) || end < start.index) throw new ProviderError('invalid_response', 'The assistant response did not include a drawing function in a code block.', 502);
   return { code: raw.slice(start.index, end + 1), before: raw.slice(0, start.index) };
+}
+
+/** A 3D drawing was asked for, so a flat one is no answer. */
+export function mustBeThree(code: string) {
+  if (!isThreeCode(code)) throw new ProviderError('invalid_response', 'The assistant response did not include function build(THREE, w, h).', 502);
 }
 
 /** The model's whole answer as one JSON object. A ```json fence around all of it is unwrapped. */

@@ -2,6 +2,7 @@
 //   PLAYWRIGHT_MODULE=.../playwright/index.mjs BASE_URL=http://localhost:3000 ONLY=sandbox node tests/ai-three.browser.mjs
 // sandbox: the real sandbox files in an empty page of the app (Three.js comes from /vendor)
 // nowebgl: the same, and the editor, in a browser without WebGL
+// prompt: the prompt box with a fake planner and fake writers: a 3D drawing, a change of it, undo
 // camera, light, clear: a scene in the real editor: preview, trim, move, undo, save, reopen, export (needs ffmpeg)
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
@@ -93,7 +94,29 @@ async function inEditor(name, code) {
   assert.deepEqual(again.errors, []); await again.context().close();
 }
 
+async function prompt() {
+  const store = { json: { generatedCanvases: [], texts: [] }, ratio: '16:9' }, page = await editor(store), sent = [];
+  const BLUER = CLEAR.replace('#ff9a1a', '#2a5cff');
+  await page.route('**/api/ai/director', (r) => r.fulfill({ json: { models: [{ name: 'gemini::gemini-4-hydrogen', size: 0 }, { name: 'gemini::gemini-3.5-flash-lite', size: 0 }] } }));
+  await page.route('**/api/ai/assistant', (r) => { const { layers } = r.request().postDataJSON(); return r.fulfill({ json: { plan: { steps: [layers.length ? { kind: 'change', doing: 'change', what: 'the box', text: 'Make it blue', layer: layers[0].ref } : { kind: 'draw', doing: 'add', what: 'the box', text: 'a box, the camera goes around it', dimension: '3d' }] }, apiCalls: 1 } }); });
+  await page.route('**/api/ai/graphics-agent**', (r) => {
+    const body = r.request().postDataJSON(), path = new URL(r.request().url()).pathname.replace('/api/ai/graphics-agent', ''); sent.push([path, body.dimension, body.mode]);
+    return r.fulfill({ json: { apiCalls: 1, ...(path === '/review' ? body.mode === 'change' ? { change: { done: true, kept: true, why: 'Blue.' } } : { blind: { subject: 'a box', motion: 'turning', unclear: '' } } : { code: path ? BLUER : CLEAR, changes: ['blue'] }) } });
+  });
+  await page.getByRole('button', { name: 'Simple', exact: true }).click();
+  const say = async (text) => { await page.getByLabel('What should happen in your video?').fill(text); await page.getByRole('button', { name: 'Create', exact: true }).click(); };
+  const middle = async () => { const p = await small(page); return p && p.slice((45 * 160 + 80) * 3, (45 * 160 + 80) * 3 + 3); };
+  const orange = async () => { const m = await middle(); return (m && m[0] > 100 && m[2] < 90) || m; }, blue = async () => { const m = await middle(); return (m && m[2] > 100 && m[0] < 90) || m; };
+  await say('a 3D box, the camera moves around it'); await until(orange, 'the 3D drawing is shown'); await until(() => store.json.generatedCanvases?.[0]?.code === CLEAR || 'other code', 'saved');
+  await page.getByText('Drew the box').waitFor(); await page.screenshot({ path: `${out}/prompt.png` });
+  await say('make it blue'); await until(blue, 'the change is shown'); await page.getByText('Changed the box').waitFor();
+  await until(() => store.json.generatedCanvases?.[0]?.code === BLUER || 'other code', 'the change is saved');
+  await page.keyboard.press('Escape'); await page.evaluate(() => document.activeElement?.blur()); await page.keyboard.press('Control+z'); await until(orange, 'undo brings the old one back');
+  assert.deepEqual(sent, [['', '3d', undefined], ['/review', '3d', 'blind'], ['/refine', '3d', undefined], ['/review', '3d', 'change']]); assert.deepEqual(page.errors, []); await page.context().close();
+}
+
 const sections = {
+  prompt,
   camera: () => inEditor('camera', CAMERA),
   light: () => inEditor('light', LIGHT),
   clear: () => inEditor('clear', CLEAR),

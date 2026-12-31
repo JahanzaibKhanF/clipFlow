@@ -33,7 +33,7 @@ const UNSURE = "I am not sure what you mean here. Say it again with a little mor
 const askedBack = (message: string) => /^No edits applied\. ([\s\S]+)$/.exec(message)?.[1];
 /** Errors in simple words, without model names or technical details. */
 export function plainError(message: string): string {
-  if (Object.values(ERRORS).includes(message) || message === GONE || message === COVERED || message === NOTHING) return message;
+  if (Object.values(ERRORS).includes(message) || message === GONE || message === COVERED || message === NOTHING || /^(3D drawings cannot|The 3D part)/.test(message)) return message;
   if (/scene changed/i.test(message)) return "You changed the video while the AI was working, so this step was not used. Try again.";
   if (/daily|per[- ]day/i.test(message)) return ERRORS.daily;
   if (/429|rate limit|quota|busy|overloaded|high demand|HTTP 503/i.test(message)) return ERRORS.busy;

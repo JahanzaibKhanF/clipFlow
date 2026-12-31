@@ -1,7 +1,8 @@
 import { createProvider, selection, publicError, ProviderError } from '../../../../../src/server/ai/providers';
 import { noteDailyLimit, takeFreeSlot } from '../../../../../src/server/ai/geminiQuota';
 import { FIXES_PER_ROUND, readChanges, readGood, readProblems } from '../../../../../src/utils/ai/graphicsLoop';
-import { MAX_CHANGE, MAX_CODE, MAX_IMAGE_B64, HELPERS_DESCRIPTION, CODE_RULES, CODE_FORMAT, MAX_LOOK_IMAGES, WRITER_MAX_CHARS, extractCode, freeOnly, readEffort, withProgress, writerClock, writerSettings, writerTimeout } from '../shared';
+import { isThreeCode } from '../../../../../src/utils/ai/generatedCanvasSandbox';
+import { CODE_FORMAT_3D, CODE_RULES_3D, CRAFT_3D, SIGNATURE_3D, mustBeThree, MAX_CHANGE, MAX_CODE, MAX_IMAGE_B64, HELPERS_DESCRIPTION, CODE_RULES, CODE_FORMAT, MAX_LOOK_IMAGES, WRITER_MAX_CHARS, extractCode, freeOnly, readEffort, withProgress, writerClock, writerSettings, writerTimeout } from '../shared';
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
@@ -42,6 +43,23 @@ CHANGED 1: <what you changed>
 Then the complete source, changed and unchanged parts together.
 
 ${HELPERS_DESCRIPTION} ${CODE_RULES} ${CODE_FORMAT}`;
+// 3D drawings get the same two tasks; only what the code is and may use differs. Known from the code itself.
+const as3d = (text: string) => text
+  .replace('a Canvas 2D animation as one JavaScript function draw(ctx, t, w, h)', `a 3D animation with Three.js as one JavaScript function ${SIGNATURE_3D}`)
+  .replace('work through the coordinates', 'work through the positions in space, also as seen from the moving camera,')
+  .replace(`${HELPERS_DESCRIPTION} ${CODE_RULES} ${CODE_FORMAT}`, `${CODE_RULES_3D}\n\n${CODE_FORMAT_3D}`);
+const FIX_3D = as3d(FIX_SYSTEM), CHANGE_3D = as3d(CHANGE_SYSTEM);
+// Used when a flat drawing is to become a 3D one.
+const TO_3D = `You will see a request, the code of a flat Canvas 2D drawing made for it, one change the user wants now, and maybe its rendered frames. Build the same subject as a real 3D scene with the change applied: keep its colours, proportions, character, setting and movement, and give it true depth. If the drawing is transparent around the subject, set no background and add no ground. Write one JavaScript function with exactly this signature: ${SIGNATURE_3D}. w and h are 640 and 360.
+
+First write one line: CHANGED 1: <what you changed>
+Then the complete source.
+
+${CRAFT_3D}
+
+${CODE_RULES_3D}
+
+${CODE_FORMAT_3D}`;
 // Diagnosed (docs/ai-audit/phase3-stage1-results.md follow-up): with the default
 // provider.require_parameters:true, OpenRouter had no eligible upstream for this model once
 // vision input, json_object and the reasoning toggle were all required together — and
@@ -78,6 +96,7 @@ export const POST = withProgress(async (request, live) => {
     const runError = typeof parsedBody.runError === 'string' ? parsedBody.runError.slice(0, 500) : '';
     const problems = (readProblems(parsedBody.problems) ?? []).slice(0, FIXES_PER_ROUND), good = readGood(parsedBody.good);
     const change = typeof parsedBody.change === 'string' ? parsedBody.change.trim() : '', textOnly = !!runError || !!change || problems.length > 0;
+    const wasThree = typeof parsedBody.code === 'string' && isThreeCode(parsedBody.code), three = wasThree || parsedBody.dimension === '3d';
     if (change.length > MAX_CHANGE) throw new ProviderError('input', `Describe the change in at most ${MAX_CHANGE} characters.`, 400);
     image = parsedBody.image; imageWidth = parsedBody.imageWidth; imageHeight = parsedBody.imageHeight;
     if (typeof prompt !== 'string' || !prompt.trim() || prompt.length > 1000 || typeof model !== 'string' || model.length > 200) throw new ProviderError('input', 'Enter a prompt and select an available model.', 400);
@@ -103,7 +122,7 @@ export const POST = withProgress(async (request, live) => {
       apiCalls++; clock!.sent();
       const response = client!.generate(textOnly ? {
         model: chosen.model, ...writerSettings(chosen.provider, readEffort(parsedBody.effort)), onProgress: clock!.onProgress,
-        messages: [{ role: 'system', content: change && !runError ? CHANGE_SYSTEM : FIX_SYSTEM }, { role: 'user', content: frames.length ? [{ type: 'text', text: task }, ...frames.map((url) => ({ type: 'image_url' as const, image_url: { url } }))] : task }],
+        messages: [{ role: 'system', content: change && !runError ? (wasThree ? CHANGE_3D : three ? TO_3D : CHANGE_SYSTEM) : three ? FIX_3D : FIX_SYSTEM }, { role: 'user', content: frames.length ? [{ type: 'text', text: task }, ...frames.map((url) => ({ type: 'image_url' as const, image_url: { url } }))] : task }],
       } : {
         model: chosen.model,
         messages: [
@@ -138,7 +157,7 @@ export const POST = withProgress(async (request, live) => {
 
     if (result.truncated) throw new ProviderError('incomplete', 'The assistant reached its output limit before finishing.', 502);
     let parsed: unknown, changes: string[] | undefined;
-    if (textOnly) { const { code: fixed, before } = extractCode(result.raw); changes = readChanges(before, change ? 1 : problems.length); parsed = { critique: '', satisfied: false, code: fixed }; }
+    if (textOnly) { const { code: fixed, before } = extractCode(result.raw); if (three) mustBeThree(fixed); changes = readChanges(before, change ? 1 : problems.length); parsed = { critique: '', satisfied: false, code: fixed }; }
     else try { parsed = JSON.parse(result.raw); } catch { throw new ProviderError('invalid_response', 'The assistant did not return valid JSON.', 502); }
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new ProviderError('invalid_response', 'The assistant response was not a JSON object.', 502);
     const { critique, satisfied, code: nextCode } = parsed as Record<string, unknown>;

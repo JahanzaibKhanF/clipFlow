@@ -11,12 +11,12 @@ export type AssistantLayer = { ref: string; id: string; kind: LayerKind; name: s
 type Common = { what: string; ask?: { text: string; ids: string[] } };
 export type AssistantStep =
   /** AI Animate makes a new drawing. */
-  | (Common & { kind: "draw"; prompt: string; seconds: number; start: number; background: "scene" | "none" })
+  | (Common & { kind: "draw"; prompt: string; seconds: number; start: number; background: "scene" | "none"; /** Real 3D; without it a flat drawing. */ dimension?: "3d" })
   /**
    * Something that exists already, or a new title. `change`: AI Animate redraws a drawing. `edit`: the AI Director.
    * `adjust`: timing, size or removal of a drawing; the AI Director does not know drawings, so the page does it itself.
    */
-  | (Common & { kind: "change" | "edit" | "adjust"; doing: Doing; text: string; /** The exact words to show. */ words?: string; position?: string; layerId?: string; start?: number; seconds?: number; size?: number;
+  | (Common & { kind: "change" | "edit" | "adjust"; doing: Doing; text: string; /** The exact words to show. */ words?: string; position?: string; layerId?: string; start?: number; seconds?: number; size?: number; /** `change` only: make a flat drawing 3D. */ dimension?: "3d";
     /** Something new goes behind or in front of the layer `layerId`, which itself stays as it is. */ place?: Place });
 export type Place = "behind" | "front";
 export type Doing = "add" | "change" | "move" | "remove";
@@ -86,16 +86,17 @@ export function readPlan(value: unknown, layers: AssistantLayer[]): AssistantPla
     const doing = DOING.includes(s.doing as Doing) ? (s.doing as Doing) : "change";
     const among = (Array.isArray(s.among) ? s.among : []).flatMap((r) => byRef.get(String(r)) ?? []), asked = readable(line(s.ask, 120)), question = isQuestion(asked) ? asked : "";
 
+    const solid = s.dimension === "3d" ? { dimension: "3d" as const } : {}; // anything else is flat
     if (s.kind === "draw") {
       if (!text) return null;
       // The first picture may have a setting of its own; whatever comes on top of something must not cover it.
       const background = s.background === "none" || s.background === "scene" ? s.background : backdrop ? "none" : "scene";
       backdrop = true;
-      steps.push({ kind: "draw", what: what || "the picture", prompt: text, seconds: number(s.seconds, 1, 60) ?? 6, start: number(s.start, 0, 3600) ?? 0, background });
+      steps.push({ kind: "draw", what: what || "the picture", prompt: text, seconds: number(s.seconds, 1, 60) ?? 6, start: number(s.start, 0, 3600) ?? 0, background, ...solid });
       continue;
     }
     if ((s.kind !== "change" && s.kind !== "edit") || !text) return null;
-    const step = { kind: s.kind as "change" | "edit", what, text, doing, start: number(s.start, 0, 3600), seconds: number(s.seconds, 0.5, 600), size: number(s.size, 0.1, 5), ...(words ? { words } : {}), ...(line(s.position, 80) ? { position: line(s.position, 80) } : {}) };
+    const step = { kind: s.kind as "change" | "edit", what, text, doing, start: number(s.start, 0, 3600), seconds: number(s.seconds, 0.5, 600), size: number(s.size, 0.1, 5), ...(s.kind === "change" ? solid : {}), ...(words ? { words } : {}), ...(line(s.position, 80) ? { position: line(s.position, 80) } : {}) };
     // "Behind" next to the name of a layer is clear enough when the planner forgot to say it in its own field.
     const place: Place | undefined = doing !== "add" ? undefined : s.place === "behind" || s.place === "front" ? s.place : named && /\bbehind\b/i.test(`${step.position ?? ""} ${text}`) ? "behind" : undefined;
     if (place) Object.assign(step, { kind: "edit", place });
@@ -124,6 +125,7 @@ export const PLAN_SCHEMA = {
       place: { type: "string", enum: ["behind", "front"], description: "Only when something new goes behind or in front of an existing layer; that layer is \"layer\"." },
       layer: { type: "string" }, ask: { type: "string" }, among: { type: "array", items: { type: "string" } },
       start: { type: "number" }, seconds: { type: "number" }, size: { type: "number" }, background: { type: "string", enum: ["scene", "none"] },
+      dimension: { type: "string", enum: ["2d", "3d"], description: "\"3d\" only when the user asks for 3D, for a camera that moves around something, or to see it from different sides." },
     } } },
     say: { type: "string" },
   },
@@ -132,8 +134,8 @@ export const PLAN_SCHEMA = {
 /** GENERAL instructions only: nothing here may name or describe a particular subject. */
 export const PLANNER_RULES = `You plan the work of a small video editor. The user writes in everyday words. Turn the request into 1 to ${MAX_STEPS} steps, in the order in which they should happen. Never do more than was asked. Return ONLY JSON: {"steps":[...]}.
 Kinds of steps:
-- "draw": an illustrator AI makes a NEW animated picture. "text": the subject, its movement and its setting in the user's words, complete, but without any title or caption. One step per separate picture; things that belong to one scene are ONE step. "background":"none" if it goes over existing video or pictures, "scene" if it is the scene itself. Optional "seconds" (length) and "start" (when it appears).
-- "change": the illustrator AI changes how an EXISTING layer of kind "drawing" looks or moves inside its picture (colour, shape, speed, details). "text": the change, complete.
+- "draw": an illustrator AI makes a NEW animated picture. "text": the subject, its movement and its setting in the user's words, complete, but without any title or caption. One step per separate picture; things that belong to one scene are ONE step. "background":"none" if it goes over existing video or pictures, "scene" if it is the scene itself. "dimension":"3d" ONLY if the user asks for 3D, for a camera that moves around or through something, or to see it from different sides; then "text" also says how the camera moves, if the user said so. Otherwise leave "dimension" out: flat drawings are the normal case, and words like "realistic", "deep" or "big" alone do not mean 3D. Optional "seconds" (length) and "start" (when it appears).
+- "change": the illustrator AI changes how an EXISTING layer of kind "drawing" looks or moves inside its picture (colour, shape, speed, details). "text": the change, complete. "dimension":"3d" only if the user wants this drawing to become 3D.
 - "edit": an editing AI does everything else: titles and captions (always written text, never drawn), text style, position, timing, order, trimming, sound, fades, simple shapes, and removing layers. "text": one full sentence that somebody who has not read the request can follow: what to do, to which thing, with which words, where and when. Never only the words to show. Also give "words" (the exact words to show, copied letter by letter), "position" (where, as the user said it) and "start" and "seconds" if the user named a time. For example {"kind":"edit","doing":"add","what":"the title","text":"Add the title \"Good morning\" at the bottom","words":"Good morning","position":"bottom"}. Put everything about the same layer into ONE step. When something NEW (a box, a line, a circle, a blur, a title) goes behind or in front of an existing layer of any kind, also a drawing: "doing":"add", "place":"behind" or "front", "layer" is the ref of that existing layer and "what" is the new thing, for example {"kind":"edit","doing":"add","what":"a dark box","text":"Add a dark box behind the title","layer":"text1","place":"behind"}. A new title that has a box around it is ONE step, because a title can have a background colour. "doing": "add", "change", "move" or "remove". For a layer of kind "drawing" also give "start" and "seconds" (new timing), "size" (1.5 is half as big again) or "doing":"remove".
 Every step has "what": the thing in at most five simple words, like "the title", to finish the sentence "Working on ...".
 Layers: "layer" is the ref of the existing layer that is meant. "it" and "that" usually mean the layers of the latest request, or the selected layer. Never invent refs. Layers of kind "image", "video" and "audio" are files the user added and are named after the file; words like "my picture", "the logo", "the clip" or "the music" mean the one of fitting kind and name, and placing, sizing, timing or loudness of such a file is an "edit" of its layer. You know only its name, kind and length, never what it shows. A step cannot use something that an earlier step of the same plan makes.

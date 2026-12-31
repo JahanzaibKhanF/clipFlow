@@ -2,6 +2,8 @@
  * A drawing that is still being written, cut and closed so that it can already run in the sandbox.
  * Only for the rough live preview: the result is never kept, added or exported. No code runs here.
  */
+import { isThreeCode } from "./generatedCanvasSandbox";
+
 const KNOWN = new Set(("if for while switch catch function return typeof void new throw delete in of do else await yield super import "
   + "Math Number String Boolean Array Object Map Set Date JSON Float32Array Float64Array Uint8Array Uint8ClampedArray Path2D DOMMatrix OffscreenCanvas isNaN isFinite parseInt parseFloat Symbol Error Promise RegExp "
   + "phase fillEllipse roundedLimb smoothPath draw").split(" "));
@@ -48,11 +50,12 @@ export function closeCode(code: string): string | null {
 
 /**
  * Something the sandbox can load: parts that are called but not written yet do nothing, and an
- * error in the middle of a frame keeps what was painted before it. Null while draw() has not begun.
+ * error in the middle of a frame keeps what was painted before it. Null while draw() has not begun, and for
+ * 3D, where half a scene says nothing and every try would build it anew.
  */
 export function roughCode(reply: string): string | null {
   const code = closeCode(codeSoFar(reply));
-  if (!code || !/\bfunction\s+draw\s*\(|\bdraw\s*=/.test(code)) return null;
+  if (!code || isThreeCode(code) || !/\bfunction\s+draw\s*\(|\bdraw\s*=/.test(code)) return null;
   const plain = code.replace(/\/\/[^\n]*|\/\*[\s\S]*?\*\//g, ""), missing = new Set<string>();
   for (const [, before, name] of plain.matchAll(/([.\w$]?)\b([A-Za-z_$][\w$]*)\s*\(/g)) {
     if (before || KNOWN.has(name) || new RegExp(`\\bfunction\\s+${name.replace(/\$/g, "\\$")}\\b|\\b${name.replace(/\$/g, "\\$")}\\s*(?:=[^=]|:|,|\\)|\\}|\\])`).test(plain)) continue;

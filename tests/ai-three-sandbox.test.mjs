@@ -4,6 +4,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import vm from 'node:vm';
+import { resolve, dirname } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { createRequire } from 'node:module';
 import ts from 'typescript';
 
 const load = async (file) => import('data:text/javascript;base64,' + Buffer.from(ts.transpileModule(await readFile(file, 'utf8'),
@@ -66,4 +69,91 @@ test('a failed download of Three.js is a clear sentence and is tried again', asy
   await assert.rejects(three.threeSource(), { message: three.NO_THREE });
   assert.equal(await three.threeSource(), 'var THREE=1'); await three.threeSource();
   assert.equal(calls, 2);
+});
+
+// ---- The way from the words to the code. Model replies are fake; the routes, the plan and the job are the real ones.
+const require = createRequire(import.meta.url), cache = new Map(), data = (code) => 'data:text/javascript;base64,' + Buffer.from(code).toString('base64');
+async function mod(file) {
+  file = resolve(file); if (cache.has(file)) return cache.get(file);
+  let code = ts.transpileModule(await readFile(file, 'utf8'), { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext } }).outputText.replace(/import ['"]server-only['"];?/g, '');
+  for (const m of [...code.matchAll(/from ["']([^"']+)["']/g)]) {
+    const target = m[1] === 'ollama' ? data('export class Ollama {abort(){}async list(){return {models:[]}}}') : m[1].startsWith('.') ? await mod(resolve(dirname(file), m[1] + '.ts')) : pathToFileURL(require.resolve(m[1])).href;
+    code = code.replace(m[0], 'from ' + JSON.stringify(target));
+  }
+  const url = data(code); cache.set(file, url); return url;
+}
+const { readPlan, PLANNER_RULES, PLAN_SCHEMA } = await import(await mod('src/utils/ai/assistantPlan.ts'));
+const { createAnimateJob } = await import(await mod('src/utils/ai/animateJob.ts')), { roughCode } = await import(await mod('src/utils/ai/roughCode.ts'));
+const shared = await import(await mod('app/api/ai/graphics-agent/shared.ts'));
+const routes = { '': await import(await mod('app/api/ai/graphics-agent/route.ts')), '/refine': await import(await mod('app/api/ai/graphics-agent/refine/route.ts')), '/review': await import(await mod('app/api/ai/graphics-agent/review/route.ts')) };
+const SOLID = 'function build(THREE, w, h) { return {}; }', FLAT = 'function draw(ctx, t, w, h) {}', FREE = 'openrouter::a/b:free', PICTURES = Array(9).fill('data:image/jpeg;base64,AA');
+
+test('a step is 3D only when the plan says "3d"; everything else stays flat', () => {
+  const drawing = { ref: 'drawing1', id: 'd', kind: 'drawing', name: 'x', start: 0, end: 5 };
+  const one = (step, layers = []) => readPlan({ steps: [step] }, layers).steps[0];
+  assert.equal(one({ kind: 'draw', text: 'x', dimension: '3d' }).dimension, '3d');
+  for (const dimension of [undefined, '2d', '3D!', 3, null]) assert.equal('dimension' in one({ kind: 'draw', text: 'x', dimension }), false);
+  assert.equal(one({ kind: 'change', doing: 'change', text: 'x', layer: 'drawing1', dimension: '3d' }, [drawing]).dimension, '3d');
+  assert.equal('dimension' in one({ kind: 'edit', doing: 'add', text: 'x', dimension: '3d' }), false);
+  assert.deepEqual(PLAN_SCHEMA.properties.steps.items.properties.dimension.enum, ['2d', '3d']); assert.match(PLANNER_RULES, /flat drawings are the normal case/);
+});
+
+test('the 3D instructions are general and name the limits the sandbox really has', () => {
+  const all = [shared.CRAFT_3D, shared.CODE_RULES_3D, shared.CODE_FORMAT_3D, shared.NO_BACKGROUND_3D].join('\n');
+  for (const word of ['cat', 'dog', 'fish', 'bird', 'car', 'butterfly', 'person', 'tree', 'planet', 'house', 'robot', 'ball']) assert.ok(!new RegExp(`\\b${word}s?\\b`, 'i').test(all), word);
+  const { triangles, objects, lights, shadowLights, texture, textures } = three.THREE_LIMITS;
+  for (const said of [`${triangles} triangles`, `${objects} objects`, `${lights} lights, ${shadowLights} of them with castShadow`, `${texture} px`, `${textures} textures`]) assert.ok(all.includes(said), said);
+  assert.ok(all.includes(`release ${three.THREE_VERSION.split('.')[1]}`));
+});
+
+test('code is found in a reply for both kinds; a 3D drawing in progress has no rough preview', () => {
+  const block = (code) => 'Here:\n```js\n' + code + '\n```\n';
+  assert.equal(shared.extractCode(block(SOLID)).code, SOLID); assert.equal(shared.extractCode(SOLID).code, SOLID); assert.equal(shared.extractCode(block(FLAT)).code, FLAT);
+  assert.throws(() => shared.extractCode(block('const x = 1;'))); assert.equal(roughCode(block('function build(THREE) { const draw = 1; }')), null);
+});
+
+/** Sends one request to a real route and returns what the model would have been told. */
+async function told(path, body, text) {
+  const env = { NODE_ENV: 'development', OPENROUTER_API_KEY: 'fake', OPENROUTER_MODELS: 'a/b:free' }, old = Object.fromEntries(Object.keys(env).map((k) => [k, process.env[k]])), real = globalThis.fetch; let sent;
+  Object.assign(process.env, env);
+  globalThis.fetch = async (_url, init) => { sent = JSON.parse(init.body); const reply = { choices: [{ delta: { content: text }, message: { content: text }, finish_reason: 'stop' }], usage: {}, model: 'a/b:free' }; return sent.stream ? new Response(`data: ${JSON.stringify(reply)}\n\ndata: [DONE]\n\n`, { headers: { 'Content-Type': 'text/event-stream' } }) : Response.json(reply); };
+  try { const r = await routes[path].POST(new Request('http://localhost:3000/api/ai/graphics-agent' + path, { method: 'POST', body: JSON.stringify(body) })); return { status: r.status, out: await r.json(), said: JSON.stringify(sent?.messages ?? '') }; }
+  finally { globalThis.fetch = real; for (const [k, v] of Object.entries(old)) if (v === undefined) delete process.env[k]; else process.env[k] = v; }
+}
+const fenced = (code) => 'CHANGED 1: it\n```js\n' + code + '\n```';
+
+test('writers hear the 3D rules for 3D and only then', async () => {
+  const solid = await told('', { prompt: 'x', model: FREE, dimension: '3d', background: 'none' }, fenced(SOLID));
+  assert.equal(solid.out.code, SOLID, JSON.stringify(solid.out)); assert.match(solid.said, /function build\(THREE, w, h\)/); assert.match(solid.said, /no ground, walls, sky/); assert.doesNotMatch(solid.said, /draw\(ctx/);
+  const flat = await told('', { prompt: 'x', model: FREE }, fenced(FLAT)); assert.equal(flat.out.code, FLAT); assert.doesNotMatch(flat.said, /THREE/);
+  assert.equal((await told('', { prompt: 'x', model: FREE, dimension: '3d' }, fenced(FLAT))).status, 502, 'a flat drawing is no answer to a 3D request');
+});
+
+test('changes and repairs of 3D code stay 3D, and a flat drawing can become 3D', async () => {
+  const change = await told('/refine', { prompt: 'x', model: FREE, code: SOLID, change: 'bluer' }, fenced(SOLID));
+  assert.equal(change.out.code, SOLID, JSON.stringify(change.out)); assert.match(change.said, /Make exactly that change/); assert.match(change.said, /3D animation with Three\.js/); assert.doesNotMatch(change.said, /draw\(ctx|Canvas 2D animation|fillEllipse/);
+  const repair = await told('/refine', { prompt: 'x', model: FREE, code: SOLID, runError: 'Too many lights' }, fenced(SOLID)); assert.match(repair.said, /small, careful repair/); assert.match(repair.said, /Three\.js/); assert.doesNotMatch(repair.said, /draw\(ctx|fillEllipse/);
+  const lift = await told('/refine', { prompt: 'x', model: FREE, code: FLAT, change: 'make it 3D', dimension: '3d' }, fenced(SOLID)); assert.equal(lift.out.code, SOLID); assert.match(lift.said, /real 3D scene with the change applied/);
+  const flat = await told('/refine', { prompt: 'x', model: FREE, code: FLAT, change: 'bluer' }, fenced(FLAT)); assert.equal(flat.out.code, FLAT); assert.doesNotMatch(flat.said, /THREE/);
+});
+
+test('the reviewer knows that a moving camera is no fault, and the blind check still hears no request', async () => {
+  const text = JSON.stringify({ subject: 'a thing', motion: '', unclear: '' }), ask = (more) => told('/review', { mode: 'blind', reviewer: FREE, sets: [PICTURES], prompt: 'SECRET', ...more }, text);
+  const solid = await ask({ dimension: '3d' }); assert.equal(solid.status, 200, JSON.stringify(solid.out)); assert.match(solid.said, /the camera, not a fault/); assert.doesNotMatch(solid.said, /SECRET/);
+  assert.doesNotMatch((await ask({})).said, /3D scene/);
+});
+
+function job(ports = {}) {
+  const calls = [];
+  const j = createAnimateJob({ models: async () => ['gemini::gemini-4-hydrogen', 'gemini::gemini-3.5-flash-lite'], random: () => 0.5, wait: async () => {}, render: async (code) => ({ frames: { look: [code], thumb: code } }),
+    post: async (path, body) => { calls.push({ path, body }); return { status: 200, data: { apiCalls: 1, code: SOLID, blind: { subject: 's', motion: '', unclear: '' }, change: { done: true, kept: true, why: '' } } }; }, ...ports });
+  return { j, calls };
+}
+test('the job passes 3D to every step, checks the browser before it spends a call, and leaves 2D requests as they were', async () => {
+  const a = job(); await a.j.make('x', 'fast', 3, 'scene', '3d'); assert.deepEqual(a.calls.map((c) => [c.path, c.body.dimension]), [['', '3d'], ['/review', '3d']]);
+  const b = job(); await b.j.make('x', 'fast', 3); assert.ok(b.calls.length === 2 && b.calls.every((c) => !('dimension' in c.body)));
+  const c = job({ no3d: async () => three.NO_WEBGL }); await c.j.make('x', 'fast', 3, 'scene', '3d'); assert.equal(c.calls.length, 0); assert.equal(c.j.get().error, three.NO_WEBGL); assert.equal(c.j.get().busy, false);
+  const d = job(); await d.j.change({ id: 'l', code: SOLID, seconds: 3 }, 'bluer'); assert.ok(d.calls.length === 2 && d.calls.every((x) => x.body.dimension === '3d'));
+  const e = job(); await e.j.change({ id: 'l', code: FLAT, seconds: 3 }, 'bluer'); assert.ok(e.calls.length === 2 && e.calls.every((x) => !('dimension' in x.body)));
+  const f = job({ render: async () => ({ error: three.NO_WEBGL, unavailable: true }) }); await f.j.change({ id: 'l', code: SOLID, seconds: 3 }, 'x'); assert.equal(f.j.get().error, three.NO_WEBGL); assert.equal(f.calls.length, 0);
 });

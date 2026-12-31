@@ -6,16 +6,16 @@ import { LOOP_SECONDS, cycleTimes } from "./graphicsLoop";
 
 const MAX_IMAGE_CHARS = 300000, TIMES = "clipflow:ai-animate-times";
 
-async function render(code: string): Promise<{ frames: AnimateFrames } | { error: string }> {
+async function render(code: string): Promise<{ frames: AnimateFrames } | { error: string; unavailable?: boolean }> {
   const sandbox = new GeneratedCanvasSandbox(AUTHOR_WIDTH, AUTHOR_HEIGHT);
   try {
     const loaded = await sandbox.load(code);
-    if (!loaded.ok) return { error: loaded.error };
+    if (!loaded.ok) return { error: loaded.error, unavailable: loaded.unavailable };
     const look: string[] = []; let thumb = "", filled = true;
     for (const [t, scale] of [...cycleTimes(code).map((time) => [time, 1]), [LOOP_SECONDS / 2, 2]]) {
       const canvas = Object.assign(document.createElement("canvas"), { width: AUTHOR_WIDTH * scale, height: AUTHOR_HEIGHT * scale }), ctx = canvas.getContext("2d")!;
       const r = await sandbox.render(t, canvas.width, canvas.height);
-      if (!r.ok) return { error: r.error };
+      if (!r.ok) return { error: r.error, unavailable: r.unavailable };
       // Filled: all four corners are painted in every frame.
       if (r.bmp) {
         ctx.drawImage(r.bmp, 0, 0); const { width: w, height: h } = canvas;
@@ -36,8 +36,17 @@ async function render(code: string): Promise<{ frames: AnimateFrames } | { error
   } finally { sandbox.dispose(); }
 }
 
+/** Why 3D cannot be shown in this browser, or "". Asked before an AI call is spent on it. */
+async function no3d(): Promise<string> {
+  const sandbox = new GeneratedCanvasSandbox(16, 9);
+  try {
+    const r = await sandbox.load("function build(THREE) { return { scene: new THREE.Scene(), camera: new THREE.PerspectiveCamera(), update() {} }; }", true);
+    return r.ok || !r.unavailable ? "" : r.error;
+  } finally { sandbox.dispose(); }
+}
+
 export const animateJob = createAnimateJob({
-  render,
+  render, no3d,
   async post(path, body, signal, onEvent) {
     const response = await fetch("/api/ai/graphics-agent" + path, { method: "POST", headers: { "Content-Type": "application/json", ...(onEvent ? { Accept: "application/x-ndjson" } : {}) }, body: JSON.stringify(body), signal });
     if (!onEvent || !response.body || !response.headers.get("content-type")?.includes("ndjson")) return { status: response.status, data: await response.json().catch(() => ({})) };

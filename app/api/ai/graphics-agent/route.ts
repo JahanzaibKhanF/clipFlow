@@ -1,6 +1,6 @@
 import { createProvider, selection, publicError, ProviderError } from '../../../../src/server/ai/providers';
 import { noteDailyLimit, takeFreeSlot } from '../../../../src/server/ai/geminiQuota';
-import { MAX_CODE, DEFAULT_MODEL, NO_BACKGROUND, HELPERS_DESCRIPTION, CODE_RULES, CODE_FORMAT, CRAFT, WRITER_MAX_CHARS, extractCode, freeOnly, localOnly, readEffort, withProgress, writerClock, writerSettings, writerTimeout } from './shared';
+import { MAX_CODE, DEFAULT_MODEL, NO_BACKGROUND, NO_BACKGROUND_3D, CODE_RULES_3D, CODE_FORMAT_3D, CRAFT_3D, SIGNATURE_3D, mustBeThree, HELPERS_DESCRIPTION, CODE_RULES, CODE_FORMAT, CRAFT, WRITER_MAX_CHARS, extractCode, freeOnly, localOnly, readEffort, withProgress, writerClock, writerSettings, writerTimeout } from './shared';
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
@@ -17,6 +17,15 @@ ${CRAFT}
 
 ${HELPERS_DESCRIPTION} ${CODE_RULES} ${CODE_FORMAT}`;
 
+// The same for real 3D, when the request asks for it.
+const SYSTEM_3D = `You build and animate real 3D scenes with code. Write one JavaScript function with exactly this signature: ${SIGNATURE_3D}. THREE is the Three.js library; w and h are the picture's width and height in pixels (640 by 360), for the camera's aspect ratio. The scene is shown as a video that loops every 3 seconds.
+
+${CRAFT_3D}
+
+${CODE_RULES_3D}
+
+${CODE_FORMAT_3D}`;
+
 // For several different first drawings of one request. General directions only.
 const TAKES = [
   '',
@@ -30,7 +39,7 @@ export const POST = withProgress(async (request, live) => {
   try {
     const body = await request.text();
     if (body.length > 4000) throw new ProviderError('input', 'Request too large.', 413);
-    const { prompt, model, provider, maxCalls, take, background, effort } = JSON.parse(body);
+    const { prompt, model, provider, maxCalls, take, background, effort, dimension } = JSON.parse(body), three = dimension === '3d';
     if (typeof prompt !== 'string' || !prompt.trim() || prompt.length > 1000 || typeof model !== 'string' || model.length > 200) throw new ProviderError('input', 'Enter a prompt and select an available model.', 400);
     // One shared budget covers both the first attempt and the automatic retry below —
     // this is one request, not two independent calls.
@@ -46,7 +55,7 @@ export const POST = withProgress(async (request, live) => {
       apiCalls++; clock!.sent();
       const response = client!.generate({
         model: chosen.model,
-        messages: [{ role: 'system', content: SYSTEM }, { role: 'user', content: [prompt, TAKES[Number(take) - 1], background === 'none' && NO_BACKGROUND].filter(Boolean).join('\n\n') }],
+        messages: [{ role: 'system', content: three ? SYSTEM_3D : SYSTEM }, { role: 'user', content: [prompt, TAKES[Number(take) - 1], background === 'none' && (three ? NO_BACKGROUND_3D : NO_BACKGROUND)].filter(Boolean).join('\n\n') }],
         ...writerSettings(chosen.provider, readEffort(effort)), onProgress: clock!.onProgress,
       });
       let raw = '';
@@ -70,6 +79,7 @@ export const POST = withProgress(async (request, live) => {
     if (result.truncated) throw new ProviderError('incomplete', 'The assistant reached its output limit before finishing.', 502);
     const { code } = extractCode(result.raw);
     if (!code.trim()) throw new ProviderError('empty', 'The assistant returned empty code.', 502);
+    if (three) mustBeThree(code);
     if (code.length > MAX_CODE) throw new ProviderError('size', `Generated code exceeded the ${MAX_CODE}-character limit.`, 413);
 
     return Response.json({

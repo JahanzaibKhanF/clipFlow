@@ -272,7 +272,7 @@ export class GeneratedCanvasSandbox {
   }
 
   private async call(msg: SandboxCommand): Promise<SandboxResult> {
-    const iframe = this.ensureIframe();
+    const iframe = this.ensureIframe(), life = this.life;
     const isReady = await this.ready;
     // Disposed while waiting (StrictMode unmount, layer deleted): expected, not an error.
     if (this.iframe !== iframe) return { ok: false, error: "Sandbox disposed", killed: true };
@@ -280,7 +280,8 @@ export class GeneratedCanvasSandbox {
       ? await this.send(iframe, msg)
       : { ok: false, error: `Sandbox iframe did not become ready within ${READY_TIMEOUT_MS} ms`, killed: true };
     // One error per load(), so a layer failing on every frame can't flood the console.
-    if (!result.ok && this.iframe === iframe && !this.reported) {
+    // A frame that newer code has just replaced is no error either.
+    if (!result.ok && this.iframe === iframe && this.life === life && !this.reported) {
       this.reported = true;
       console.error(`[generated-canvas] Sandbox ${msg.cmd} failed: ${result.error}`);
     }

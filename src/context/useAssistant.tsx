@@ -73,7 +73,7 @@ function useAssistantJob(initialPrompt?: string, initialFiles?: PickedMediaFile[
           show(added.startTime);
         };
         const stop = animateJob.subscribe(() => { if (animateJob.get().busy && animateJob.get().run) add(); });
-        try { await animateJob.make(step.prompt, "fast", step.seconds, step.background); } finally { stop(); }
+        try { await animateJob.make(step.prompt, "fast", step.seconds, step.background, step.dimension); } finally { stop(); }
         const { error, notice } = animateJob.get(), final = shown(); add();
         if (!added) throw new Error(error || "The drawing was stopped.");
         // Stopped during the repair: the drawing is there, so the step is done.
@@ -81,7 +81,7 @@ function useAssistantJob(initialPrompt?: string, initialFiles?: PickedMediaFile[
         return await settled({ layers: [added.id], note: signal.aborted ? "" : notice, change: added.change });
       }
       const layer = appRef.current.generatedCanvasesDetails.find((g) => g.id === step.layerId)!;
-      await animateJob.change({ id: layer.id, code: layer.code, prompt: layer.prompt, seconds: layer.endTime - layer.startTime }, step.text);
+      await animateJob.change({ id: layer.id, code: layer.code, prompt: layer.prompt, seconds: layer.endTime - layer.startTime }, step.text, step.kind === "change" ? step.dimension : undefined);
       const { change, error } = animateJob.get();
       if (signal.aborted || !change?.drawing) throw new Error(error || "The drawing was stopped.");
       animateJob.closeChange();
