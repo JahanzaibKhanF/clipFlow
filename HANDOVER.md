@@ -1,7 +1,7 @@
 # ClipFlow: project handover
 
 Last updated: **2026-12-31**. Start here, then read [CLAUDE.md](CLAUDE.md) (rules and key files) and the
-newest entry of [PROGRESS.md](PROGRESS.md). **A new session starts on the branch `feat/simple-view`**; it contains
+newest entry of [PROGRESS.md](PROGRESS.md). **A new session starts on the branch `feat/3d`**; it contains `feat/simple-view`,
 `fix/editor-bugs`, `feat/ai-animate`, `feat/graphics-agent-loop` and all work so far. "Current state" below is up to date. The numbered sections after
 it were written on 2026-12-04 and still describe the editor and the AI Director correctly; where they differ
 from "Current state", this part wins.
@@ -29,6 +29,8 @@ It creates by code, not by generating pixels. No clipart, no fixed subjects, no 
   success; backups for a busy AI and "behind / in front of" were tested with fake replies only.
 - **Busy AI** (`busyRetry.ts`): the planner and edit steps wait, ask once more, then use free OpenRouter models. Needs `OPENROUTER_API_KEY`
   and `:free` names in `OPENROUTER_MODELS`. **New shapes behind or in front of a layer**: `placeBeside.ts`, `layerBox.ts`.
+- **3D** (`feat/3d`, `threeSandbox.ts`): the AI writes Three.js code; preview, trim, undo, save, reopen and export work as for flat drawings.
+  Tested with hand-written scenes and fake replies only. Exact next step: the top entry of [PROGRESS.md](PROGRESS.md).
 - **Files in the prompt box** (`useMediaImport.ts`): photos, videos and music, by "+" or drag and drop. Music is a clip with `audioOnly`.
 - **Kept in this browser** (`projectLocalStore.ts`, `startDraft.ts`): words not sent yet, the list of requests and a small picture per project, for the latest 20.
 - **Design**: charcoal and one accent (marigold), as tokens in `app/globals.css`. Pictures: `docs/design/simple-view/`.

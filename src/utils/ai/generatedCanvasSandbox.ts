@@ -236,6 +236,7 @@ export class GeneratedCanvasSandbox {
   private three: typeof import("./threeSandbox") | null = null;
   private threeCode = "";
   private crashes = 0;
+  private slow = false; // the last crash was the time limit, not the graphics
   private life = 0; // counts loads and disposals, so late answers of an older one are dropped
   private onMessage = (ev: MessageEvent) => {
     if (!this.iframe || ev.source !== this.iframe.contentWindow) return;
@@ -332,15 +333,15 @@ export class GeneratedCanvasSandbox {
     if (!three) return this.call(frame);
     // A stopped worker or a lost graphics context takes the scene with it: load it again and try once more.
     // After two crashes in a row it stays off until the next load(), so it cannot keep the computer busy.
-    if (this.crashes >= 2) return { ok: false, error: three.NO_WEBGL, killed: false, unavailable: true };
+    if (this.crashes >= 2) return { ok: false, error: this.slow ? three.TOO_SLOW : three.NO_WEBGL, killed: false, unavailable: true };
     const life = this.life, first = await this.call(frame);
     if (first.ok) { this.crashes = 0; return first; }
     if (!(first.killed || first.unavailable) || this.life !== life) return first;
-    this.crashes++;
+    this.crashes++; this.slow = !first.unavailable;
     const again = await this.call({ cmd: "load", code: this.threeCode, lib: await three.threeSource() });
     if (!again.ok) return again;
     const second = await this.call(frame);
-    if (second.ok) this.crashes = 0; else if (this.life === life) this.crashes++;
+    if (second.ok) this.crashes = 0; else if (this.life === life) { this.crashes++; this.slow = !second.unavailable; }
     return second;
   }
 

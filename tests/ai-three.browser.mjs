@@ -173,7 +173,7 @@ const sections = {
 
     // A frame that never ends is stopped; the page stays alive and the next times still work.
     const stuck = await page.evaluate(async (code) => { const s = new Sandbox(640, 360); await s.load(code, true); const bad = await s.render(2.9), good = await s.render(1); s.dispose(); return { bad: bad.ok, error: bad.error, good: good.ok, why: good.error }; }, scene(box, 'if(t>2.8)for(;;);'));
-    assert.equal(stuck.bad, false); assert.equal(stuck.good, false); assert.match(stuck.why, /WebGL2/); // two stops in a row: off until loaded again
+    assert.equal(stuck.bad, false); assert.equal(stuck.good, false); assert.match(stuck.why, /too heavy/); // two stops in a row: off until loaded again
     // Many layers side by side.
     const many = await page.evaluate(async (code) => { const all = Array.from({ length: 6 }, () => new Sandbox(640, 360)); const loaded = await Promise.all(all.map((s) => s.load(code))); const frames = await Promise.all(all.map((s) => s.render(1))); all.forEach((s) => s.dispose()); return [...loaded, ...frames].filter((r) => !r.ok).map((r) => r.error); }, CLEAR);
     assert.deepEqual(many, []);

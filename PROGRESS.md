@@ -1,4 +1,35 @@
-## 2026-12-31, second round: busy AI, lost words, shapes behind a layer (branch `feat/simple-view`). Continue here
+## 2026-12-31, third round: first 3D test (branch `feat/3d`, from `feat/simple-view`). Continue here
+
+The AI can write Three.js code, and the result is the same kind of timeline layer as a flat drawing. All three parts are finished and pushed.
+Only fake AI replies, cost $0; **no real AI has written a 3D scene yet**. Real database and Cloudinary not used.
+- **Before it, on `feat/simple-view`:** a box behind a title is centred on the letters (`measureTextInk`), commit a1bc2db.
+- **Sandbox** (`threeSandbox.ts`). Code with `function build(THREE, w, h)` returning `{ scene, camera, update }` is 3D; this is the only mark, layers
+  have no new field. Same iframe, same content policy, another worker. Three.js 0.188.0 is one committed file,
+  `public/vendor/three-sandbox-0.188.0.js`, fetched only for a 3D drawing. `node_modules` and `next.config.mjs` were not touched.
+- **Same t, same picture:** no clock or timers, repeating random numbers, and a check at loading that refuses code which adds up over time.
+- **Limits:** 300,000 triangles, 3,000 objects, 8 lights (3 with shadows), shadow maps and textures 2048 px, 32 textures, 12 s to load, 4 s per frame,
+  longest edge 2560 px. Breaking one is an error the writer gets back to repair.
+- **Trouble:** no WebGL2, a lost graphics context or a scene that is too heavy gives a clear sentence. An export then stops with it.
+- **Prompt box:** the planner may set `dimension: "3d"` for a drawing, or for a change that turns a flat drawing into 3D. Own writer instructions
+  (`CRAFT_3D`, `CODE_RULES_3D` in `graphics-agent/shared.ts`); repair, "Change it" and review know 3D. The browser is checked before an AI call is spent.
+
+Choices made without asking: three is in `package.json` for its version, but the app uses only the committed file. AI Animate has no 2D/3D switch;
+it plays and changes 3D drawings. A 3D drawing has no rough preview while it is written.
+
+Tests: 301 unit tests and `tsc`; all sections of `ai-three`, `ai-animate`, `ai-generated-canvas`, `simple-view` and `design` with fake replies. Preview and
+export differ by about 1 of 255, also after save and reopen. Not run: `editor-bugs.browser.mjs`, `npm run build`. Not tested: real AI, a real
+graphics card (the test browser calculates 3D on the processor, so its times say nothing), phones, Firefox and Safari.
+
+**Exact next step (home computer):** `git fetch`, `git switch feat/3d`. No `npm install` is needed to run it. Start the dev server, sign in, then:
+1. "a 3D glass bottle on a wooden table, the camera moves around it". Look at the frames: light, shadows, does it stay in view, does the loop close?
+2. "make it green", then Undo. Then export and compare with the preview.
+3. A normal request without 3D words. It must stay flat; if not, adjust the `dimension` sentence in `PLANNER_RULES` (`assistantPlan.ts`).
+4. A flat drawing, then "make it 3D".
+5. If scenes look poor or dark, change `CRAFT_3D`. If code is refused often, read the error in the details of AI Animate: it names the limit.
+6. Stop the dev server and run `npm run build` once.
+The list of the second round below is also still open.
+
+## 2026-12-31, second round: busy AI, lost words, shapes behind a layer (branch `feat/simple-view`)
 
 The owner tested with real AI: "a red fish swimming, with the title Hello on top" works. Three problems were left; all are fixed and
 pushed. Only fake AI replies here, cost $0. Real database and Cloudinary not used.

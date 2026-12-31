@@ -16,6 +16,7 @@ export const THREE_MAX_EDGE = 2560;
 export const THREE_LIMITS = { triangles: 300_000, objects: 3000, lights: 8, shadowLights: 3, shadowMap: 2048, texture: 2048, textures: 32 };
 
 export const NO_WEBGL = "3D drawings cannot be shown here: WebGL2 is missing or stopped working. Turn on hardware acceleration in the browser settings or use another browser, then reload the page.";
+export const TOO_SLOW = "3D drawings cannot be shown smoothly here: this one is too heavy for this computer. Make it smaller or ask for a simpler scene.";
 export const NO_THREE = "The 3D part of the editor could not be loaded. Check the connection and try again.";
 
 let source: Promise<string> | null = null;

@@ -9,7 +9,7 @@ ClipFlow is a browser video editor (Next.js 14, TypeScript, Canvas compositor, W
 We are building an AI agent inside it that works like Claude Code, but for graphics and video.
 The user types "a cat running across the video". The agent:
 1. PLANS the drawing and motion
-2. WRITES ITS OWN canvas/SVG code (Three.js later)
+2. WRITES ITS OWN canvas/SVG code (Three.js for 3D)
 3. RENDERS it
 4. LOOKS at the result
 5. FIXES it
@@ -37,7 +37,8 @@ prompt-specific rules.
 | --- | --- | --- | --- |
 | `main` | 1a55d67 | Same as the live site. A push to main deploys it | Editor, AI Director, providers |
 | `feat/graphics-agent-loop` | newest | Current base: Gemini, best of 3, accept or reject fixes | The whole loop |
-| `feat/simple-view` | newest | Newest work, from `fix/editor-bugs`: Simple view, one prompt box, files, project pictures, new design | Everything |
+| `feat/3d` | newest | Newest work, from `feat/simple-view`: AI-written Three.js as a timeline layer | Everything |
+| `feat/simple-view` | newest | From `fix/editor-bugs`: Simple view, one prompt box, files, project pictures, new design | Everything |
 | `fix/editor-bugs` | newest | From `feat/ai-animate`: saving, media, export fixes, export storage | Everything |
 | `feat/ai-animate` | d616e10 | From the loop branch: "AI Animate" panel inside the editor | Panel, job store, export fix |
 | `feat/graphics-agent-m3` | e9e718e | Works. Contained in the loop branch | Sandbox, canvas-code layer, preview, export |
@@ -76,6 +77,8 @@ AI Animate (panel in `/editor`, development only)
 
 Sandbox
 - `src/utils/ai/generatedCanvasSandbox.ts`: Worker in an opaque-origin iframe, no network or DOM, 1.5 s per frame, code written for 640x360
+- `src/utils/ai/threeSandbox.ts`: the 3D worker, its limits and sentences. 3D code is `build(THREE, w, h)`, known by `isThreeCode`. Three.js is the
+  committed file in `public/vendor`, made by `scripts/build-three-sandbox.mjs`; the app never imports `three`
 - `src/utils/ai/generatedCanvasBitmapCache.ts`: the one place that closes frame bitmaps
 
 Simple view and the one prompt box
@@ -152,6 +155,7 @@ BASE_URL=http://localhost:3000 node tests/ai-generated-canvas.browser.mjs
 - `tests/ai-animate.browser.mjs`: `ONLY=flow,change,errors,mobile,transparent,live,video,specks`. Fake replies.
 - `simple-view.browser.mjs` (`ONLY=switch,box,ask,trouble,busy,lost,beside,kept,loose,files,pictures,live,phone`) and `design.browser.mjs` (`ONLY=desktop,phone,light,phone-light`,
   `OUT_DIR=docs/design/simple-view` renews the pictures): fake replies only.
+- `ai-three.browser.mjs` (`ONLY=sandbox,nowebgl,prompt,camera,light,clear`): 3D; the scenes in `three-scenes.mjs` exist only for tests.
 - `editor-bugs.browser.mjs`: accounts, saving, media, export, storage on a fake database. Its header says how to start it.
   Never point it, or any sign-up, at the owner's server: that one uses the real database.
 - `ai-live.mjs`, `ai-real-video.browser.mjs`, `ai-inference-bench.mjs` and `scripts/ai-*benchmark.mjs`
