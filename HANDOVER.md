@@ -17,6 +17,7 @@ It creates by code, not by generating pixels. No clipart, no fixed subjects, no 
 ## What works
 - **With real AI, confirmed by the owner:** flat drawings, titles, changes of a drawing, a box behind a title, a 3D planet with a moving camera.
 - **Not tested:** `npm run build` on `feat/3d`; with real AI: "make it 3D", changes of a 3D drawing, backups of a busy AI, repair of loose parts; real phones, Firefox, Safari.
+- **Titles** (`titleStyle.ts`): titles of the prompt box get a good default look and know style words such as "neon" and "typewriter". Tested with fake replies only.
 - **Project limit** (`projectRoom.ts`, `ProjectLimitDialog.tsx`): with all 3 projects used, the user is asked before AI work starts, and again if saving is refused: delete a chosen project or go on without saving.
 - **Graphics loop** (`src/utils/ai/graphicsLoop.ts`): three different first drawings, a blind check of each
   (the reviewer is not told the request), a ranking in random order, then at most three small fixes. A fix is

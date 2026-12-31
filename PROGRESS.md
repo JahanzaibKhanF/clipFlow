@@ -1,4 +1,25 @@
-## 2026-12-31, fourth round: project limit, handover for home (branch `feat/3d`, the newest). Continue here
+## 2026-12-31, fifth round: better titles (branch `feat/3d`, the newest). Continue here
+
+New titles of the prompt box no longer look plain. `src/utils/ai/titleStyle.ts` fills in only what the user and the AI left open:
+- **Default:** Space Grotesk bold, about 10% of the shorter side (smaller, or on more lines, if it does not fit), 8% distance from the edges, a soft
+  shadow (light behind dark letters), and a fade in and out.
+- **Style words:** neon, elegant, typewriter, handwritten, comic, cinematic, retro, and "slide in from the left / right / top / bottom". They are matched
+  in English in the words of the step, never in the words that are shown. Other styles and languages: the AI picks the closest values and says so
+  with a summary that starts with "Closest:", which is shown in the list. Typewriter shows one sentence: letters cannot appear one by one yet.
+- **One added animation, `fadeInOut`** ("Fade In and Out"): the two old fades joined. Opacity keyframes were not used, because they do not follow
+  a title that is moved on the timeline.
+- **Unchanged:** old projects, titles added by hand, and the AI Director panel (only steps with `fullRequest` are styled).
+- Export now waits (at most 5 s) until the fonts of the titles are loaded.
+
+Tests, fake replies only, $0, no live AI call: 315 unit tests (9 new in `title-style.test.mjs`), `tsc`; `simple-view` `titles` (new: preview and exported
+video compared in 16:9, 9:16 and 1:1; a title changed to the look of a hand-added one stays the same), `box, beside, ask, kept, loose`.
+
+**Limits:** at 0:00 a faded title is not visible yet, so the resting preview of a video with only a title is black until Play is pressed, and such a
+project may get no small picture. "Elegant" uses Times New Roman, a font of the computer: a computer without it shows a similar one.
+**To check with real AI:** "title Grand Opening", then "make it neon", "elegant", "typewriter", "slide in from the left", and one unknown style such as "chrome".
+The other next steps are in the entry below and still apply.
+
+## 2026-12-31, fourth round: project limit, handover for home (branch `feat/3d`)
 
 **Works with real AI, confirmed by the owner:** flat drawings, titles, changes of a drawing, a box behind a title, and 3D: "a rotating planet with
 rings in space, in 3D, the camera slowly moves around it" gave a beautiful scene on a real graphics card.
