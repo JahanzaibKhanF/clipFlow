@@ -3,6 +3,7 @@
 // sandbox: the real sandbox files in an empty page of the app (Three.js comes from /vendor)
 // nowebgl: the same, and the editor, in a browser without WebGL
 // prompt: the prompt box with a fake planner and fake writers: a 3D drawing, a change of it, undo
+// Run camera and light one after the other, not side by side: both are heavy for the processor.
 // camera, light, clear: a scene in the real editor: preview, trim, move, undo, save, reopen, export (needs ffmpeg)
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
@@ -37,8 +38,9 @@ async function sandboxPage(launched = browser) {
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 async function until(check, what, ms = 30000) { let last; const end = Date.now() + ms; while (Date.now() < end) { last = await check(); if (last === true) return; await sleep(150); } assert.fail(`${what}: ${JSON.stringify(last)}`); }
+const LENGTH = 3.6; // short: without a graphics card every exported frame is calculated on the processor
 const FLAT = "function draw(ctx,t,w,h){ctx.fillStyle='rgb(0,120,60)';ctx.fillRect(0,0,w,h);}";
-const layer = (id, code, more = {}) => ({ id, code, prompt: 'a test scene', periodSeconds: 3, x: 0, y: 0, width: 1280, height: 720, authorWidth: 640, authorHeight: 360, opacity: 1, startTime: 0, endTime: 5, animation: 'none', zIndex: 1, ...more });
+const layer = (id, code, more = {}) => ({ id, code, prompt: 'a test scene', periodSeconds: 3, x: 0, y: 0, width: 1280, height: 720, authorWidth: 640, authorHeight: 360, opacity: 1, startTime: 0, endTime: LENGTH, animation: 'none', zIndex: 1, ...more });
 /** The editor with a fake account whose one project lives in `store`. */
 async function editor(store, launched = browser) {
   const context = await launched.newContext({ viewport: { width: 1440, height: 900 }, acceptDownloads: true }), page = await context.newPage(); page.setDefaultTimeout(30000);
@@ -61,10 +63,10 @@ async function editor(store, launched = browser) {
 const small = (page) => page.evaluate(() => { const c = [...document.querySelectorAll('canvas')].find((c) => c.width === 1280 && c.height === 720), s = new OffscreenCanvas(160, 90), x = s.getContext('2d'); if (!c) return null; x.imageSmoothingQuality = 'high'; x.drawImage(c, 0, 0, 160, 90); return [...x.getImageData(0, 0, 160, 90).data].filter((_, i) => i % 4 < 3); });
 const exported = (file, t) => [...execFileSync('ffmpeg', ['-v', 'error', '-ss', String(t), '-i', file, '-frames:v', '1', '-vf', 'scale=160:90:flags=area', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'], { maxBuffer: 1 << 24 })];
 const apart = (a, b) => a.reduce((n, v, i) => n + Math.abs(v - b[i]), 0) / a.length;
-async function seek(page, t) { const bar = page.getByTitle('Seek', { exact: true }), b = await bar.boundingBox(); await bar.click({ position: { x: b.width * t / 5, y: b.height / 2 } }); }
+async function seek(page, t) { const bar = page.getByTitle('Seek', { exact: true }), b = await bar.boundingBox(); await bar.click({ position: { x: b.width * t / LENGTH, y: b.height / 2 } }); }
 const row = (page) => page.locator('.video-generated-canvas');
 async function pull(page, x, y, dx) { await page.mouse.move(x, y); await page.mouse.down(); await page.mouse.move(x + dx / 2, y, { steps: 4 }); await page.mouse.move(x + dx, y, { steps: 4 }); await page.mouse.up(); }
-const TIMES = [0.4, 1.4, 2.4, 4.2];
+const TIMES = [0.4, 1.4, 2.4, 3.3]; // the last one is in the second loop
 async function inEditor(name, code) {
   const store = { first: layer('g3', code) }, page = await editor(store), mine = () => store.json?.generatedCanvases?.find((g) => g.id === 'g3');
   await until(() => !!mine() || 'nothing saved', 'the new layer is saved');

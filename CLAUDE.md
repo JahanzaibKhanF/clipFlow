@@ -155,7 +155,7 @@ BASE_URL=http://localhost:3000 node tests/ai-generated-canvas.browser.mjs
 - `tests/ai-animate.browser.mjs`: `ONLY=flow,change,errors,mobile,transparent,live,video,specks`. Fake replies.
 - `simple-view.browser.mjs` (`ONLY=switch,box,ask,trouble,busy,lost,beside,kept,loose,files,pictures,live,phone`) and `design.browser.mjs` (`ONLY=desktop,phone,light,phone-light`,
   `OUT_DIR=docs/design/simple-view` renews the pictures): fake replies only.
-- `ai-three.browser.mjs` (`ONLY=sandbox,nowebgl,prompt,camera,light,clear`): 3D; the scenes in `three-scenes.mjs` exist only for tests.
+- `ai-three.browser.mjs` (`ONLY=sandbox,nowebgl,prompt,camera,light,clear`): 3D; run `camera` and `light` one after the other. The scenes in `three-scenes.mjs` exist only for tests.
 - `editor-bugs.browser.mjs`: accounts, saving, media, export, storage on a fake database. Its header says how to start it.
   Never point it, or any sign-up, at the owner's server: that one uses the real database.
 - `ai-live.mjs`, `ai-real-video.browser.mjs`, `ai-inference-bench.mjs` and `scripts/ai-*benchmark.mjs`
