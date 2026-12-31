@@ -1,9 +1,9 @@
 // The Simple view in real Chrome: real editor, sandbox, undo and export. Model replies and the account are fake.
 //   PLAYWRIGHT_MODULE=.../playwright/index.mjs BASE_URL=http://localhost:3000 node tests/simple-view.browser.mjs
-// ONLY=switch,box,ask,trouble,busy,lost,beside,kept,loose,files,pictures,live,phone picks sections.
+// ONLY=switch,box,ask,trouble,busy,lost,titles,beside,kept,loose,files,pictures,live,phone picks sections.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdir, readFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 const { chromium, devices } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright');
 const base = process.env.BASE_URL || 'http://localhost:3000', out = process.env.ARTIFACT_DIR || '/tmp/simple-view'; await mkdir(out, { recursive: true });
 // clipflow.test is this computer under another name: there the AI routes refuse, as on the live site.
@@ -13,7 +13,7 @@ const RED = '200,40,40', BLUE = '30,60,220', MODELS = ['gemini::gemini-4-hydroge
 async function until(check, what, ms = 20000) { let last; const end = Date.now() + ms; while (Date.now() < end) { last = await check(); if (last === true) return; await new Promise((r) => setTimeout(r, 120)); } assert.fail(`${what}: ${JSON.stringify(last)}`); }
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-async function open({ device = { viewport: { width: 1440, height: 900 } }, host = base, store = {}, resume = false, url } = {}) {
+async function open({ device = { viewport: { width: 1440, height: 900 } }, host = base, store = {}, resume = false, url, ratio = '16:9' } = {}) {
   const context = await browser.newContext({ ...device, acceptDownloads: true }), page = await context.newPage(); page.setDefaultTimeout(30000); page.errors = []; page.on('pageerror', (e) => page.errors.push(e.message));
   const ai = page.ai = { delay: 100, calls: [], edits: [], drawing: () => undefined, edit: () => [], plans: [], asked: [], plan: () => ({ steps: [{ kind: 'draw', what: 'the ball', text: 'a ball rolling' }] }) }; page.store = store;
   await page.route('**/api/auth/me', (r) => r.fulfill({ json: { user: { id: store.user ?? 'u', email: 'test@example.com', displayName: 'Test' } } }));
@@ -42,7 +42,7 @@ async function open({ device = { viewport: { width: 1440, height: 900 } }, host 
   if (!resume && !url) {
     const step = page.getByText('Choose a shape for your video');
     await until(async () => { if (!await step.isVisible()) await page.getByText('Empty project', { exact: true }).click({ timeout: 2000 }).catch(() => {}); await sleep(200); return step.isVisible(); }, 'ratio step', 60000);
-    await page.getByRole('button', { name: /^16:9/ }).click(); await page.getByRole('button', { name: 'Create Project' }).click();
+    await page.getByRole('button', { name: new RegExp(`^${ratio}`) }).click(); await page.getByRole('button', { name: 'Create Project' }).click();
   }
   return page;
 }
@@ -178,6 +178,27 @@ try {
       }
       assert.deepEqual(page.errors, []); await page.context().close();
     }
+  }), section('titles', async () => {
+    // Fake replies: the AI leaves the look out, as it is told to. The app gives it; preview and exported video show the same picture.
+    const cases = [['16:9', 'title Grand Opening', 'Add the title "Grand Opening"', {}], ['9:16', 'neon title Grand Opening', 'Add the neon title "Grand Opening"', {}], ['1:1', 'typewriter title Grand Opening', 'Add the title "Grand Opening" like a typewriter', { textColor: '#FFD54A' }]];
+    await Promise.all(cases.map(async ([ratio, words, text, values], n) => {
+      const page = await open({ ratio }), { ai } = page, name = `${out}/title-${ratio.replace(':', 'x')}`; ai.plan = () => ({ steps: [{ kind: 'edit', doing: 'add', what: 'the title', text, words: 'Grand Opening' }] });
+      ai.edit = () => [{ action: 'add', layer: 'text', values: { text: 'Grand Opening', ...values }, layout: { relativeTo: 'canvas', anchor: 'center' } }]; await say(page, words); await until(() => texts(page).length === 1 || texts(page).length, `title ${ratio}`);
+      const t = texts(page)[0]; assert.equal(t.fontFamily, ['Space Grotesk', 'Space Grotesk', 'JetBrains Mono'][n]); assert.equal(t.animation, ['fadeInOut', 'fadeInOut', 'typewriter'][n]); if (n === 2) { assert.equal(t.textColor, '#FFD54A'); await page.getByText('Letters cannot appear one by one yet').first().waitFor(); }
+      const pause = page.getByRole('button', { name: 'Pause', exact: true }); await sleep(1000); const play = page.getByRole('button', { name: 'Play', exact: true }); await play.click(); /* waits: a new title is played at once, to its end */ await pause.waitFor(); await sleep(2300); await pause.click(); await page.keyboard.press('Escape');
+      const shot = await page.evaluate(() => { const c = [...document.querySelectorAll('canvas')].sort((a, b) => b.width * b.height - a.width * a.height)[0]; return { w: c.width, h: c.height, url: c.toDataURL() }; }); await writeFile(`${name}-preview.png`, Buffer.from(shot.url.split(',')[1], 'base64'));
+      const wait = page.waitForEvent('download', { timeout: 90000 }); await page.getByRole('button', { name: 'Export', exact: true }).click(); await (await wait).saveAs(`${name}.mp4`);
+      const grey = (file, ...at) => execFileSync('ffmpeg', ['-v', 'error', ...at, '-i', file, '-frames:v', '1', '-vf', `scale=${shot.w}:${shot.h}`, '-f', 'rawvideo', '-pix_fmt', 'gray', '-'], { maxBuffer: 1e8 }), preview = grey(`${name}-preview.png`), film = grey(`${name}.mp4`, '-ss', '2.5');
+      const seen = (d) => { let l = shot.w, r = 0, top = shot.h, b = 0; d.forEach((v, i) => { if (v > 120) { const x = i % shot.w, y = (i / shot.w) | 0; l = Math.min(l, x); r = Math.max(r, x); top = Math.min(top, y); b = Math.max(b, y); } }); return [l, r, top, b]; }, mean = (d) => d.reduce((a, v) => a + v, 0) / d.length;
+      let far = 0; preview.forEach((v, i) => { far += Math.abs(v - film[i]); }); const a = seen(preview), b = seen(film), facts = JSON.stringify({ ratio, a, b, far: far / film.length, light: mean(film), w: shot.w, h: shot.h });
+      assert.ok(a.every((v, i) => Math.abs(v - b[i]) <= 2) && far / film.length < 1.5, `preview and export: ${facts}`); assert.ok(a[0] > shot.w * .04 && a[1] < shot.w * .96 && a[1] - a[0] > shot.w * .3, `size and edges: ${facts}`);
+      assert.ok(mean(grey(`${name}.mp4`, '-ss', '0.07')) < mean(film) * .6, 'fades in'); if (n < 2) assert.ok(mean(grey(`${name}.mp4`, '-ss', '4.9')) < mean(film) * .6, 'fades out'); assert.deepEqual(page.errors, []);
+    }));
+    // A project with a title added by hand: it stays exactly as it is, also when another title is added.
+    const store = {}, first = await open({ store }); first.ai.plan = () => ({ steps: [{ kind: 'edit', doing: 'add', what: 'the title', text: 'Add the title "Hello"', words: 'Hello' }] }); first.ai.edit = () => [TITLE]; await say(first, 'title Hello'); await until(() => texts(first).length === 1 || texts(first).length, 'first title'); await first.close();
+    const hand = { ...store.json.texts[0], fontFamily: 'Arial', isBold: false, animation: 'none', textColor: 'white', shadowColor: 'transparent', shadowBlur: 0 }; store.json = { ...store.json, texts: [hand] };
+    const again = await open({ store, resume: true }); await again.getByLabel('What should happen in your video?').waitFor({ timeout: 60000 }); await sleep(1500); again.ai.plan = first.ai.plan; again.ai.edit = () => [{ ...TITLE, values: { ...TITLE.values, text: 'New', textY: 500 } }]; await say(again, 'title New'); await until(() => texts(again).length === 2 || texts(again).length, 'second title');
+    assert.deepEqual(texts(again).find((t) => t.id === hand.id), hand); assert.equal(texts(again).find((t) => t.id !== hand.id).fontFamily, 'Space Grotesk');
   }), section('beside', async () => {
     const page = await open(), { ai, store } = page, shapes = () => store.json?.shapes ?? [], BOX = '32,64,96', alert = page.locator('main').getByRole('alert');
     // The fake AI Director puts every box in a useless place, in front of everything: order, size and place must be mended.
