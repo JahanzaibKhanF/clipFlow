@@ -1,6 +1,6 @@
 /** Where a layer can really be seen, in canvas pixels. A drawing or a cut-out picture is often much smaller than its frame. */
 import type { AppContextType } from "../../types/types";
-import { measureTextBlock } from "../measureText";
+import { measureTextBlock, measureTextInk } from "../measureText";
 import { AUTHOR_HEIGHT, AUTHOR_WIDTH, GeneratedCanvasSandbox } from "./generatedCanvasSandbox";
 import { LOOP_SECONDS } from "./graphicsLoop";
 import { COVERED, coversAll, type Beside, type Rect } from "./placeBeside";
@@ -49,7 +49,9 @@ export async function besideLayer(app: AppContextType, id: string, kind: string,
   if (text) {
     const filled = !!text.backgroundColor && text.backgroundColor !== "transparent", b = measureTextBlock(text.text, text.fontSize, text.fontFamily, text.lineHeight, text.width, text.isBold, text.isItalic);
     const width = filled ? text.width : Math.min(text.width, b.width), height = filled ? text.height : b.height, shift = text.textAlign === "left" ? 0 : text.textAlign === "right" ? 1 : 0.5;
-    const box = { x: text.textX + (text.width - width) * shift, y: text.textY, width, height };
+    // Without a background only the letters count, so that a box behind them has the same border above and below.
+    const ink = filled || text.curve ? null : measureTextInk(text.text, text.fontSize, text.fontFamily, text.lineHeight, text.width, text.isBold, text.isItalic);
+    const box = { x: text.textX + (text.width - width) * shift, y: text.textY + (ink?.top ?? 0), width, height: ink ? ink.bottom - ink.top : height };
     return make(text, box, { box, full: false }, text.startTime, text.endTime);
   }
   const image = of(app.imagesDetails);

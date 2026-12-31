@@ -97,3 +97,23 @@ export function measureTextBlock(
     overflow: widest > maxW,
   };
 }
+
+/**
+ * Top and bottom of the letters themselves, measured from the top of the text box. A line is higher than its
+ * letters and has most of the empty space below them, so the line box is no good for centring something on a text.
+ */
+export function measureTextInk(text: string, fontSize: number, fontFamily: string, lineHeight: number, maxW: number, isBold?: boolean, isItalic?: boolean): { top: number; bottom: number } | null {
+  const ctx = getMeasureCtx();
+  if (!ctx || maxW <= 0 || !text.trim()) return null;
+  ctx.save();
+  // The same font and baseline as the compositor (drawTextLayer).
+  ctx.font = `${isItalic ? "italic" : "normal"} ${isBold ? "bold" : "normal"} ${fontSize}px "${fontFamily ?? "Arial"}", sans-serif`; ctx.textBaseline = "top";
+  let top = Infinity, bottom = -Infinity;
+  wrapTextLines(ctx, text, maxW).forEach((line, i) => {
+    if (!line.trim()) return;
+    const m = ctx.measureText(line), y = i * fontSize * (lineHeight || 1.2);
+    top = Math.min(top, y - m.actualBoundingBoxAscent); bottom = Math.max(bottom, y + m.actualBoundingBoxDescent);
+  });
+  ctx.restore();
+  return Number.isFinite(top) && Number.isFinite(bottom) && bottom > top ? { top, bottom } : null;
+}
