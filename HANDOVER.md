@@ -25,10 +25,12 @@ It creates by code, not by generating pixels. No clipart, no fixed subjects, no 
 - **AI Animate** (`feat/ai-animate`): the same loop as a panel inside the editor, with "change it" and transparent
   backgrounds. See [docs/ai-audit/ai-animate](docs/ai-audit/ai-animate/README.md).
 - **Simple view** (`feat/simple-view`): one prompt box that plans drawings and edits and runs them step by step. "Advanced" is
-  the full editor. Only where the AI works: development, on localhost. The owner tried it with real AI; the
-  fixes of 2026-12-31 (complete instructions, loose-part check) were tested with fake replies only.
+  the full editor. Only where the AI works: development, on localhost. The owner tried it with real AI, with
+  success; backups for a busy AI and "behind / in front of" were tested with fake replies only.
+- **Busy AI** (`busyRetry.ts`): the planner and edit steps wait, ask once more, then use free OpenRouter models. Needs `OPENROUTER_API_KEY`
+  and `:free` names in `OPENROUTER_MODELS`. **New shapes behind or in front of a layer**: `placeBeside.ts`, `layerBox.ts`.
 - **Files in the prompt box** (`useMediaImport.ts`): photos, videos and music, by "+" or drag and drop. Music is a clip with `audioOnly`.
-- **Kept in this browser** (`projectLocalStore.ts`): the list of requests and a small picture per project, for the latest 20.
+- **Kept in this browser** (`projectLocalStore.ts`, `startDraft.ts`): words not sent yet, the list of requests and a small picture per project, for the latest 20.
 - **Design**: charcoal and one accent (marigold), as tokens in `app/globals.css`. Pictures: `docs/design/simple-view/`.
 - **Saving** (`fix/editor-bugs`): `src/utils/projectSaver.ts` holds the rules. Bugs found, fixed and still open:
   [docs/ai-audit/editor-bugs](docs/ai-audit/editor-bugs/README.md).

@@ -81,6 +81,8 @@ Sandbox
 Simple view and the one prompt box
 - `src/components/editor/EditorShell.tsx`: picks Simple, desktop or phone; `src/utils/editorView.ts` remembers the choice
 - `src/context/useAssistant.tsx`, `src/utils/ai/assistantJob.ts`, `assistantPlan.ts`: plan a request, run its steps
+- `src/utils/ai/busyRetry.ts`: a busy planner or AI Director step: wait, once more, then free OpenRouter backups, never the big Gemini models
+- `src/utils/ai/placeBeside.ts`, `layerBox.ts`: something new behind or in front of a layer; `src/utils/startDraft.ts`: words of the start page
 - `app/api/ai/assistant/route.ts`: the planner call (small free model); `src/context/useDirector.tsx`: AI Director job
 - `src/hooks/useMediaImport.ts`: the one import of photos, videos and music (Media panel and prompt box); `useFileDrop.ts`: dropped files.
   Music is a clip with `audioOnly`: width and height 0, never drawn. Filter it out wherever clips mean pictures
@@ -148,7 +150,7 @@ BASE_URL=http://localhost:3000 node tests/ai-generated-canvas.browser.mjs
 ```
 - `ONLY=core,portrait,errors,stacking,authoring` picks sections. All five pass. Run at most two suites side by side: under more load they time out.
 - `tests/ai-animate.browser.mjs`: `ONLY=flow,change,errors,mobile,transparent,live,video,specks`. Fake replies.
-- `simple-view.browser.mjs` (`ONLY=switch,box,ask,trouble,kept,loose,files,pictures,live,phone`) and `design.browser.mjs` (`ONLY=desktop,phone,light,phone-light`,
+- `simple-view.browser.mjs` (`ONLY=switch,box,ask,trouble,busy,lost,beside,kept,loose,files,pictures,live,phone`) and `design.browser.mjs` (`ONLY=desktop,phone,light,phone-light`,
   `OUT_DIR=docs/design/simple-view` renews the pictures): fake replies only.
 - `editor-bugs.browser.mjs`: accounts, saving, media, export, storage on a fake database. Its header says how to start it.
   Never point it, or any sign-up, at the owner's server: that one uses the real database.

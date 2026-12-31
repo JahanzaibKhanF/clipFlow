@@ -116,7 +116,7 @@ try {
     await give(far, await bytes('port.mp4', 'red.png')); await far.getByText('Locate files').click(); await until(async () => (await share(far, RED)) > .01 && (await share(far, GREEN)) > .2, 'linked again'); assert.deepEqual([...page.errors, ...far.errors], []);
   }), section('phone', async () => {
     const page = await open({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true }); await account(page, 'phone'); for (let i = 0; i < 3; i++) await api(page, '/api/projects', { projectJson: {} }); assert.equal((await api(page, '/api/projects', { projectJson: {} })).status, 403);
-    await page.reload(); await page.getByText('Your projects').waitFor(); const bin = page.getByTitle('Delete project').first(); await bin.waitFor(); await until(async () => (await bin.evaluate((e) => getComputedStyle(e).opacity)) === '1', 'the delete button can be seen without a mouse'); await page.screenshot({ path: `${out}/phone.png` }); await bin.tap(); await until(async () => (await api(page, '/api/projects')).data.projects.length === 2, 'deleted');
+    await page.reload(); await page.getByRole('heading', { name: 'Your projects' }).waitFor(); const bin = page.getByTitle('Delete project').first(); await bin.waitFor(); await until(async () => (await bin.evaluate((e) => getComputedStyle(e).opacity)) === '1', 'the delete button can be seen without a mouse'); await page.screenshot({ path: `${out}/phone.png` }); await bin.tap(); await until(async () => (await api(page, '/api/projects')).data.projects.length === 2, 'deleted');
   }),
   section('export', async () => {
     const page = await editor('export'); await importFiles(page, 'land.mp4'); await saved(page);

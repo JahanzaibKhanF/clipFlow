@@ -1,4 +1,36 @@
-## 2026-12-31: Fixes after the first real test, files, project pictures (branch `feat/simple-view`). Continue here
+## 2026-12-31, second round: busy AI, lost words, shapes behind a layer (branch `feat/simple-view`). Continue here
+
+The owner tested with real AI: "a red fish swimming, with the title Hello on top" works. Three problems were left; all are fixed and
+pushed. Only fake AI replies here, cost $0. Real database and Cloudinary not used.
+- **Busy AI.** The planner and the edit steps stopped at the first HTTP 503. Now (`busyRetry.ts`): wait 2.5 s, ask once more, then up to two
+  free OpenRouter models from `OPENROUTER_MODELS`, in that order. Today's limit used up: straight to the backup. Never one of the big Gemini
+  models. All tries share the old limits (60 s for a plan, 180 s for an edit). The user sees "The AI is busy, trying again"; Cancel works in
+  every wait. The AI Director panel in Advanced still uses only the model chosen there.
+- **Lost words.** A request from the start page now stands in the editor's box until it became a plan. Reload: a saved project opens with the
+  words in the box and the files as layers (kept with the request list); without a saved project the start page comes back with words, shape and
+  files (`startDraft.ts`: this tab, files up to 300 MB in this browser, deleted when done or after a day).
+- **"put a dark box behind the title".** Cause: `assertRequestedOutcomes` read "add" and "title" and demanded a text edit, so the correct box was
+  refused. Also, "a box behind the drawing" redrew the drawing, and the AI Director does not know drawings. Now a step can say
+  `place: "behind" | "front"` of a layer. The page measures what is visible of that layer (`layerBox.ts`), tells the AI Director, and
+  `placeBeside.ts` sets the order and mends a useless size, place or time. If the layer fills the whole video, a sentence says so.
+
+Limits: a box follows a title that moves by x/y keyframes, but not animation presets or later changes. A box in the same request as a NEW
+title is planned as the title's background colour.
+
+Tests: 288 unit tests, `tsc`, and every browser suite with fake replies passed. New sections in `simple-view`: `busy`, `lost`, `beside`.
+Not tested: the backups and `place` with real AI, `npm run build`, real phones, Firefox and Safari.
+
+**Exact next step (home computer):** `git pull` on `feat/simple-view`. `.env.development.local` needs `OPENROUTER_API_KEY` and at least one `:free`
+name in `OPENROUTER_MODELS`, or there is no backup. Start the dev server, sign in, then:
+1. "a red fish swimming, with the title Hello on top", then "put a dark box behind the title". The box must lie behind the word, a little larger.
+2. Add a picture with "+", then "put a white box behind my picture" and "put a small red circle in front of my picture".
+3. About 8 more real requests; note wrong plans (`PLANNER_RULES`) and whether the loose-part check finds real faults or invents some
+   (`review/route.ts`). A drawing uses 1 to 3 writer calls, of 20 per model and day.
+4. When "The AI is busy, trying again" appears: note whether the backup's plan was good.
+5. Stop the dev server and run `npm run build` once.
+6. The owner's to-dos of `fix/editor-bugs` (below) are still open: the SQL file, checks by hand, the email service.
+
+## 2026-12-31: Fixes after the first real test, files, project pictures (branch `feat/simple-view`)
 
 All four parts are finished and pushed. Only fake AI replies, cost $0. Real database and Cloudinary not used.
 - **Prompt box.** The AI Director now always gets a complete instruction (`instructionFor` in `assistantPlan.ts`) and the full request
@@ -22,14 +54,6 @@ Tests: 280 unit tests and `tsc`; every browser suite with fake replies passed. W
 timed out; alone they pass. Run at most two at a time.
 
 Not tested: real AI with the new planner rules and the loose-part check, `npm run build`, real phones, Firefox and Safari.
-Seen, not tested: "add a box behind the title" might be refused, because `assertRequestedOutcomes` may expect a text edit.
-
-**Exact next step:** pull `feat/simple-view`, start the dev server, sign in, and type "a red fish swimming, with the title Hello on top".
-Both steps must finish. Then add a logo with "+" and type "put my logo in the corner". After that:
-1. About 8 more real requests; note wrong plans (`PLANNER_RULES`) and whether the loose-part check finds real faults or invents some
-   (`review/route.ts`). A drawing uses 1 to 3 writer calls, of 20 per model and day.
-2. Stop the dev server and run `npm run build` once.
-3. The owner's to-dos of `fix/editor-bugs` (below) are still open: the SQL file, checks by hand, the email service.
 
 ## 2026-12-30: One prompt box, Simple view, new design (branch `feat/simple-view`, from `fix/editor-bugs`)
 
