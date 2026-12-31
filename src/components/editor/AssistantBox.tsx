@@ -62,7 +62,7 @@ export default function AssistantBox() {
       {busy && <div className="flex flex-shrink-0 items-center gap-3">
         <div className="min-w-0 flex-1">
           <p role="status" aria-live="polite" className="text-[15px] text-ink-primary">{label}</p>
-          {drawing.busy && <p className="text-[13px] text-ink-muted">{writing ? `${STAGES[writing.stage]}. ${animateJob.left(writing, now)}` : drawing.label}</p>}
+          {drawing.busy && <p className="text-[13px] text-ink-muted">{writing ? `${drawing.step === "fix" ? drawing.label.replace(/…$/, "") : STAGES[writing.stage]}. ${animateJob.left(writing, now)}` : drawing.label}</p>}
         </div>
         <span className="text-[13px] tabular-nums text-ink-muted" aria-label="Time so far">{clock(Math.max(0, Math.floor((now - startedAt) / 1000)))}</span>
         <Button onClick={cancel} className="text-[15px]">Cancel</Button>

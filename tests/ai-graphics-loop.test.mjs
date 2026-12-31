@@ -73,6 +73,21 @@ test('accept or reject: a clearly better fix continues, any other goes back and 
   assert.ok(log.compare.some(([a]) => a === 'c1') && log.compare.some(([a]) => a === 'c5'), 'asked in both orders');
 });
 
+test('loose parts: at most one small repair, through the same comparison, also when no other fixes are wanted', async () => {
+  const loose = [P('wheel'), P('handle')], seen = (list) => ({ blind: async (f) => ok({ subject: 's', motion: '', unclear: '', ...(f === 'c1' || list === 'always' ? { loose } : {}) }) }), fast = { ...OPTS, takes: 1, maxRounds: 0 };
+  for (const [quality, result, final] of [[{ c2: 5 }, 'accepted', 'c2'], [{ c1: 5 }, 'rejected', 'c1'], [{ c2: 1 }, 'rejected', 'c1']]) {
+    const { log, steps } = fakes(quality, seen('always')), r = await runGraphicsLoop(steps, fast);
+    assert.deepEqual(r.rounds.map((x) => [x.result, x.loose]), [[result, true]]); assert.equal(r.final.code, final); assert.equal(r.first.code, 'c1'); assert.equal(log.write.length, 2, 'one repair, even if something is still loose');
+    assert.deepEqual([log.write[1].code, log.write[1].problems.map((p) => p.part)], ['c1', ['wheel', 'handle']]); assert.equal(log.review.length, 0, 'no extra review'); assert.equal(log.compare.length, result === 'accepted' ? 2 : 1);
+  }
+  const none = fakes(); await runGraphicsLoop(none.steps, fast); assert.equal(none.log.write.length, 1, 'nothing loose, no repair');
+  // A repair that does not run is not repaired again; one that cannot be compared is not used.
+  const broken = fakes({}, { ...seen(), render: async (code) => (code === 'c1' ? { frames: code } : { error: 'oops' }) }), b = await runGraphicsLoop(broken.steps, fast); assert.equal(b.rounds[0].result, 'broken'); assert.equal(broken.log.write.length, 2); assert.equal(b.final.code, 'c1');
+  const alone = fakes({ c2: 5 }, { ...seen(), compare: async () => fail('down') }), a = await runGraphicsLoop(alone.steps, fast); assert.equal(a.rounds[0].result, 'not reviewed'); assert.equal(a.final.code, 'c1');
+  // With other fixes wanted, the loose parts come first and count as one of the rounds.
+  const best = fakes({ c1: 5, c4: 9 }, seen()), r = await runGraphicsLoop(best.steps, OPTS); assert.deepEqual(r.rounds.map((x) => !!x.loose), [true, false, false]); assert.equal(best.log.review.length, 2);
+});
+
 test('a reviewer that always prefers one side can never get a fix accepted', async () => {
   for (const side of [0, 1]) {
     const { steps } = fakes({ c1: 5 }, { compare: async () => ok({ better: side, clearly: true, why: '' }) });

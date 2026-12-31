@@ -58,12 +58,22 @@ function useAssistantJob(initialPrompt?: string) {
     signal.addEventListener("abort", animateJob.cancel, { once: true });
     try {
       if (step.kind === "draw") {
-        await animateJob.make(step.prompt, "fast", step.seconds, step.background);
-        const { drawings, picked, run, error, notice } = animateJob.get(), drawing = drawings.find((d) => d.run === run && d.id === picked);
-        if (signal.aborted || !drawing) throw new Error(error || "The drawing was stopped.");
-        const a = appRef.current, others = [a.clipsDetails, a.imagesDetails, a.blursDetails, a.shapesDetails, a.brushesDetails, a.generatedCanvasesDetails].flat();
-        const change = a.upcomingChange(), { id, startTime } = layers.add(drawing, step.start, behindTitlesZ(a.textsDetails.map((t) => t.zIndex ?? 0), others.map((l) => l.zIndex ?? 0)));
-        show(startTime); return await settled({ layers: [id], note: notice, change });
+        const shown = () => { const { drawings, picked, run } = animateJob.get(); return drawings.find((d) => d.run === run && d.id === picked); };
+        let added: { id: string; startTime: number; code: string; change: number } | undefined;
+        // The first drawing is shown at once; the check and a small repair go on behind it.
+        const add = () => {
+          const drawing = shown(); if (added || signal.aborted || !drawing) return;
+          const a = appRef.current, others = [a.clipsDetails, a.imagesDetails, a.blursDetails, a.shapesDetails, a.brushesDetails, a.generatedCanvasesDetails].flat(), change = a.upcomingChange();
+          added = { ...layers.add(drawing, step.start, behindTitlesZ(a.textsDetails.map((t) => t.zIndex ?? 0), others.map((l) => l.zIndex ?? 0))), code: drawing.code, change };
+          show(added.startTime);
+        };
+        const stop = animateJob.subscribe(() => { if (animateJob.get().busy && animateJob.get().run) add(); });
+        try { await animateJob.make(step.prompt, "fast", step.seconds, step.background); } finally { stop(); }
+        const { error, notice } = animateJob.get(), final = shown(); add();
+        if (!added) throw new Error(error || "The drawing was stopped.");
+        // Stopped during the repair: the drawing is there, so the step is done.
+        if (!signal.aborted && final && final.code !== added.code) appRef.current.mendDrawing(added.id, added.code, final.code);
+        return await settled({ layers: [added.id], note: signal.aborted ? "" : notice, change: added.change });
       }
       const layer = appRef.current.generatedCanvasesDetails.find((g) => g.id === step.layerId)!;
       await animateJob.change({ id: layer.id, code: layer.code, prompt: layer.prompt, seconds: layer.endTime - layer.startTime }, step.text);

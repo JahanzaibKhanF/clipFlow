@@ -496,6 +496,8 @@ export interface AppContextType {
   /** Numbers of the changes that are undone right now. */
   undoneChanges: ReadonlySet<number>;
   upcomingChange: () => number;
+  /** Replaces the code of one drawing without an undo step of its own. */
+  mendDrawing: (id: string, from: string, to: string) => void;
   /** Shows a saved project. It is the starting point: undo cannot go behind it. */
   loadDocument: (document: EditorDocument & { generatedCanvases: GeneratedCanvasDetails[] }) => void;
   /** The next change only links media files again, so it is no undo step. */

@@ -208,6 +208,22 @@ export const AppContextProvider = ({ children }: { children: React.ReactNode }) 
     applySnapshot(nextStep.doc);
   }, [snapshot, applySnapshot]);
 
+  /**
+   * A repaired drawing takes the place of the unrepaired one everywhere, also in the undo history: it belongs
+   * to the step that added it. Undo and Redo never bring the broken version back.
+   */
+  const mendDrawing = useCallback((id: string, from: string, to: string) => {
+    commitPending();
+    const broken = (g: GeneratedCanvasDetails) => g.id === id && g.code === from;
+    const mend = (list: GeneratedCanvasDetails[]) => (list.some(broken) ? list.map(g => (broken(g) ? { ...g, code: to } : g)) : list);
+    const inStep = (step: HistoryStep): HistoryStep => ({ ...step, doc: { ...step.doc, generatedCanvases: mend(step.doc.generatedCanvases) } });
+    historyRef.current = { past: historyRef.current.past.map(inStep), future: historyRef.current.future.map(inStep) };
+    if (lastCommittedRef.current) lastCommittedRef.current = inStep(lastCommittedRef.current);
+    if (!generatedCanvasesDetails.some(broken)) return;
+    restoringRef.current = true;
+    setGeneratedCanvasesDetails(mend);
+  }, [commitPending, generatedCanvasesDetails]);
+
   // Ctrl/Cmd+Z to undo, Ctrl/Cmd+Shift+Z (or Ctrl+Y) to redo — ignored while
   // typing in an input/textarea/contentEditable so it doesn't fight a text
   // field's own native undo.
@@ -327,7 +343,7 @@ export const AppContextProvider = ({ children }: { children: React.ReactNode }) 
       activeTemplate, setActiveTemplate,
       missingMediaNames, setMissingMediaNames,
       resumedProjectId, setResumedProjectId,
-      undo, redo, undoneChanges, upcomingChange, applyAiDocument, loadDocument, skipHistoryStep, projectSaver, projectSavedAt,
+      undo, redo, undoneChanges, upcomingChange, mendDrawing, applyAiDocument, loadDocument, skipHistoryStep, projectSaver, projectSavedAt,
     }}>
       {children}
     </AppContext.Provider>

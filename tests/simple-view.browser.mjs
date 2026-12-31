@@ -1,6 +1,6 @@
 // The Simple view in real Chrome: real editor, sandbox, undo and export. Model replies and the account are fake.
 //   PLAYWRIGHT_MODULE=.../playwright/index.mjs BASE_URL=http://localhost:3000 node tests/simple-view.browser.mjs
-// ONLY=switch,box,ask,trouble,kept,live,phone picks sections.
+// ONLY=switch,box,ask,trouble,kept,loose,live,phone picks sections.
 import assert from 'node:assert/strict';
 import { mkdir } from 'node:fs/promises';
 const { chromium, devices } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright');
@@ -142,5 +142,18 @@ try {
     store.user = 'someone else'; await page.reload(); await box(page).waitFor(); await sleep(1000); assert.equal(await list.count(), 0, 'another account'); store.user = 'u'; await page.reload(); await list.waitFor();
     const kept = () => page.evaluate(() => new Promise((done) => { const r = indexedDB.open('clipflow-projects', 1); r.onsuccess = () => { const q = r.result.transaction('requests').objectStore('requests').getAllKeys(); q.onsuccess = () => { r.result.close(); done(q.result); }; }; })); assert.deepEqual(await kept(), ['u p1']);
     page.on('dialog', (d) => d.accept()); await page.goto(base + '/editor'); await page.getByTitle('Delete project').click({ force: true }); await page.getByText('Nothing here yet').waitFor(); await until(async () => (await kept()).length === 0 || kept(), 'deleted with the project'); assert.deepEqual(page.errors, []);
+  }), section('loose', async () => {
+    const page = await open(), { ai } = page; let first, better = true, release; const refine = () => ai.calls.filter((c) => c.path === '/refine' && c.body.problems).length;
+    // The check sees a loose part in the first drawing; the repair is blue. Which of two is new is known only from the pictures.
+    ai.drawing = (path, b) => { if (path === '/refine' && !b.problems) return { json: { code: ball(RED), apiCalls: 1 } }; if (b.mode === 'blind') { first ??= b.sets[0][0]; return { json: { blind: { subject: 'a ball', motion: '', unclear: '', ...(b.sets[0][0] === first ? { loose: [{ part: 'dot', wrong: 'floats beside the ball', fix: 'on the ball' }] } : {}) }, apiCalls: 1 } }; }
+      if (b.mode === 'compare') { const old = b.sets.findIndex((s) => s[0] === first); return { json: { verdict: { better: better ? 1 - old : old, clearly: true, why: '' }, apiCalls: 1 } }; } };
+    await page.route('**/api/ai/graphics-agent/refine', async (r) => { if (r.request().postDataJSON().problems) await new Promise((go) => { release = go; }); await r.fallback(); }); // others make a painted backdrop transparent
+    await say(page, 'a ball rolling'); await until(() => !!release, 'the repair was asked for'); await shows(page, RED, 'the first drawing is shown while the repair runs'); await page.getByText('Putting a loose part in its place').waitFor(); assert.equal(await page.getByRole('button', { name: 'Cancel' }).count(), 1); await page.screenshot({ path: `${out}/loose.png` });
+    release(); release = undefined; await shows(page, BLUE, 'the better repair takes its place'); await page.getByText('and it was repaired').waitFor(); assert.equal(refine(), 1); await until(() => graphics(page).length === 1 && graphics(page)[0].code.includes(BLUE) || graphics(page).length, 'saved');
+    // Drawing and repair are one step: one Undo takes it away, Redo brings the repaired one.
+    await to(page, 'Undo'); await until(() => graphics(page).length === 0 || graphics(page).length, 'one undo'); await page.getByText('Undone').waitFor(); await page.locator('.preview-stage').click({ position: { x: 5, y: 5 } }); await page.keyboard.press('Control+Shift+z'); await until(() => graphics(page)[0]?.code.includes(BLUE) || graphics(page).length, 'redo'); assert.equal(await page.getByText('Undone').count(), 0);
+    // Cancel during the repair keeps the drawing and its step. A repair that is not better is not used.
+    first = undefined; await say(page, 'another ball'); await until(() => !!release, 'second repair'); await until(() => graphics(page).length === 2 || graphics(page).length, 'shown'); await page.getByRole('button', { name: 'Cancel' }).click(); await until(async () => await page.getByText('Drew the ball').count() === 2, 'done'); assert.equal(await page.getByRole('button', { name: 'Go on' }).count(), 0); release(); release = undefined;
+    first = undefined; better = false; await say(page, 'a third ball'); await until(() => !!release, 'third repair'); release(); await page.getByText('so the first drawing is kept').waitFor(); await until(() => graphics(page).map((g) => g.code.includes(BLUE)).join() === 'true,false,false' || graphics(page).map((g) => g.code.includes(BLUE)).join(), 'the first drawing stays'); assert.deepEqual(page.errors, []);
   })].filter(Boolean));
 } finally { await browser.close(); }

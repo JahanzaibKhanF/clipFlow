@@ -146,7 +146,7 @@ export function createAnimateJob(ports: AnimatePorts) {
         if (status === 200) {
           note(r, "ok", data);
           if (writer && job.timed && r.progress.lines) { times = [{ effort: r.progress.effort, seconds: Math.round((now() - r.askedAt) / 1000), lines: r.progress.lines }, ...times].slice(0, 20); try { ports.saveTimes?.(times); } catch { /* estimates only */ } }
-          if (writer) byBackup ||= r.model !== FREE_WRITERS[0];
+          if (writer) byBackup ||= r.model !== FREE_WRITERS[0] && !what.startsWith("Fix"); // a repair is not who drew it
           finish(r); return { ok: true, value: pick(data), calls, by: r.model };
         }
         leave(r); const why: Trouble = status ? troubleOf(status, data) : "offline";
@@ -167,6 +167,7 @@ export function createAnimateJob(ports: AnimatePorts) {
       if (!FREE_WRITERS.some((m) => models.includes(m))) { set({ error: ERRORS.key }); return; }
       if (!signal.aborted) await work({ models, signal, ask, trouble: () => trouble });
       if (byBackup && !state.error && /^The main AI/.test(state.notice)) set({ notice: "The main AI was not available, so a backup drew this. Its drawings can be simpler; try again later for the main AI." });
+      else if (/using a backup\.$/.test(state.notice)) set({ notice: "" });
     } catch { set({ error: signal.aborted ? "" : ERRORS.offline }); }
     finally {
       for (const r of [...racing.values()].flat()) r.stop.abort();
@@ -225,16 +226,17 @@ export function createAnimateJob(ports: AnimatePorts) {
       };
       const show = (r: LoopResult<AnimateFrames>) => {
         if (signal.aborted) return;
-        const done = [...r.firsts, ...r.rounds.flatMap((f) => (f.drawing ? [f.drawing] : []))].filter((d) => d.frames);
+        // In Fast the user did not ask for versions: a repair appears only once it has won the comparison.
+        const done = [...r.firsts, ...r.rounds.flatMap((f) => (f.drawing && (mode === "best" || f.result === "accepted") ? [f.drawing] : []))].filter((d) => d.frames);
         const toView = (d: Drawing<AnimateFrames>): AnimateDrawing => ({ id: `${id}-${d.name}`, name: d.name.replace("first", "Drawing").replace("fix", "Fix"), prompt, code: d.code, thumb: d.frames!.thumb, seconds, said: d.blind?.subject, run: id });
         const best = r.final && `${id}-${r.final.name}`;
         // The AI's favourite is only a suggestion; what is selected is up to the user.
         keep(done.map(toView));
-        set({ best: r.ranking.length > 1 && best && !gone.has(best) ? best : undefined, picked: chosen ? state.picked : done[0] && `${id}-${done[0].name}` });
+        set({ best: r.ranking.length > 1 && best && !gone.has(best) ? best : undefined, picked: chosen ? state.picked : mode === "fast" && r.final ? best : done[0] && `${id}-${done[0].name}` });
       };
       const result = await until(signal, runGraphicsLoop<AnimateFrames>({
         write: ({ name, take, problems, runError, ...rest }, model) => {
-          set(take ? { step: "draw", label: takes > 1 ? "Drawing three versions…" : "Drawing…" } : { step: "fix", label: runError ? "Repairing the code…" : "Fixing what looked wrong…" });
+          set(take ? { step: "draw", label: takes > 1 ? "Drawing three versions…" : "Drawing…" } : { step: "fix", label: runError ? "Repairing the code…" : mode === "fast" ? "Putting a loose part in its place…" : "Fixing what looked wrong…" });
           return take ? ask("", model, { prompt, take, background }, code, { ...as(name), timed: true }) : ask("/refine", model, { prompt, code: rest.code, good: rest.good, problems, runError, images: rest.frames?.look }, code, as(name));
         },
         render: renderFor,
@@ -245,7 +247,10 @@ export function createAnimateJob(ports: AnimatePorts) {
       }, { ...setup, takes, parallel: true, maxRounds: mode === "best" ? undefined : 0, onUpdate: show }));
       if (!result || signal.aborted) return;
       show(result);
+      const mended = mode === "fast" ? result.rounds[0] : undefined;
       if (!result.final) set({ error: result.firsts.length ? ERRORS.code : ERRORS[trouble()] });
+      else if (mended) set({ notice: mended.result === "accepted" ? "The check found a part in the wrong place, and it was repaired."
+        : `The check found a part that may be in the wrong place. ${mended.result === "rejected" || mended.result === "broken" ? "A repair did not make it better" : "It could not be repaired just now"}, so the first drawing is kept.` });
       else if (result.stopped) set({ notice: `Stopped early, your drawings are kept. ${ERRORS[trouble()]}` });
       else if (stillFilled.has(result.final.name)) set({ notice: "The AI drew a background although none was asked for. Try again if you need it transparent." });
       else if (mode === "fast" && !result.final.blind) set({ notice: "The AI could not check this drawing. Look at it yourself." });

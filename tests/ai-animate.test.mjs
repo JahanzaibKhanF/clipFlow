@@ -82,6 +82,16 @@ test('clear errors: no key, daily limit, busy, broken code, server gone', async 
   assert.equal(troubleOf(502, { error: 'x', debugUpstream: { reason: 'Daily free limit reached (perDay)' } }), 'daily'); assert.equal(troubleOf(502, { code: 'stopped' }), 'slow');
 });
 
+test('a loose part: the first drawing is there at once, one repair, used only if it is better, said in plain words', async () => {
+  const loose = [{ part: 'handle', wrong: 'floats beside it', fix: 'on the cup' }], blind = (b) => ({ status: 200, data: { blind: { subject: 's', motion: '', unclear: '', ...(b.sets[0][0] === 'c1' ? { loose } : {}) }, apiCalls: 1 } });
+  const run = async (compare, more = {}) => { const s = setup({ ...more, over: (p, b) => (b.mode === 'blind' ? blind(b) : b.mode === 'compare' ? compare(b) : undefined) }), seen = []; s.job.subscribe(() => { const g = s.job.get(); if (g.busy && g.step === 'fix') seen.push([g.label, g.drawings.map((d) => d.code).join()]); }); await s.job.make('x', 'fast', 3); return { ...s, seen, state: s.job.get() }; };
+  const pick = (code) => (b) => ({ status: 200, data: { verdict: { better: b.sets.findIndex((x) => x[0] === code), clearly: true, why: '' }, apiCalls: 1 } });
+  let r = await run(pick('c2')); assert.deepEqual(r.steps(), ['write', 'blind', 'refine', 'compare', 'compare', 'blind']); assert.deepEqual(r.seen[0], ['Putting a loose part in its place…', 'c1'], 'shown while the repair runs');
+  assert.equal(r.state.drawings.find((d) => d.id === r.state.picked).code, 'c2'); assert.match(r.state.notice, /was repaired/); assert.deepEqual(r.calls[2].body.problems, loose); assert.equal(r.calls[2].body.code, 'c1');
+  r = await run(pick('c1')); assert.equal(r.state.drawings.length, 1, 'a worse repair is never shown'); assert.equal(r.state.drawings[0].code, 'c1'); assert.match(r.state.notice, /did not make it better, so the first drawing is kept/);
+  r = await run(() => BUSY); assert.equal(r.state.drawings.find((d) => d.id === r.state.picked).code, 'c1'); assert.match(r.state.notice, /could not be repaired just now/); assert.equal(r.state.error, '');
+});
+
 test('only a backup thinks less, and only when somebody waits for one drawing', async () => {
   const main = FREE_WRITERS[0], over = (p, b) => (p !== '/review' && b.model === main ? BUSY : undefined);
   for (const [mode, backup] of [['fast', 'low'], ['best', 'medium']]) {
@@ -194,6 +204,10 @@ test('routes: a change request reaches the model with the code; the check gets b
     assert.deepEqual((await call(review, check)).out.change, { done: true, kept: false, why: 'legs moved' });
     assert.equal((await call(review, { ...check, change: '' })).status, 400); assert.equal((await call(review, { ...check, sets: [SET] })).status, 400);
     assert.equal(sent.length, 2, 'refused requests never reach the provider');
+    // The general check for loose parts: asked for without the request, at most two come back, none is no entry.
+    const L = (part) => ({ part, wrong: 'floats', fix: 'join it' }); text = JSON.stringify({ subject: 'a cup', motion: '', unclear: '', loose: [L('a'), L('b'), L('c')] });
+    const found = (await call(review, { mode: 'blind', reviewer: R1, prompt: 'SECRET WISH', sets: [SET] })).out.blind; assert.deepEqual(found.loose, [L('a'), L('b')]); assert.match(sent[2], /detached from the thing it belongs to/); assert.ok(!sent[2].includes('SECRET WISH'));
+    for (const loose of [[], undefined, 'x', [{}]]) { text = JSON.stringify({ subject: 'a cup', loose }); assert.equal('loose' in (await call(review, { mode: 'blind', reviewer: R1, sets: [SET] })).out.blind, false); }
   } finally { globalThis.fetch = realFetch; for (const k in old) { if (old[k] === undefined) delete process.env[k]; else process.env[k] = old[k]; } }
 });
 
@@ -205,6 +219,11 @@ test('transparent background: asked for everywhere; a painted backdrop goes back
   const stubborn = setup({ render: draw(() => true) }); await stubborn.job.make('x', 'fast', 3, 'none');
   assert.equal(stubborn.job.get().drawings.length, 1); assert.match(stubborn.job.get().notice, /drew a background/);
   const scene = setup({ render: draw(() => true) }); await scene.job.make('x', 'fast', 3); assert.deepEqual(scene.steps(), ['write', 'blind']); assert.equal(scene.calls[0].body.background, 'scene');
+});
+
+test('writers get general advice to attach parts, without naming any subject', async () => {
+  const { CRAFT } = await import(await mod('app/api/ai/graphics-agent/shared.ts')), advice = CRAFT.split('\n').find((l) => /Attachment/.test(l)); assert.match(advice, /same coordinate system and inside the same transform/);
+  for (const word of ['fish', 'cat', 'dog', 'bird', 'car', 'eye', 'fin', 'wing', 'person']) assert.ok(!new RegExp(`\\b${word}s?\\b`, 'i').test(advice), word);
 });
 
 test('export: temporal layers only for drawn projects and only where the encoder has them; footage stays as it was', async () => {

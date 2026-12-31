@@ -6,11 +6,12 @@
 import { isFreeGemini } from "./geminiFree";
 
 export type Problem = { part: string; wrong: string; fix: string };
-export type Blind = { subject: string; sure?: number; motion: string; unclear: string };
+/** `loose`: parts that are detached, floating or in the wrong place. */
+export type Blind = { subject: string; sure?: number; motion: string; unclear: string; loose?: Problem[] };
 export type Drawing<F> = { name: string; code: string; by: string; frames?: F; error?: string; blind?: Blind; notes: string[] };
 /** `not reviewed` means the reviewer failed: such a round never counts and never replaces anything. */
 export type FixResult = "accepted" | "rejected" | "broken" | "not reviewed" | "not written";
-export type FixRound<F> = { n: number; from: string; result: FixResult; good: string[]; problems: Problem[]; changes?: string[]; why: string[]; reviewedBy?: string; drawing?: Drawing<F>; notes: string[] };
+export type FixRound<F> = { n: number; from: string; result: FixResult; /** Repairs loose parts the blind check saw. */ loose?: boolean; good: string[]; problems: Problem[]; changes?: string[]; why: string[]; reviewedBy?: string; drawing?: Drawing<F>; notes: string[] };
 /** `calls`: provider calls made, failed ones included. `stop`: this model's day is over. `busy`: temporarily limited. `slow`: timed out. */
 export type Reply<T> = { ok: true; value: T; calls: number; /** When another model than the one just asked delivered it. */ by?: string } | { ok: false; error: string; calls: number; stop?: boolean; busy?: boolean; slow?: boolean };
 /** `name`: which drawing this is for ("first 2", "fix 1"). */
@@ -57,8 +58,8 @@ export function readProblems(v: unknown): Problem[] | null {
 }
 export const readGood = (v: unknown) => (Array.isArray(v) ? v.map((g) => text(g, 200)).filter(Boolean).slice(0, 6) : []);
 export function readBlind(v: Record<string, unknown>): Blind | null {
-  const subject = text(v.subject, 300);
-  return subject ? { subject, ...(typeof v.sure === "number" && v.sure >= 0 && v.sure <= 100 ? { sure: Math.round(v.sure) } : {}), motion: text(v.motion, 300), unclear: text(v.unclear, 400) } : null;
+  const subject = text(v.subject, 300), loose = readProblems(v.loose)?.slice(0, FIXES_PER_ROUND) ?? [];
+  return subject ? { subject, ...(typeof v.sure === "number" && v.sure >= 0 && v.sure <= 100 ? { sure: Math.round(v.sure) } : {}), motion: text(v.motion, 300), unclear: text(v.unclear, 400), ...(loose.length ? { loose } : {}) } : null;
 }
 /** Letters, best first, to positions. Every drawing must appear exactly once. */
 export function readRanking(v: unknown, count: number): number[] | null {
@@ -102,14 +103,14 @@ export async function runGraphicsLoop<F>(steps: LoopSteps<F>, opts: LoopOptions<
     }
     return null;
   }
-  /** Writes and renders; code that does not run gets one repair with its error. */
-  async function make(name: string, notes: string[], input: WriteInput<F>): Promise<{ drawing: Drawing<F>; changes?: string[] } | null> {
+  /** Writes and renders; code that does not run gets one repair with its error (not with `once`). */
+  async function make(name: string, notes: string[], input: WriteInput<F>, once = false): Promise<{ drawing: Drawing<F>; changes?: string[] } | null> {
     const wrote = await ask("writer", `write ${name}`, notes, (m) => steps.write({ ...input, name }, m));
     if (!wrote) return null;
     const drawing: Drawing<F> = { name, code: wrote.value.code, by: wrote.by, notes };
     let shown = await steps.render(drawing.code, name);
-    if ("error" in shown) {
-      notes.push(`${name} did not run: ${shown.error}`);
+    if ("error" in shown) notes.push(`${name} did not run: ${shown.error}`);
+    if ("error" in shown && !once) {
       const error = shown.error, repaired = await ask("writer", `repair ${name}`, notes, (m) => steps.write({ name, code: drawing.code, runError: error }, m));
       if (repaired) { drawing.code = repaired.value.code; drawing.by = repaired.by; shown = await steps.render(drawing.code, name); }
     }
@@ -143,14 +144,19 @@ export async function runGraphicsLoop<F>(steps: LoopSteps<F>, opts: LoopOptions<
   update();
 
   let current = out.first!; const tried: Problem[] = [];
-  for (let n = 1; n <= maxRounds; n++) {
+  // Loose parts are repaired once, also when no other fixes are wanted.
+  const loose = current.blind?.loose ?? [];
+  for (let n = 1; n <= Math.max(maxRounds, loose.length ? 1 : 0); n++) {
     const round: FixRound<F> = { n, from: current.name, result: "not reviewed", good: [], problems: [], why: [], notes: [] };
-    const seen = await ask("reviewer", "review", round.notes, (m) => steps.review(current.frames!, { blind: current.blind, tried }, m));
-    if (!seen) { out.rounds.push(round); out.stopped = `Fix ${n}: the reviewer did not answer.`; break; }
-    round.reviewedBy = seen.by; round.good = seen.value.good; round.problems = seen.value.problems.slice(0, FIXES_PER_ROUND);
-    if (!round.problems.length) break;
+    if (n === 1 && loose.length) { round.loose = true; round.problems = loose; }
+    else {
+      const seen = await ask("reviewer", "review", round.notes, (m) => steps.review(current.frames!, { blind: current.blind, tried }, m));
+      if (!seen) { out.rounds.push(round); out.stopped = `Fix ${n}: the reviewer did not answer.`; break; }
+      round.reviewedBy = seen.by; round.good = seen.value.good; round.problems = seen.value.problems.slice(0, FIXES_PER_ROUND);
+      if (!round.problems.length) break;
+    }
     out.rounds.push(round);
-    const made = await make(`fix ${n}`, round.notes, { code: current.code, good: round.good, problems: round.problems, frames: current.frames });
+    const made = await make(`fix ${n}`, round.notes, { code: current.code, good: round.good, problems: round.problems, frames: current.frames }, round.loose);
     if (!made) { round.result = "not written"; out.stopped = `Fix ${n} was not written.`; break; }
     round.drawing = made.drawing; round.changes = made.changes; update();
     if (!made.drawing.frames) { round.result = "broken"; round.why = [made.drawing.error!]; tried.push(...round.problems); update(); continue; }
