@@ -88,7 +88,7 @@ export function computeAnimState(
   if (frame >= endFrame) {
     const out: AnimState = { ...base };
     switch (animation) {
-      case "fadeOut": case "shrink": case "unfoldOut": case "explodeOut":
+      case "fadeOut": case "fadeInOut": case "shrink": case "unfoldOut": case "explodeOut":
       case "fastForwardOut": case "collapse": case "stretchOut": case "disperse":
         out.opacity = 0; out.visible = false; break;
     }
@@ -136,6 +136,12 @@ export function computeAnimState(
     }
     case "fadeIn": {
       s.opacity = interpolate(relFrame, [0, Math.min(fps * 0.5, duration)], [0, 1]);
+      break;
+    }
+    case "fadeInOut": {
+      // Both ends follow the layer when it is moved or made longer, unlike opacity keyframes.
+      const fade = Math.min(fps * 0.5, duration / 4);
+      s.opacity = Math.min(interpolate(relFrame, [0, fade], [0, 1]), interpolate(relFrame, [duration - fade, duration], [1, 0]));
       break;
     }
     case "fadeOut": {

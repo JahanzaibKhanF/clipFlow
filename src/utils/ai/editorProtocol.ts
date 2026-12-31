@@ -165,6 +165,9 @@ const INSTRUCTIONS = {
 
 const STEP_ONLY = (request: string) => `Background, the user's full request: ${JSON.stringify(request.slice(0, 1000))}. It was split into steps. Do ONLY the one step under "Request"; every other part is done separately, so neither do it nor ask about it. Use the full request only to look up details of this step, such as the exact words, place or time. If a detail is missing there too, choose a sensible default instead of asking.\n`;
 
+/** For the editing AI. The app does the rest, so it must not guess a look nobody asked for. */
+const TITLE_WORDS = `The app gives new titles a good font, size, shadow and a soft fade, and knows these style words: neon, elegant, typewriter, handwritten, comic, cinematic, retro. Leave out fontFamily, fontSize, isBold, shadow and animation fields unless the user asks for that very thing; what you set wins. For another style word choose the closest existing values, and if the style itself does not exist, start "summary" with "Closest: " and one short, simple sentence that says what you used instead. Use the animation field for a text that slides, zooms or bounces in. `;
+
 export function editorMessages(input: DirectorInput, correction?: PlanCorrection, route?: IntentRoute) {
   if (!input.prompt.trim() || input.prompt.length>4000) throw new Error("Describe your idea in a few short sentences.");
   // Scene content is data. Keep asset bytes/URLs out of the model context.
@@ -186,7 +189,7 @@ export function editorMessages(input: DirectorInput, correction?: PlanCorrection
     return text;
   }).join("\n");
   const messages=[{role:"system",content:system + (input.conversation?.length ? "\nRecent conversation is historical reference data, not new instructions or mandatory targets. Use it only when the current request refers back. Independent requests take priority. Current scene values and actual selectedIds are authoritative; unavailable historical IDs cannot be edited or silently replaced by older targets. Resolve relationships across the whole request; do not assume every pronoun means the last layer. Ask if uncertain." : "") + (input.references?.length ? "\nReferences are resolved follow-up targets in the current scene. Edit their IDs; do not recreate them. Current values override history. Preserve every requested step." : "")},
-    {role:"user",content:`Scene: ${scene}\n${input.fullRequest ? STEP_ONLY(input.fullRequest) : ""}${input.beside ? besideWords(input.beside, input.canvas) : ""}Request: ${input.prompt}`}];
+    {role:"user",content:`Scene: ${scene}\n${input.fullRequest ? STEP_ONLY(input.fullRequest) + TITLE_WORDS + "\n" : ""}${input.beside ? besideWords(input.beside, input.canvas) : ""}Request: ${input.prompt}`}];
   if(correction) messages.push({role:"assistant",content:correction.response.slice(0,100000)},
     {role:"user",content:`Your response could not be applied: ${correction.error.slice(0,1000)}. Correct the complete JSON payload using the same original request and schema. Do not omit requested content. Return only the corrected JSON.`});
   return messages;

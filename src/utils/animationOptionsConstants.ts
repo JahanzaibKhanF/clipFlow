@@ -7,6 +7,7 @@ export const animationOptions = [
   { name: "Slide Down", key: "slideDown", Icon: FaArrowDown },
   { name: "Fade In", key: "fadeIn", Icon: FaEye },
   { name: "Fade Out", key: "fadeOut", Icon: FaEyeSlash },
+  { name: "Fade In and Out", key: "fadeInOut", Icon: FaEye },
   { name: "Zoom In", key: "zoomIn", Icon: FaSearchPlus },
   { name: "Mirror In", key: "mirrorIn", Icon: FaArrowsAltH }, // FaArrowsAltH for horizontal reflection
   { name: "Rotate In", key: "rotateIn", Icon: FaSyncAlt },

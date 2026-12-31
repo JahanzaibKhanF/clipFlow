@@ -15,6 +15,8 @@ const fontFamilies = [
   "Garamond", "Lucida Console", "Tahoma", "Brush Script MT",
   // Display/cinematic/TikTok-style — loaded via Google Fonts in app/layout.tsx
   "Anton", "Bebas Neue", "Oswald", "Permanent Marker", "Caveat", "Archivo Black", "Righteous", "Bangers",
+  // Used by titles of the prompt box and the AI Director
+  "Space Grotesk", "Inter", "JetBrains Mono",
 ];
 
 const colors = [

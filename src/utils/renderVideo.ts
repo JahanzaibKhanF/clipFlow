@@ -57,6 +57,8 @@ export async function renderVideo(
   const width = Math.max(2, Math.round(containerDimensions.width || 1280));
   const height = Math.max(2, Math.round(containerDimensions.height || 720));
   const outFps = Math.round(fps || 30);
+  // The first frames must not be drawn with a substitute because a font of a title is still loading.
+  await Promise.race([Promise.all(textsDetails.map((t) => document.fonts?.load(`${t.isItalic ? "italic" : "normal"} ${t.isBold ? "bold" : "normal"} 32px "${t.fontFamily}"`, t.text).catch(() => []))), new Promise((done) => setTimeout(done, 5000))]);
 
   // The real check: actually asks the browser whether it can encode THIS
   // project's real width/height/framerate, trying multiple AVC levels (and

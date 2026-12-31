@@ -36,7 +36,7 @@ export function layoutReference(doc: EditorDocument, canvas: { width: number; he
 /** Compiles semantic layout to native text values. Uses the very same font metrics
  * and wrapTextLines as Canvas/export. Explicit native dimensions/positions win;
  * impossible combinations fail atomically instead of silently shrinking them. */
-export function compileTextLayout(doc: EditorDocument, canvas: { width: number; height: number }, text: TextDetails, layout: TextLayout, explicit: Record<string, unknown>): TextDetails {
+export function compileTextLayout(doc: EditorDocument, canvas: { width: number; height: number }, text: TextDetails, layout: TextLayout, explicit: Record<string, unknown>, titleSize?: number): TextDetails {
   if (typeof document === "undefined") throw new Error("Automatic text layout requires the editor's Canvas font measurements.");
   const ref = layoutReference(doc, canvas, layout.relativeTo);
   const margin = Math.min(ref.width, ref.height) * (layout.margin ?? .05);
@@ -57,7 +57,15 @@ export function compileTextLayout(doc: EditorDocument, canvas: { width: number; 
   // Prefer a short title on one line. Longer content may wrap; never silently
   // override a requested font size. wrapTextLines is shared with the renderer.
   const preferredLines = Math.max(1, text.text.split("\n").length, Math.ceil(text.text.length / 65));
-  if (!has("fontSize")) {
+  if (!has("fontSize") && titleSize) {
+    // A title may take two or three lines before it becomes small: a tall video is narrow.
+    const largest = Math.max(8, Math.round(Math.min(ref.width, ref.height) * titleSize));
+    for (let lines = text.text.split("\n").length, more = 0; ; lines++, more++) {
+      fontSize = largest; block = measure();
+      while (fontSize > 8 && (block.lines > lines || block.overflow || block.height > maxHeight)) { fontSize--; block = measure(); }
+      if (fontSize >= largest * .7 || more >= Math.min(3, text.text.trim().split(/\s+/).length - 1)) break;
+    }
+  } else if (!has("fontSize")) {
     while (fontSize > 8 && (block.lines > preferredLines || block.overflow || block.height > maxHeight)) {
       fontSize = Math.max(8, Math.floor(fontSize - 1)); block = measure();
     }

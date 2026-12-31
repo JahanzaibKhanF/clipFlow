@@ -24,7 +24,7 @@ const color: Schema = { type: "string", pattern: "^(#[0-9a-fA-F]{3}|#[0-9a-fA-F]
 const time = num(0, 3600);
 const position = num(-16384, 16384);
 const size = num(1, 8192);
-export const AI_ANIMATIONS = ["none", "slideIn", "slideInRight", "slideUp", "slideDown", "fadeIn", "fadeOut", "zoomIn", "rotateIn", "pulse", "bounceIn", "wiggle", "typewriter", "drawIn"];
+export const AI_ANIMATIONS = ["none", "slideIn", "slideInRight", "slideUp", "slideDown", "fadeIn", "fadeOut", "fadeInOut", "zoomIn", "rotateIn", "pulse", "bounceIn", "wiggle", "typewriter", "drawIn"];
 export const AI_TRANSITIONS = ["none", "crossDissolve", "dipToBlack", "dipToWhite", "filmDissolve", "wipeLeftToRight", "wipeTopToBottom", "slideIn", "push", "zoom", "morphCut", "fadeIn", "slideUp", "slideRight", "flipIn", "blurIn", "scaleIn"];
 const keyframes = list(obj({
   prop: choice("x", "y", "scale", "scaleX", "scaleY", "rotation", "opacity", "blur", "curve"),
@@ -42,7 +42,7 @@ export const FIELD_SCHEMAS: Record<string, Record<string, Schema>> = {
   shape: { ...common, ...xy, kind: choice("rectangle", "ellipse", "polygon"), fill: color, stroke: color, strokeWidth: num(0, 100), sides: { type: "integer", minimum: 3, maximum: 12 } },
   brush: { ...common, ...xy, drawDuration: num(0.05, 3600), smooth: bool, closed: bool, fill: color, points: list(obj({ x: num(0, 1), y: num(0, 1) }, ["x", "y"]), 256, 2), color, strokeWidth: num(1, 100) },
   text: { ...common, textAlign: choice("left", "center", "right"), text: str(2000), textX: position, textY: position, fontSize: num(8, 600), lineHeight: num(0.5, 4),
-    fontFamily: choice("Inter", "Arial", "Space Grotesk", "Anton", "Bebas Neue", "Oswald", "Permanent Marker", "Caveat", "Archivo Black", "Righteous", "Bangers"),
+    fontFamily: choice("Inter", "Arial", "Space Grotesk", "Anton", "Bebas Neue", "Oswald", "Permanent Marker", "Caveat", "Archivo Black", "Righteous", "Bangers", "JetBrains Mono", "Times New Roman"),
     textColor: color, backgroundColor: color, isBold: bool, isItalic: bool, isUnderline: bool,
     shadowColor: color, shadowBlur: num(0, 100), shadowOffsetX: num(-100, 100), shadowOffsetY: num(-100, 100),
     fillMode: choice("solid", "gradient"), gradientColorStart: color, gradientColorEnd: color, gradientAngle: num(-360, 360), strokeColor: color, strokeWidth: num(0, 100), curve: num(-100, 100) },
@@ -263,7 +263,8 @@ function normalizeValues(values: Record<string, unknown>, layer: string) {
 
 // Build a new document first: any invalid operation rejects the ENTIRE plan.
 // Media URLs, File objects, asset IDs and source filenames never come from the model.
-export function applyPlan(doc: EditorDocument, plan: EditorPlan, canvas: { width: number; height: number }): EditorDocument {
+/** `titleSize`: how big a text with an automatic layout may be, as a part of the shorter side; see `titleStyle.ts`. */
+export function applyPlan(doc: EditorDocument, plan: EditorPlan, canvas: { width: number; height: number }, titleSize?: number): EditorDocument {
   validateSchema(plan, PLAN_SCHEMA);
   const next: EditorDocument = { ...doc, clips: [...doc.clips], texts: [...doc.texts], images: [...doc.images], blurs: [...doc.blurs], shapes: [...doc.shapes], brushes: [...doc.brushes], audio: [...doc.audio], effects: [...doc.effects] };
   let z = Math.min(0, ...[...doc.clips, ...doc.texts, ...doc.images, ...doc.blurs, ...doc.shapes, ...doc.brushes].map(l => l.zIndex ?? 0));
@@ -375,7 +376,7 @@ export function applyPlan(doc: EditorDocument, plan: EditorPlan, canvas: { width
   next.texts = next.texts.map(text => {
     const pending = layouts.get(text.id);
     if (!pending) return text;
-    const laidOut = compileTextLayout(next, canvas, text, pending.layout, pending.explicit);
+    const laidOut = compileTextLayout(next, canvas, text, pending.layout, pending.explicit, titleSize);
     checkWindow(laidOut, "text");
     return laidOut;
   });

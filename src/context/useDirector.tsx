@@ -2,12 +2,13 @@
 
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import { useAppDetailsContext, useEngineControls } from "./useAppContext";
-import { applyPlan, executeEditorPlan, sceneForModel, editorDocumentDifference, type EditorDocument, type EditorPlan } from "../utils/ai/editorPlan";
+import { applyPlan, executeEditorPlan, sameEditorDocument, sceneForModel, editorDocumentDifference, type EditorDocument, type EditorPlan } from "../utils/ai/editorPlan";
 import { LocalDirector, recordDirectorMetric, type LocalProgress } from "../utils/ai/localDirector";
 import { rememberEdit, assertRequestedOutcomes } from "../utils/ai/conversation";
 import { simpleSatisfied, assertSimpleResult } from "../utils/ai/simpleCommands";
 import { dispatchCommand } from "../utils/ai/commandDispatch";
 import { raiseNewLayers } from "../utils/ai/applyAiDocument";
+import { applyWithTitles, closestNote, loadTitleFonts } from "../utils/ai/titleStyle";
 import { placeBeside, type Beside } from "../utils/ai/placeBeside";
 import { backupModels } from "../utils/ai/busyRetry";
 import { editModel } from "../utils/ai/assistantPlan";
@@ -83,7 +84,9 @@ function useDirectorJob() {
   }, [playRequest]);
 
   const execute = (at: typeof current.current, plan: EditorPlan, input: DirectorInput) => {
-    const next = executeEditorPlan(at.doc, plan, at.canvas);
+    // Only steps of the prompt box carry the full request. The AI Director panel applies its plans as they are.
+    const next = input.fullRequest && plan.operations.length ? applyWithTitles(at.doc, plan, at.canvas, input.prompt).doc : executeEditorPlan(at.doc, plan, at.canvas);
+    if (sameEditorDocument(at.doc, next)) throw new Error("No edits applied: those settings already match the timeline. The assistant did not change your media.");
     return input.beside ? placeBeside(at.doc, next, input.beside, appRef.current.generatedCanvasesDetails, at.canvas) : next;
   };
   const commit = (plan: EditorPlan, before: typeof current.current, input: DirectorInput) => {
@@ -139,14 +142,15 @@ function useDirectorJob() {
       recordDirectorMetric({ stage: "deterministic-fallback", reason: dispatch.reason, routingMs: performance.now() - started });
       if (!model) throw new Error("This request needs an AI model. Choose an available model. Instant shortcuts can optionally handle some simple edits.");
       director.current ??= new LocalDirector();
-      plan = await director.current.generate({ ...input, model }, controller.signal, setProgress, plan => { applyPlan(before.doc, plan, before.canvas); }, undefined, { models: backups, onBusy: step?.onBusy });
+      if (step) await loadTitleFonts(`${prompt} ${before.doc.texts.map((t) => t.text).join(" ")}`);
+      plan = await director.current.generate({ ...input, model }, controller.signal, setProgress, plan => { if (step) applyWithTitles(before.doc, plan, before.canvas, input.prompt); else applyPlan(before.doc, plan, before.canvas); }, undefined, { models: backups, onBusy: step?.onBusy });
     }
     if (controller.signal.aborted) return;
     const proposed = execute(before, plan, input);
     assertRequestedOutcomes(input, plan, before.doc, proposed);
     // The plain sentence of the step is checked as well: simple commands are only recognised without the added details.
     if (step) assertRequestedOutcomes({ ...input, prompt: step.sentence }, plan, before.doc, proposed);
-    if (autoApply) { setProgress({ label: "Applying validated edits…" }); commit(plan, before, input); }
+    if (autoApply) { setProgress({ label: "Applying validated edits…" }); commit(plan, before, input); if (step) return applyWithTitles(before.doc, plan, before.canvas, input.prompt).note ?? closestNote(plan.summary); }
     else { setResult({ plan, before, applied: false, input }); setNotice("Validated proposal — not applied. Apply it to preview."); }
   };
 
@@ -162,7 +166,7 @@ function useDirectorJob() {
   };
 
   /** The same work for the one prompt box: own words, own free model, applied at once. Returns the layers it touched. */
-  const edit = async (prompt: string, ids: string[], signal: AbortSignal, step?: DirectorStep): Promise<{ layers: string[]; change?: number }> => {
+  const edit = async (prompt: string, ids: string[], signal: AbortSignal, step?: DirectorStep): Promise<{ layers: string[]; change?: number; note?: string }> => {
     if (request.current) throw new Error("Another AI edit is still running. Wait until it is ready.");
     const controller = new AbortController(); request.current = controller;
     const stop = () => controller.abort(); signal.addEventListener("abort", stop, { once: true }); if (signal.aborted) stop();
@@ -171,9 +175,9 @@ function useDirectorJob() {
       const response = await fetch("/api/ai/director", { signal: controller.signal });
       const names = response.ok ? ((await response.json()) as { models: { name: string }[] }).models.map((m) => m.name) : [], model = editModel(names);
       if (!model) throw new Error("This request needs an AI model.");
-      await work({ prompt, model, ids, shortcuts: false, autoApply: true, step, backups: backupModels(names, model) }, controller);
+      const note = await work({ prompt, model, ids, shortcuts: false, autoApply: true, step, backups: backupModels(names, model) }, controller);
       if (controller.signal.aborted) throw new Error("The request was cancelled.");
-      return { layers: appRef.current.aiConversation.current.at(-1)?.refs.map((r) => r.id) ?? [], change: lastChange.current };
+      return { layers: appRef.current.aiConversation.current.at(-1)?.refs.map((r) => r.id) ?? [], change: lastChange.current, ...(note ? { note } : {}) };
     } finally { signal.removeEventListener("abort", stop); request.current = null; setBusy(null); }
   };
 
