@@ -16,7 +16,8 @@ import { useEffect, useRef, useCallback, useState } from "react";
 import { useAppDetailsContext } from "../../context/useAppContext";
 import { useEngineControls } from "../../context/useAppContext";
 import { getFps } from "../../utils/getFps";
-import { aspectRatioDimensions } from "../../utils/aspectRatios";
+import { mediaKind } from "../../utils/mediaKind";
+import { aspectRatioDimensions, compositionSize } from "../../utils/aspectRatios";
 import CompositorCanvas from "./CompositorCanvas";
 import InteractionOverlay from "./InteractionOverlay";
 import TemplateLoaderBadge from "./TemplateLoaderBadge";
@@ -42,8 +43,8 @@ export default function Screen({ plain = false }: { plain?: boolean }) {
 
   // ── Container dimensions from aspect ratio ────────────────────────
   useEffect(() => {
-    // Clips without their file (not linked yet) still decide the size, or the layout would change.
-    if (videos.length === 0 && !(clipsDetails.length > 0 && primaryVideoDimensions.width > 0)) {
+    // Clips without their file (not linked yet) still decide the size, or the layout would change. Music has no size.
+    if (primaryVideoDimensions.width === 0 || (videos.length === 0 && clipsDetails.length === 0)) {
       // No video yet — still honour an explicitly chosen aspect ratio
       // (blank vertical composition, text-only template) instead of always
       // forcing 16:9. "original" has no video to derive from, but a plain
@@ -60,18 +61,7 @@ export default function Screen({ plain = false }: { plain?: boolean }) {
       setContainerDimenions((([w, h]) => ({ width: w, height: h }))(aspectRatioDimensions(selectedAspectRatio)));
       return;
     }
-    const vw = primaryVideoDimensions.width || 1280;
-    const vh = primaryVideoDimensions.height || 720;
-    let cw = vw, ch = vh;
-    switch (selectedAspectRatio) {
-      case "16:9": case "xfeeds":    ch = vw / (16 / 9); break;
-      case "9:16": case "ytshorts": case "instareels": case "tiktok":
-        ch = vw * (16 / 9); break;
-      case "1:1":  ch = vw; break;
-      case "4:5":  ch = vw * (5 / 4); break;
-      case "3:4":  ch = vw * (4 / 3); break;
-    }
-    setContainerDimenions({ width: Math.round(cw), height: Math.round(ch) });
+    setContainerDimenions(compositionSize(selectedAspectRatio, primaryVideoDimensions));
   }, [selectedAspectRatio, primaryVideoDimensions, videos.length, clipsDetails.length > 0]);
 
   // ── Auto-fit preview scale ─────────────────────────────────────────
@@ -127,8 +117,9 @@ export default function Screen({ plain = false }: { plain?: boolean }) {
 
   // ── FPS detection ─────────────────────────────────────────────────
   useEffect(() => {
-    if (videos.length === 0) return;
-    const t = setTimeout(() => getFps(videos[0].video).then(setFps).catch(() => {}), 800);
+    const first = videos.find((v) => mediaKind(v.video) !== "audio");
+    if (!first) return;
+    const t = setTimeout(() => getFps(first.video).then(setFps).catch(() => {}), 800);
     return () => clearTimeout(t);
   }, [videos]);
 

@@ -33,11 +33,18 @@ export async function pickMediaFiles(): Promise<PickedMediaFile[]> {
     const input = document.createElement("input");
     input.type = "file";
     input.multiple = true;
-    input.accept = "video/*,image/*";
+    input.accept = "video/*,image/*,audio/*";
     input.onchange = () => resolve(Array.from(input.files ?? []).map((file) => ({ file })));
     // Not every browser fires `cancel`; the promise just stays pending in
     // that case, which is harmless (no files were added).
     input.oncancel = () => resolve([]);
     input.click();
   });
+}
+
+/** The files of a drop, with their handles where the browser gives them. The event's data is gone after it, so all is asked for at once. */
+export async function droppedMediaFiles(data: DataTransfer): Promise<PickedMediaFile[]> {
+  const items = Array.from(data.items).filter((i) => i.kind === "file").map((item) => ({ file: item.getAsFile(), handle: item.getAsFileSystemHandle?.().catch(() => null) }));
+  const found = await Promise.all(items.map(async ({ file, handle }) => ({ file, handle: await handle })));
+  return found.flatMap(({ file, handle }) => (file && handle?.kind !== "directory" ? [{ file, ...(handle ? { handle: handle as FileSystemFileHandle } : {}) }] : []));
 }

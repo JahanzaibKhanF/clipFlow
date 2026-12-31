@@ -14,9 +14,11 @@ import { readPendingHandoff } from "../../utils/ai/generatedCanvasHandoff";
 import { useAuth } from "../../context/useAuthContext";
 import { useTheme } from "../../hooks/useTheme";
 import { aiAvailable } from "../../utils/editorView";
+import { useFileDrop } from "../../hooks/useFileDrop";
+import { pickMediaFiles, type PickedMediaFile } from "../../utils/pickMediaFiles";
 import Button from "../ui/Button";
 import {
-  ArrowLeft, Film, Moon, Plus, Sun, RefreshCw, Trash2,
+  ArrowLeft, Film, Moon, Plus, Sun, RefreshCw, Trash2, X,
 } from "@/utils/icons";
 
 const RATIOS: {
@@ -44,14 +46,14 @@ interface RecentProject {
 }
 
 interface Props {
-  onStart: (aspectRatio: AspectRatio, template?: Template, prompt?: string) => void;
+  onStart: (aspectRatio: AspectRatio, template?: Template, prompt?: string, files?: PickedMediaFile[]) => void;
   onResumeProject: (projectId: string) => void;
   resuming: boolean;
   resumeError: string | null;
 }
 
 type Step = "home" | "ratio";
-type Start = { ratio: AspectRatio; tpl?: Template; prompt?: string };
+type Start = { ratio: AspectRatio; tpl?: Template; prompt?: string; files?: PickedMediaFile[] };
 /** Shapes for a video that starts with a prompt; every other one is behind "Empty project". */
 const PROMPT_SHAPES: { key: AspectRatio; label: string }[] = [{ key: "16:9", label: "Wide" }, { key: "9:16", label: "Tall" }, { key: "1:1", label: "Square" }];
 const FIRST_PROJECTS = 6;
@@ -64,6 +66,7 @@ export default function StartupScreen({ onStart, onResumeProject, resuming, resu
   const [canAsk, setCanAsk] = useState(false);
   useEffect(() => { setCanAsk(aiAvailable()); }, []);
   const [prompt, setPrompt] = useState("");
+  const [files, setFiles] = useState<PickedMediaFile[]>([]);
   const [shape, setShape] = useState<AspectRatio>("16:9");
   const [allProjects, setAllProjects] = useState(false);
   const [selAspect, setSelAspect] = useState<AspectRatio | null>(null);
@@ -131,13 +134,13 @@ export default function StartupScreen({ onStart, onResumeProject, resuming, resu
       const p = pendingStart;
       setPendingStart(null);
       setClosing(true);
-      setTimeout(() => onStart(p.ratio, p.tpl, p.prompt), 250);
+      setTimeout(() => onStart(p.ratio, p.tpl, p.prompt, p.files), 250);
     }
   }, [authModalOpen, pendingStart, onStart]);
 
-  const beginStart = (ratio: AspectRatio, tpl?: Template, prompt?: string) => {
+  const beginStart = (ratio: AspectRatio, tpl?: Template, prompt?: string, files?: PickedMediaFile[]) => {
     if (checkingSession) {
-      setWaitingStart({ ratio, tpl, prompt });
+      setWaitingStart({ ratio, tpl, prompt, files });
       return;
     }
     let alreadyAsked = false;
@@ -145,7 +148,7 @@ export default function StartupScreen({ onStart, onResumeProject, resuming, resu
 
     if (!user && !alreadyAsked) {
       try { sessionStorage.setItem("clipflow-guest-start-ack", "1"); } catch {}
-      setPendingStart({ ratio, tpl, prompt });
+      setPendingStart({ ratio, tpl, prompt, files });
       promptLogin(
         tpl
           ? "Sign in to save “" + tpl.name + "” — your edits autosave as you work. Prefer not to? Continue as a guest, but this project won't be saved when you leave."
@@ -155,13 +158,13 @@ export default function StartupScreen({ onStart, onResumeProject, resuming, resu
     }
 
     setClosing(true);
-    setTimeout(() => onStart(ratio, tpl, prompt), 250);
+    setTimeout(() => onStart(ratio, tpl, prompt, files), 250);
   };
 
   useEffect(() => {
     if (checkingSession || !waitingStart) return;
     setWaitingStart(null);
-    beginStart(waitingStart.ratio, waitingStart.tpl, waitingStart.prompt);
+    beginStart(waitingStart.ratio, waitingStart.tpl, waitingStart.prompt, waitingStart.files);
     // Resume the choice only once the session check has finished.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [checkingSession, waitingStart]);
@@ -169,7 +172,9 @@ export default function StartupScreen({ onStart, onResumeProject, resuming, resu
   const goBlank = (ratio: AspectRatio) => beginStart(ratio);
   const goTemplate = (tpl: Template) => beginStart(tpl.aspectRatio, tpl);
 
-  const goPrompt = () => { const said = prompt.trim(); if (said) beginStart(shape, undefined, said); };
+  const goPrompt = () => { const said = prompt.trim(); if (said || files.length) beginStart(shape, undefined, said, files); };
+  const addFiles = (more: PickedMediaFile[]) => setFiles((now) => [...now, ...more.filter((m) => !now.some((f) => f.file.name === m.file.name))]);
+  const over = useFileDrop(addFiles, canAsk && step === "home" && !closing);
   const shown = allProjects ? recentProjects : recentProjects.slice(0, FIRST_PROJECTS);
   const card = "relative aspect-video w-full overflow-hidden rounded-xl bg-studio-raised transition-opacity group-hover:opacity-85";
 
@@ -210,13 +215,21 @@ export default function StartupScreen({ onStart, onResumeProject, resuming, resu
               {graphicWaiting && <p role="status" className="mb-4 text-center text-[15px] text-ink-secondary">Your graphic will be added when you create or open a project.</p>}
               {canAsk && (
                 <form onSubmit={(e) => { e.preventDefault(); goPrompt(); }}>
-                  <div className="flex flex-col gap-2 rounded-2xl bg-studio-raised p-2.5 focus-within:ring-2 focus-within:ring-signal">
+                  <div className={`flex flex-col gap-2 rounded-2xl bg-studio-raised p-2.5 focus-within:ring-2 focus-within:ring-signal ${over ? "ring-2 ring-signal" : ""}`}>
                     <label htmlFor="start-prompt" className="sr-only">Describe your video</label>
                     <textarea id="start-prompt" rows={3} maxLength={1000} value={prompt} onChange={(e) => setPrompt(e.target.value)}
                       placeholder="A cat running, with the title Hello"
                       onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); goPrompt(); } }}
                       className="resize-none bg-transparent px-2 py-1.5 text-base text-ink-primary placeholder:text-ink-muted focus:outline-none focus-visible:shadow-none" />
+                    {files.length > 0 && <ul aria-label="Your files" className="flex flex-wrap gap-1.5 px-1">
+                      {files.map(({ file }) => <li key={file.name} className="flex max-w-full items-center gap-1 rounded-lg bg-studio-hover pl-2.5 text-[13px] text-ink-secondary">
+                        <span className="truncate">{file.name}</span>
+                        <button type="button" aria-label={`Remove ${file.name}`} onClick={() => setFiles((now) => now.filter((f) => f.file !== file))} className="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-lg hover:text-ink-primary"><X size={13} /></button>
+                      </li>)}
+                    </ul>}
                     <div className="flex items-center justify-between gap-2">
+                      <div className="flex min-w-0 items-center gap-1">
+                      <Button type="button" variant="ghost" onClick={() => void pickMediaFiles().then(addFiles)} className="h-9 w-9 flex-shrink-0 px-0" aria-label="Add photos, videos or music" title="Add photos, videos or music" icon={<Plus size={17} />} />
                       <div role="radiogroup" aria-label="Shape of the video" className="flex gap-1">
                         {PROMPT_SHAPES.map((r) => (
                           <button key={r.key} type="button" role="radio" aria-checked={shape === r.key} title={r.key} onClick={() => setShape(r.key)}
@@ -225,7 +238,8 @@ export default function StartupScreen({ onStart, onResumeProject, resuming, resu
                           </button>
                         ))}
                       </div>
-                      <Button type="submit" variant="primary" disabled={!prompt.trim()} className="h-10 px-5 text-[15px]">Start</Button>
+                      </div>
+                      <Button type="submit" variant="primary" disabled={!prompt.trim() && !files.length} className="h-10 px-5 text-[15px]">Start</Button>
                     </div>
                   </div>
                 </form>

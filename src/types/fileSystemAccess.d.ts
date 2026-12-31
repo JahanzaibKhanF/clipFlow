@@ -39,3 +39,7 @@ interface FileSystemHandle {
     descriptor?: FileSystemHandlePermissionDescriptor
   ) => Promise<"granted" | "denied" | "prompt">;
 }
+
+interface DataTransferItem {
+  getAsFileSystemHandle?: () => Promise<FileSystemHandle | null>;
+}

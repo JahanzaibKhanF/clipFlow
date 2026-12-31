@@ -409,7 +409,8 @@ export function sceneForModel(doc: EditorDocument, canvas?: { width: number; hei
       linkedAudioIds: doc.audio.filter(a => a.clipId === row.id).map(a => a.id),
       effects: doc.effects.filter(e => e.clipId === row.id).map(e => ({ type: e.type, startTime: e.startTime, endTime: e.endTime })),
     });
-    if (canvas && (layer === "video" || layer === "image")) {
+    if (source.audioOnly) metadata.soundOnly = true; // music: volume, mute, trim and timing only
+    else if (canvas && (layer === "video" || layer === "image")) {
       metadata.fitMode = "stored-box"; // source stretches into the native box; viewport zoom is unrelated
       try { metadata.layoutBounds = layoutReference(doc, canvas, row.id); }
       catch (err) { metadata.layoutUnavailable = (err as Error).message; }

@@ -64,7 +64,7 @@ export function compositeFrame(input: CompositeFrameInput) {
     ? [...layerOrder].sort((a, b) => a.zIndex - b.zIndex).map(l => l.type)
     : defaultOrder;
 
-  const clipsSorted = [...clips].sort((a, b) => (a.startPosition ?? 0) - (b.startPosition ?? 0));
+  const clipsSorted = clips.filter(c => !c.audioOnly).sort((a, b) => (a.startPosition ?? 0) - (b.startPosition ?? 0));
 
   // UNIFIED Z-STACK: video clips, images, text, and blur regions used to
   // each draw as their own separate block (every image always fully above

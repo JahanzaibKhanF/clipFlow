@@ -40,6 +40,12 @@ export function aspectRatioDimensions(ar: AspectRatio | string): [number, number
   return [w, Math.round(w / ratio)];
 }
 
+/** Size of a composition that begins with a video of this size: the width of the video, in the chosen shape. */
+export function compositionSize(ar: AspectRatio | string, video: { width: number; height: number }): { width: number; height: number } {
+  const width = video.width || 1280, height = ar === "original" ? video.height || 720 : width / (ASPECT_RATIO_VALUE[ar as AspectRatio] ?? 16 / 9);
+  return { width: Math.round(width), height: Math.round(height) };
+}
+
 export const ASPECT_RATIO_OPTIONS: { value: AspectRatio; label: string }[] = [
   { value: "16:9", label: "16:9 — Landscape / YouTube" },
   { value: "9:16", label: "9:16 — Vertical / Reels / Shorts / TikTok" },

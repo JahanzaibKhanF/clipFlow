@@ -1,12 +1,11 @@
 "use client";
 
-import { X, Plus, Droplets, Type, SplitSquareHorizontal, Film, Upload, Wand2, Scissors, Sparkles, FiLayers, Shuffle, Pipette, Captions } from "@/utils/icons";
+import { X, Plus, Droplets, Type, SplitSquareHorizontal, Film, Upload, Wand2, Scissors, Sparkles, FiLayers, Shuffle, Pipette, Captions, Music2 } from "@/utils/icons";
 import dynamic from "next/dynamic";
 import EnhancePanel from "./EnhancePanel";
 import { v4 as uuidv4 } from "uuid";
 import { measureWrappedTextHeight } from "../../utils/measureText";
-import { toast } from "react-toastify";
-import { EMPTY_PROJECT_SECONDS, useAppDetailsContext } from "../../context/useAppContext";
+import { useAppDetailsContext } from "../../context/useAppContext";
 import { addClipToTimeline } from "../../utils/addClipToTimeline";
 import { deleteVideo } from "../../utils/deleteVideo";
 import { splitLayer } from "../../utils/splitLayer";
@@ -22,8 +21,9 @@ import CaptionsPanel from "./CaptionsPanel";
 import ChromaKeyPanel from "../editors/ChromaKeyPanel";
 import ShapesPanel from "./ShapesPanel";
 import BrushPanel from "./BrushPanel";
-import { useProjectMedia } from "../../hooks/useProjectMedia";
+import { useMediaImport } from "../../hooks/useMediaImport";
 import { pickMediaFiles } from "../../utils/pickMediaFiles";
+import { mediaKind } from "../../utils/mediaKind";
 import type { Template } from "../../utils/templates";
 import { PanelShell, PanelHeader, PanelBody } from "../ui/Panel";
 import SectionLabel from "../ui/SectionLabel";
@@ -43,7 +43,7 @@ export default function MediaPanel({ activeTab, pendingTemplate }: { activeTab: 
     generatedCanvasesDetails, setGeneratedCanvasesDetails, selectedGeneratedCanvasId, setSelectedGeneratedCanvasId,
   } = app;
 
-  const { registerFiles } = useProjectMedia();
+  const importFiles = useMediaImport();
 
   // Route templates tab directly to TemplatesPanel
   if (activeTab === "ai") return <AiDirectorPanel />;
@@ -53,119 +53,7 @@ export default function MediaPanel({ activeTab, pendingTemplate }: { activeTab: 
   if (activeTab === "shapes") return <ShapesPanel />;
   if (activeTab === "brush") return <BrushPanel />;
 
-  // Shared by both the native <input type=file> picker AND files pulled
-  // from a linked local folder (File System Access API) — either path
-  // ends up with plain File objects, so the ingestion logic is identical.
-  const VIDEO_EXTENSIONS = ["mp4", "mov", "webm", "mkv", "avi", "m4v"];
-  const IMAGE_EXTENSIONS = ["png", "jpg", "jpeg", "gif", "webp", "svg", "avif"];
-
-  // `File.type` (MIME type) is sometimes just an empty string for files
-  // obtained via the File System Access API (FileSystemFileHandle.getFile())
-  // rather than a normal <input type="file"> — a known real-world browser
-  // gap, especially on Linux for less common video extensions. Without a
-  // fallback, such a file matched neither "video/" nor "image/" and was
-  // silently dropped: no error, no toast, the click just appeared to do
-  // nothing at all. Falling back to the file's extension when the MIME
-  // type is missing/unrecognized fixes that.
-  const classifyFile = (file: File): "video" | "image" | "other" => {
-    if (file.type.startsWith("video/")) return "video";
-    if (file.type.startsWith("image/")) return "image";
-    const ext = file.name.toLowerCase().split(".").pop() ?? "";
-    if (VIDEO_EXTENSIONS.includes(ext)) return "video";
-    if (IMAGE_EXTENSIONS.includes(ext)) return "image";
-    return "other";
-  };
-
-  const ingestFiles = (files: File[]) => {
-    const videoQueue: { file: File; index: number }[] = [];
-
-    files.forEach((file, index) => {
-      const kind = classifyFile(file);
-      if (kind === "video") {
-        videoQueue.push({ file, index });
-      } else if (kind === "image") {
-        // BUG THIS FIXES: refs used to be keyed by this forEach loop's local
-        // `index`, which starts at 0 for every SEPARATE import action (not
-        // just within one multi-select batch). Importing one image, then
-        // importing another one later, meant the second image's ref
-        // silently overwrote the first image's ref at the same key (0),
-        // while imagesDetails kept growing correctly — so the first
-        // image's data entry ended up pointing at the second image's
-        // pixels (or nothing, once more images were added), which is what
-        // made it look like the first image's box "took over" or went
-        // blank. Keying by the image's own stable id makes this collision
-        // impossible regardless of how many separate import actions happen.
-        const id = uuidv4();
-        // Baseline is the count of images that existed before this whole
-        // ingest call started, so separate import actions naturally get
-        // increasing placement offsets instead of every batch restarting
-        // from the same spot (the same class of bug as the ref collision
-        // above, just for on-screen position instead of pixel content).
-        const placementIndex = imagesDetails.length + index;
-        // NEW-LAYER-ON-TOP FIX: a freshly imported image used to get no
-        // zIndex at all, which every reorder/composite path then defaulted
-        // to 0 via `?? 0` — tying it with video's own default track zIndex
-        // (also 0, see addClipToTimeline.ts) and landing it wherever that
-        // tie happened to fall in the merged draw order, NOT necessarily on
-        // top. Explicitly placing it strictly in front of every existing
-        // layer (video/image/text/blur) matches how every other editor
-        // treats a newly added layer.
-        const zIndex = frontmostZ(allLayerZs(app));
-        const imgEl = new Image();
-        imgEl.src = URL.createObjectURL(file);
-        imgEl.onload = () => {
-          {
-            // `totalTime` is still 0 for the very first import into a brand-new
-            // project — endTime:0 would make the image immediately invisible
-            // (a zero-length active range). Fall back to a real 5s duration.
-            const imgDuration = totalTime > 0 ? totalTime : 5;
-            const image = { id, src: imgEl.src, image: file, sourceFileName: file.name, opacity: 1, imageX: placementIndex * 40, imageY: placementIndex * 30, width: imgEl.width, height: imgEl.height, scaleX: .4, scaleY: .4, startTime: 0, endTime: imgDuration, animation: "none", zIndex };
-            // Added to what is there now: something else may have changed while the file was read.
-            setImagesDetails(prev => [...prev, image]);
-            setImageRefs(prev => ({ ...prev, [id]: imgEl }));
-            setSelectedImageID(id);
-            setTotalTime(prev => Math.max(prev, imgDuration));
-          }
-        };
-        imgEl.onerror = () => { URL.revokeObjectURL(imgEl.src); toast.error(`"${file.name}" could not be read as an image.`); };
-      } else {
-        toast.error(file.type.startsWith("audio/") ? `"${file.name}" was not added: audio files are not supported yet. The sound of a video is.` : `"${file.name}" was not added: it is not a supported video or image file.`);
-      }
-    });
-
-    if (videoQueue.length > 0) {
-      // Sequential, not parallel: each clip's placement depends on the
-      // previous one's resolved end time, so we chain them instead of
-      // firing addClipToTimeline for every file off the same stale
-      // clipsDetails snapshot (which would make every clip in a multi-file
-      // select land at the same spot instead of stacking one after another).
-      let cursor = clipsDetails.reduce((max, c) => Math.max(max, c.endPosition ?? 0), 0);
-      const empty = totalTime === EMPTY_PROJECT_SECONDS && videoQueue.length === files.length
-        && [clipsDetails, textsDetails, imagesDetails, blursDetails, app.shapesDetails, app.brushesDetails, generatedCanvasesDetails].every(l => l.length === 0);
-      (async () => {
-        for (const { file, index } of videoQueue) {
-          const vName = `video${Date.now()}_${index}`;
-          const newVid = { video: file, name: vName };
-          setVideos(prev => [...prev, newVid]);
-          const end = await addClipToTimeline({
-            video: newVid, setTotalTime, clipsDetails, setClipsDetails,
-            setPrimaryVideoDimensions, setAudioDetails, startAt: cursor, fitTotal: empty && cursor === 0,
-          });
-          if (end === cursor) setVideos(prev => prev.filter(v => v.name !== vName)); // unreadable
-          cursor = end;
-        }
-      })();
-    }
-  };
-
-  const handleImport = async () => {
-    const picked = await pickMediaFiles();
-    if (picked.length === 0) return;
-    // Persist the picked files' handles so a reopened project can
-    // auto-relink them later without re-prompting (see useProjectMedia).
-    await registerFiles(picked);
-    ingestFiles(picked.map((p) => p.file));
-  };
+  const handleImport = async () => { await importFiles(await pickMediaFiles()); };
 
   const addText = () => {
     // Previous defaults (220px wide box at 100px font) were badly
@@ -243,11 +131,11 @@ export default function MediaPanel({ activeTab, pendingTemplate }: { activeTab: 
           </div>
         ) : (<>
           {videos.length > 0 && <>
-            <SectionLabel>Videos ({videos.length})</SectionLabel>
+            <SectionLabel>Videos and music ({videos.length})</SectionLabel>
             {videos.map((v, i) => (
               <div key={i} className={`${rowBase} border-transparent hover:bg-studio-hover`}>
                 <div className="w-8 h-8 rounded-lg flex items-center justify-center flex-shrink-0 bg-studio-raised border border-studio-border">
-                  <Film size={13} className="text-ink-secondary" />
+                  {mediaKind(v.video) === "audio" ? <Music2 size={13} className="text-ink-secondary" /> : <Film size={13} className="text-ink-secondary" />}
                 </div>
                 <div className="flex-1 min-w-0">
                   <div className="text-[13px] font-semibold text-ink-primary truncate">{v.video.name.slice(0, 26)}{v.video.name.length > 26 ? "…" : ""}</div>
@@ -512,11 +400,11 @@ export default function MediaPanel({ activeTab, pendingTemplate }: { activeTab: 
         {clipsDetails.length === 0 && textsDetails.length === 0 && imagesDetails.length === 0 && blursDetails.length === 0 && generatedCanvasesDetails.length === 0
           ? <EmptyState compact icon={<FiLayers size={18} strokeWidth={1.7} />} title="No layers yet" hint="Import a video to start." />
           : <>
-            {clipsDetails.length > 0 && <SectionLabel>Video Clips</SectionLabel>}
+            {clipsDetails.length > 0 && <SectionLabel>{clipsDetails.some(c => c.audioOnly) ? "Video Clips and Music" : "Video Clips"}</SectionLabel>}
             {clipsDetails.map(c => (
               <div key={c.id} className={`${rowBase} border-transparent`}>
                 <div className="w-8 h-8 rounded-lg flex items-center justify-center flex-shrink-0 bg-studio-raised border border-studio-border">
-                  <Film size={13} className="text-ink-primary" />
+                  {c.audioOnly ? <Music2 size={13} className="text-ink-primary" /> : <Film size={13} className="text-ink-primary" />}
                 </div>
                 <div className="flex-1 min-w-0">
                   <div className="text-[13px] font-semibold text-ink-primary truncate">{c.sourceFileName ?? c.name}</div>

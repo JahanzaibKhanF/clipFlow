@@ -1,5 +1,6 @@
 "use client";
 
+import type { PickedMediaFile } from "../../utils/pickMediaFiles";
 import { useEffect, useRef, useState } from "react";
 import { useAppDetailsContext } from "../../context/useAppContext";
 import { useIsMobile } from "../../hooks/useIsMobile";
@@ -25,7 +26,7 @@ import { Template } from "../../utils/templates";
  * desktop editor). All editing state lives in AppContext, so both trees
  * drive the same project.
  */
-export default function EditorShell({ pendingTemplate, initialPrompt }: { pendingTemplate?: Template; initialPrompt?: string }) {
+export default function EditorShell({ pendingTemplate, initialPrompt, initialFiles }: { pendingTemplate?: Template; initialPrompt?: string; initialFiles?: PickedMediaFile[] }) {
   const {
     isMediaImporting, isShowProcessedVideo, setIsShowProcessedVideo,
     isCompositionSettingsOpen, videos, imagesDetails, imageRefs, setImageRefs,
@@ -49,7 +50,7 @@ export default function EditorShell({ pendingTemplate, initialPrompt }: { pendin
   // Simple or Advanced: two views of the same project, whose state is in the contexts above. A template that
   // needs footage opens in Advanced, where the files are chosen, and a prompt from the start page in Simple; that does not change the remembered choice.
   const engine = useEngineControls();
-  const [view, setView] = useState<EditorView>(() => (pendingTemplate?.needsVideo ? "advanced" : initialPrompt ? "simple" : readView()));
+  const [view, setView] = useState<EditorView>(() => (pendingTemplate?.needsVideo ? "advanced" : initialPrompt || initialFiles?.length ? "simple" : readView()));
   const switchView = (next: EditorView) => { engine.pause(); saveView(next); setView(next); };
   const toSimple = aiAvailable() ? () => switchView("simple") : undefined;
 
@@ -85,7 +86,7 @@ export default function EditorShell({ pendingTemplate, initialPrompt }: { pendin
   }, [pendingTemplate, videos.length]);
 
   return (
-    <DirectorProvider><AssistantProvider initialPrompt={initialPrompt}>
+    <DirectorProvider><AssistantProvider initialPrompt={initialPrompt} initialFiles={initialFiles}>
       {view === "simple" ? <EditorSimple onAdvanced={() => switchView("advanced")} /> : isMobile ? (
         <EditorMobile pendingTemplate={pendingTemplate} onSimple={toSimple} />
       ) : (

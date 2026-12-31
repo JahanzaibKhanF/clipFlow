@@ -1,8 +1,9 @@
 // The Simple view in real Chrome: real editor, sandbox, undo and export. Model replies and the account are fake.
 //   PLAYWRIGHT_MODULE=.../playwright/index.mjs BASE_URL=http://localhost:3000 node tests/simple-view.browser.mjs
-// ONLY=switch,box,ask,trouble,kept,loose,live,phone picks sections.
+// ONLY=switch,box,ask,trouble,kept,loose,files,live,phone picks sections.
 import assert from 'node:assert/strict';
-import { mkdir } from 'node:fs/promises';
+import { execFileSync } from 'node:child_process';
+import { mkdir, readFile } from 'node:fs/promises';
 const { chromium, devices } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright');
 const base = process.env.BASE_URL || 'http://localhost:3000', out = process.env.ARTIFACT_DIR || '/tmp/simple-view'; await mkdir(out, { recursive: true });
 // clipflow.test is this computer under another name: there the AI routes refuse, as on the live site.
@@ -53,6 +54,10 @@ const near = (a, b) => !!a && a.split(',').every((v, i) => Math.abs(v - b.split(
 const shows = (page, rgb, what) => until(async () => { const c = await colour(page); return near(c, rgb) || c; }, what);
 const graphics = (page) => page.store.json?.generatedCanvases ?? [], texts = (page) => page.store.json?.texts ?? [];
 const TITLE = { action: 'add', layer: 'text', values: { text: 'Hello', fontSize: 60, width: 400, height: 80, textX: 440, textY: 20, textColor: '#FFFF00', startTime: 0, endTime: 5 } };
+const media = async (name, ...args) => { const file = `${out}/${name}`; execFileSync('ffmpeg', ['-v', 'error', '-y', ...args, file]); return [name, (await readFile(file)).toString('base64')]; };
+/** Puts files into the private file system, whose handles behave like real ones; the picker returns them, a drop carries them. */
+const pick = async (page, files) => { await page.evaluate(async (files) => { const root = await navigator.storage.getDirectory(); for (const [n, b] of files) { const w = await (await root.getFileHandle(n, { create: true })).createWritable(); await w.write(Uint8Array.from(atob(b), (c) => c.charCodeAt(0))); await w.close(); } window.showOpenFilePicker = () => Promise.all(files.map(([n]) => root.getFileHandle(n))); }, files); await page.getByRole('button', { name: 'Add photos, videos or music' }).click(); };
+const drop = (page, files) => page.evaluate((files) => { const data = new DataTransfer(); for (const [n, b, type] of files) data.items.add(new File([Uint8Array.from(atob(b), (c) => c.charCodeAt(0))], n, { type })); const go = (name) => document.querySelector('form').dispatchEvent(new DragEvent(name, { bubbles: true, cancelable: true, dataTransfer: data })); go('dragover'); return go('drop'); }, files);
 const section = (name, run) => (!only || only.includes(name) ? run().then(() => console.log('ok', name), async (e) => { process.exitCode = 1; console.log('FAILED', name, e.message, e.stack.match(/simple-view.browser.mjs:\d+/g)?.join(' ')); for (const [i, p] of browser.contexts().flatMap((c) => c.pages()).entries()) await p.screenshot({ path: `${out}/failed-${name}-${i}.png` }).catch(() => {}); }) : undefined);
 
 try {
@@ -155,5 +160,33 @@ try {
     // Cancel during the repair keeps the drawing and its step. A repair that is not better is not used.
     first = undefined; await say(page, 'another ball'); await until(() => !!release, 'second repair'); await until(() => graphics(page).length === 2 || graphics(page).length, 'shown'); await page.getByRole('button', { name: 'Cancel' }).click(); await until(async () => await page.getByText('Drew the ball').count() === 2, 'done'); assert.equal(await page.getByRole('button', { name: 'Go on' }).count(), 0); release(); release = undefined;
     first = undefined; better = false; await say(page, 'a third ball'); await until(() => !!release, 'third repair'); release(); await page.getByText('so the first drawing is kept').waitFor(); await until(() => graphics(page).map((g) => g.code.includes(BLUE)).join() === 'true,false,false' || graphics(page).map((g) => g.code.includes(BLUE)).join(), 'the first drawing stays'); assert.deepEqual(page.errors, []);
+  }), section('files', async () => {
+    const page = await open(), { ai, store } = page, status = (t) => page.locator('main').getByRole('status').filter({ hasText: t }), sent = []; page.on('request', (r) => { if (r.method() !== 'GET') sent.push(r.postData() ?? ''); });
+    const tone = (s) => ['-f', 'lavfi', '-i', `sine=440:d=${s}`], tall = await media('tall.mp4', '-f', 'lavfi', '-i', 'color=c=0x20a040:s=360x640:r=30:d=3', ...tone(3), '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac'), song = await media('my-song.mp3', ...tone(20)), logo = await media('my-logo.png', '-f', 'lavfi', '-i', 'color=c=0x2020e0:s=3000x2000', '-frames:v', '1');
+    // A drawing first. Then a big picture and music through "+": the picture is seen whole, the music is as long as the video.
+    await say(page, 'a ball rolling'); await page.getByText('Drew the ball').waitFor(); await pick(page, [logo, song]); await status('Now say what to do with them').waitFor(); 
+    await until(async () => near(await colour(page, 640, 360), '32,32,224') || colour(page, 640, 360), 'the picture is in the middle'); assert.ok(near(await colour(page), RED), 'the drawing is still around it');
+    await until(() => store.json?.clips?.length === 1 && store.json.images.length === 1 || store.json?.clips, 'saved'); const [music] = store.json.clips, image = store.json.images[0], length = store.json.totalTime;
+    assert.deepEqual([music.audioOnly, music.startPosition, music.endPosition, Math.round(music.duration), store.json.audio[0].endTime, store.json.primaryVideoDimensions.width], [true, 0, length, 20, length, 0]); assert.ok(length < 10, 'the music does not make the video longer');
+    await page.screenshot({ path: `${out}/files.png` });
+    // A dropped video keeps the shape of the project and is seen whole.
+    assert.equal(await drop(page, [[...tall, 'video/mp4'], ['notes.txt', btoa('x'), 'text/plain']]), false, 'the browser does not open the file'); await status('“tall.mp4”').waitFor(); await page.getByText(/"notes.txt" was not added/).waitFor();
+    await until(() => store.json.clips.length === 2 || store.json.clips.length, 'video saved'); const clip = store.json.clips.find((c) => !c.audioOnly); assert.deepEqual([clip.startPosition, clip.scale, clip.x, clip.y], [0, 720 / 640, (1280 - 360 * 720 / 640) / 2, 0]);
+    // The planner learns names, kinds and lengths; the logo moves; nothing of a file leaves the browser.
+    ai.plan = (b) => ({ steps: [{ kind: 'edit', doing: 'move', what: 'my logo', text: 'Move the logo to the top right corner', layer: b.layers.find((l) => l.kind === 'image').ref, position: 'top right corner' }] });
+    ai.edit = (input) => [{ action: 'update', layer: 'image', targetId: input.selectedIds[0], values: { imageX: 600, imageY: 10 } }];
+    await say(page, 'put my logo in the corner'); await page.getByText('Moved my logo').waitFor(); const layers = ai.asked.at(-1).layers; assert.deepEqual(layers.map((l) => [l.kind, l.name]).sort(), [['audio', 'my-song.mp3'], ['drawing', 'a ball rolling'], ['image', 'my-logo.png'], ['video', 'tall.mp4']]);
+    for (const l of layers) assert.deepEqual(Object.keys(l).filter((k) => !['ref', 'id', 'kind', 'name', 'start', 'end', 'selected'].includes(k)), []); assert.deepEqual(ai.edits.at(-1).scene.video.map((v) => !!v.soundOnly).sort(), [false, true]);
+    await until(() => store.json.images[0].imageX === 600 || store.json.images[0].imageX, 'moved'); for (const [name, data] of [tall, song, logo]) assert.ok(!sent.some((b) => b.includes(data.slice(200, 260))), `${name} was sent`);
+    // One Undo per action; the export has the picture and the sound; a reload finds the picked files again.
+    await to(page, 'Undo'); await until(() => store.json.images[0].imageX === image.imageX || store.json.images[0].imageX, 'undo');
+    const wait = page.waitForEvent('download', { timeout: 90000 }); await page.getByRole('button', { name: 'Export', exact: true }).click(); await (await wait).saveAs(`${out}/files.mp4`); await page.getByRole('button', { name: 'Close' }).click();
+    const info = JSON.parse(execFileSync('ffprobe', ['-v', 'error', '-show_streams', '-of', 'json', `${out}/files.mp4`])).streams; assert.deepEqual(info.map((s) => s.codec_type).sort(), ['audio', 'video']); assert.equal(info.find((s) => s.codec_type === 'video').width, 1280);
+    const loud = execFileSync('sh', ['-c', `ffmpeg -ss 3.5 -i "${out}/files.mp4" -af volumedetect -vn -f null - 2>&1 | grep mean_volume`]).toString(); assert.ok(+loud.match(/(-?[\d.]+) dB/)[1] > -40, `music after the end of the clip: ${loud}`);
+    await page.reload(); await box(page).waitFor(); await until(async () => near(await colour(page, 640, 360), '32,32,224') || colour(page, 640, 360), 'the picture is back'); assert.deepEqual(page.errors, []);
+    // On the start page files go along with the prompt; an empty project takes the length of its video.
+    const other = await open({ url: base + '/editor' }); await other.getByLabel('Describe your video').waitFor(); await pick(other, [song, tall]); await other.getByLabel('Your files').getByText('tall.mp4').waitFor(); await other.screenshot({ path: `${out}/files-start.png` });
+    other.ai.plan = () => ({ steps: [], say: 'What should happen?' }); await other.getByLabel('Describe your video').fill('make it nice'); await other.getByRole('button', { name: 'Start', exact: true }).click(); await other.locator('main').getByRole('status').filter({ hasText: 'What should happen?' }).waitFor();
+    assert.deepEqual(other.ai.asked[0].layers.map((l) => l.kind).sort(), ['audio', 'video'], 'the files are there before the request is planned'); assert.ok(other.ai.asked[0].videoSeconds ?? other.ai.asked[0].total < 3.5); await other.screenshot({ path: `${out}/files-started.png` }); assert.deepEqual(other.errors, []);
   })].filter(Boolean));
 } finally { await browser.close(); }

@@ -88,6 +88,7 @@ function canPassThrough(
   if (clips.length !== 1) return false;
   if (texts.length > 0 || blurs.length > 0 || images.length > 0) return false;
   const clip = clips[0];
+  if (clip.audioOnly) return false;
   if (clip.transition && clip.transition !== "none") return false;
   if (hasSpeedRamp(clip)) return false; // pass-through would ignore the ramp entirely
   const start = clip.startTime ?? 0;
@@ -326,6 +327,7 @@ export async function clientRender(
 
       const sortedClips = [...clipsDetails].sort((a, b) => (a.startPosition ?? 0) - (b.startPosition ?? 0));
       if (sortedClips.length === 0) throw new Error("No clips to render.");
+      if (sortedClips.some(c => c.audioOnly)) throw new Error("This browser cannot export a video with music files. Export it in Chrome or Edge, or remove the music.");
 
       // ── Guard against the #1 cause of a silent freeze: building a
       // filter_complex graph that references inputs which were never

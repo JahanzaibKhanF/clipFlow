@@ -64,7 +64,7 @@ export async function renderVideo(
   // every resolution. Returns the exact config that was verified, so the
   // encoder is configured with precisely what was checked — no chance of
   // the check and the actual encode disagreeing.
-  const drawn = !clipsDetails.length || generatedCanvasesDetails.length > 0 || shapesDetails.length > 0 || brushesDetails.length > 0;
+  const drawn = !clipsDetails.some(c => !c.audioOnly) || generatedCanvasesDetails.length > 0 || shapesDetails.length > 0 || brushesDetails.length > 0;
   const videoConfig = await pickSupportedWebCodecsConfig(width, height, outFps, drawn).catch(() => null);
 
   if (!videoConfig) {

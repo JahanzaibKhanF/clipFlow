@@ -103,8 +103,8 @@ try {
   }),
   section('media', async () => {
     const page = await editor('media', { ratio: 'Original' });
-    await importFiles(page, 'song.mp3', 'broken.mp4', 'port.mp4', 'land.mp4'); await page.getByText(/audio files are not supported yet/).waitFor(); await page.getByText(/"broken.mp4" could not be read/).waitFor();
-    const id = await saved(page), json = await project(page, id); assert.deepEqual(json.clips.map((c) => c.sourceFileName), ['port.mp4', 'land.mp4']); assert.deepEqual(json.primaryVideoDimensions, { width: 360, height: 640 }, 'the first video decides the size');
+    await importFiles(page, 'song.mp3', 'broken.mp4', 'port.mp4', 'land.mp4'); await page.getByText(/"broken.mp4" could not be read/).waitFor();
+    const id = await saved(page), json = await project(page, id); assert.deepEqual(json.clips.map((c) => [c.sourceFileName, !!c.audioOnly, c.startPosition]), [['port.mp4', false, 0], ['land.mp4', false, json.clips[0].endPosition], ['song.mp3', true, 0]]); assert.deepEqual(json.primaryVideoDimensions, { width: 360, height: 640 }, 'the first video decides the size');
     const short = await editor('short'); await importFiles(short, 'land.mp4'); const time = (await project(short, await saved(short))).totalTime; assert.ok(time > 3.9 && time < 4.2, `a 4 s video makes a 4 s project, not ${time}`); assert.deepEqual([...page.errors, ...short.errors], []);
   }), section('restore', async () => {
     const page = await editor('restore', { ratio: 'Original' }); await importFiles(page, 'port.mp4'); await saved(page); await importFiles(page, 'red.png'); await page.waitForTimeout(500); const id = await saved(page), size = (p = page) => p.evaluate(() => { const c = [...document.querySelectorAll('canvas')].filter((x) => x.width > 200 && x.height > 200)[0]; return !!c && c.height > c.width; });

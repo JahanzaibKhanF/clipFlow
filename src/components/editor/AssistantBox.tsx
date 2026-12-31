@@ -4,9 +4,11 @@ import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useAssistant } from "../../context/useAssistant";
 import { animateJob } from "../../utils/ai/animateBrowser";
 import type { AssistantEntry, StepState } from "../../utils/ai/assistantJob";
-import { stepWords } from "../../utils/ai/assistantPlan";
-import { Check, Loader2, Undo2, X } from "@/utils/icons";
+import { isQuestion, stepWords } from "../../utils/ai/assistantPlan";
+import { Check, Loader2, Plus, Undo2, X } from "@/utils/icons";
 import Button from "../ui/Button";
+import { useFileDrop } from "../../hooks/useFileDrop";
+import { pickMediaFiles } from "../../utils/pickMediaFiles";
 
 const clock = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 const STAGES = { waiting: "Waiting for the AI to begin", thinking: "Thinking about the drawing", writing: "Drawing it now" };
@@ -40,7 +42,8 @@ function Entry({ entry, idle, onAnswer, onRetry }: { entry: AssistantEntry; idle
 
 /** The prompt box of the Simple view: what was asked so far, what is happening right now, and the box itself. */
 export default function AssistantBox() {
-  const { text, setText, entries, busy, label, startedAt, error, send, cancel, answer, retry } = useAssistant();
+  const { text, setText, entries, busy, label, startedAt, error, send, cancel, answer, retry, addFiles, adding, added, canAdd } = useAssistant();
+  const over = useFileDrop((files) => void addFiles(files), canAdd);
   const drawing = useSyncExternalStore(animateJob.subscribe, animateJob.get, animateJob.get), list = useRef<HTMLOListElement>(null);
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
@@ -67,14 +70,16 @@ export default function AssistantBox() {
         <span className="text-[13px] tabular-nums text-ink-muted" aria-label="Time so far">{clock(Math.max(0, Math.floor((now - startedAt) / 1000)))}</span>
         <Button onClick={cancel} className="text-[15px]">Cancel</Button>
       </div>}
-      {error && <p role="alert" className="flex-shrink-0 text-[15px] text-danger">{error}</p>}
+      {(adding || added) && !busy && <p role="status" className="flex-shrink-0 break-words text-[15px] text-ink-secondary">{adding && !added ? "Adding your files…" : added}</p>}
+      {error && (isQuestion(error) ? <p role="status" className="flex-shrink-0 text-[15px] text-ink-primary">{error}</p> : <p role="alert" className="flex-shrink-0 text-[15px] text-danger">{error}</p>)}
       </div>
-      <form className="flex items-end gap-2 rounded-2xl bg-studio-raised p-2 focus-within:ring-2 focus-within:ring-signal" onSubmit={(e) => { e.preventDefault(); void send(); }}>
+      <form className={`flex items-end gap-2 rounded-2xl bg-studio-raised p-2 focus-within:ring-2 focus-within:ring-signal ${over ? "ring-2 ring-signal" : ""}`} onSubmit={(e) => { e.preventDefault(); void send(); }}>
+        <Button type="button" variant="ghost" onClick={() => void pickMediaFiles().then(addFiles)} disabled={!canAdd} className="h-11 w-11 flex-shrink-0 px-0" aria-label="Add photos, videos or music" title="Add photos, videos or music" icon={adding ? <Loader2 size={18} className="animate-spin" /> : <Plus size={18} />} />
         <label htmlFor="assistant-prompt" className="sr-only">What should happen in your video?</label>
         <textarea id="assistant-prompt" rows={2} maxLength={1000} value={text} onChange={(e) => setText(e.target.value)} placeholder={entries.length ? "What next? For example: make it blue, or title bigger" : "Describe your video. For example: a cat running, with the title Hello on top"}
-          onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); if (!busy) void send(); } }}
+          onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); if (!busy && !adding) void send(); } }}
           className="min-w-0 flex-1 resize-none bg-transparent px-2 py-1.5 text-base text-ink-primary placeholder:text-ink-muted focus:outline-none focus-visible:shadow-none sm:text-[15px]" />
-        <Button type="submit" variant="primary" className="h-11 px-5 text-[15px]" disabled={busy || !text.trim()}>Create</Button>
+        <Button type="submit" variant="primary" className="h-11 px-5 text-[15px]" disabled={busy || adding || !text.trim()}>Create</Button>
       </form>
     </div>
   );

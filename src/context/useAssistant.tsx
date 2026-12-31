@@ -5,6 +5,8 @@ import { useAppDetailsContext, useEngineControls } from "./useAppContext";
 import { useAuth } from "./useAuthContext";
 import { useDirector } from "./useDirector";
 import { useGraphicLayers } from "../hooks/useGraphicLayers";
+import { useMediaImport } from "../hooks/useMediaImport";
+import type { PickedMediaFile } from "../utils/pickMediaFiles";
 import type { AppContextType } from "../types/types";
 import { animateJob } from "../utils/ai/animateBrowser";
 import { createAssistant, entriesToSave, readEntries, type Assistant, type StepResult } from "../utils/ai/assistantJob";
@@ -20,15 +22,15 @@ const short = (s: string) => { const line = s.replace(/\s+/g, " ").trim(); retur
 function layersOf(app: AppContextType): AssistantLayer[] {
   const rows = (kind: LayerKind, list: { id: string }[], selected: string | null, name: (l: any, n: number) => string, from = "startTime", to = "endTime"): AssistantLayer[] =>
     list.map((l, i) => ({ ref: `${kind}${i + 1}`, id: l.id, kind, name: short(name(l, i + 1)), start: (l as any)[from] ?? 0, end: (l as any)[to] ?? 0, ...(l.id === selected ? { selected: true } : {}) }));
-  const clips = new Set(app.clipsDetails.map((c) => c.id));
+  const clips = new Set(app.clipsDetails.map((c) => c.id)), music = app.clipsDetails.filter((c) => c.audioOnly).map((c) => ({ ...c, startTime: c.startPosition, endTime: c.endPosition }));
   return [
     // What was asked first names a drawing best; later changes are added behind it.
     ...rows("drawing", app.generatedCanvasesDetails, app.selectedGeneratedCanvasId, (g, n) => g.prompt?.split(". ")[0] || `Drawing ${n}`),
     ...rows("text", app.textsDetails, app.selectedTextId, (t, n) => t.text || `Text ${n}`),
-    ...rows("video", app.clipsDetails, app.selectedClipId, (c, n) => c.sourceFileName || `Video ${n}`, "startPosition", "endPosition"),
+    ...rows("video", app.clipsDetails.filter((c) => !c.audioOnly), app.selectedClipId, (c, n) => c.sourceFileName || `Video ${n}`, "startPosition", "endPosition"),
     ...rows("image", app.imagesDetails, app.selectedImageID, (i, n) => i.sourceFileName || `Picture ${n}`),
     // The sound of a clip belongs to the clip.
-    ...rows("audio", app.audioDetails.filter((a) => !clips.has(a.clipId)), null, (_, n) => `Sound ${n}`),
+    ...rows("audio", [...music, ...app.audioDetails.filter((a) => !clips.has(a.clipId))], app.selectedClipId, (a, n) => a.sourceFileName || `Sound ${n}`),
     ...rows("shape", app.shapesDetails, app.selectedShapeId, (_, n) => `Shape ${n}`),
     ...rows("brush", app.brushesDetails, app.selectedBrushId, (_, n) => `Brush line ${n}`),
     ...rows("blur", app.blursDetails, app.selectedBlurId, (_, n) => `Blur ${n}`),
@@ -36,7 +38,7 @@ function layersOf(app: AppContextType): AssistantLayer[] {
 }
 
 /** The one prompt box of the Simple view. It lives above the views, so its work goes on when the view changes. */
-function useAssistantJob(initialPrompt?: string) {
+function useAssistantJob(initialPrompt?: string, initialFiles?: PickedMediaFile[]) {
   const app = useAppDetailsContext(), appRef = useRef(app); appRef.current = app;
   const engine = useEngineControls(), engineRef = useRef(engine); engineRef.current = engine;
   const director = useDirector(), layers = useGraphicLayers(), [text, setText] = useState("");
@@ -115,17 +117,33 @@ function useAssistantJob(initialPrompt?: string) {
   }, [assistant, owner, project]);
   useEffect(() => { if (owner && project && loaded === place && state.entries.length) void saveRequests(owner, project, entriesToSave(state.entries)); }, [owner, project, place, loaded, state.entries]);
 
-  const send = () => { const said = text.trim(); return assistant.send(said, () => setText((now) => (now.trim() === said ? "" : now))); };
+  // Files become normal layers in this browser. The planner gets only their names, kinds and lengths (see layersOf).
+  const importFiles = useMediaImport(), [adding, setAdding] = useState(false), [added, setAdded] = useState(""), canAdd = !state.busy && !adding && !app.activeTemplate;
+  const addFiles = async (files: PickedMediaFile[]) => {
+    if (!files.length) return;
+    setAdding(true); setAdded("");
+    try {
+      const names = await importFiles(files, { fit: true });
+      if (names.length) setAdded(`Added ${names.length > 3 ? `${names.length} files` : names.map((n) => `“${short(n)}”`).join(", ")}. Now say what to do with ${names.length > 1 ? "them" : "it"}.`);
+      await new Promise((done) => setTimeout(done, OWN_UNDO_STEP_MS));
+    } finally { setAdding(false); }
+  };
+
+  const send = () => { const said = text.trim(); setAdded(""); return assistant.send(said, () => setText((now) => (now.trim() === said ? "" : now))); };
   // What was typed on the start page, sent once, as soon as the size of the video is known.
   const started = useRef(false), ready = app.containerDimenions.width > 0;
-  useEffect(() => { if (initialPrompt && ready && !started.current) { started.current = true; void assistant.send(initialPrompt); } }, [initialPrompt, ready, assistant]);
+  useEffect(() => { if (!ready || started.current || !(initialPrompt || initialFiles?.length)) return;
+    started.current = true;
+    void (async () => { await addFiles(initialFiles ?? []); if (initialPrompt) { setAdded(""); void assistant.send(initialPrompt); } })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initialPrompt, initialFiles, ready, assistant]);
   const { cancel, answer, retry } = assistant;
-  return { ...state, text, setText, send, cancel, answer, retry };
+  return { ...state, text, setText, send, cancel, answer, retry, addFiles, adding, added, canAdd };
 }
 
 const AssistantContext = createContext<ReturnType<typeof useAssistantJob> | null>(null);
-export function AssistantProvider({ children, initialPrompt }: { children: React.ReactNode; initialPrompt?: string }) {
-  return <AssistantContext.Provider value={useAssistantJob(initialPrompt)}>{children}</AssistantContext.Provider>;
+export function AssistantProvider({ children, initialPrompt, initialFiles }: { children: React.ReactNode; initialPrompt?: string; initialFiles?: PickedMediaFile[] }) {
+  return <AssistantContext.Provider value={useAssistantJob(initialPrompt, initialFiles)}>{children}</AssistantContext.Provider>;
 }
 export const useAssistant = () => {
   const assistant = useContext(AssistantContext);

@@ -167,7 +167,7 @@ export function editorMessages(input: DirectorInput, correction?: PlanCorrection
   // Scene content is data. Keep asset bytes/URLs out of the model context.
   const layers=Object.entries(input.scene).flatMap(([layer,rows])=>rows.map(row=>
     Object.fromEntries(Object.entries({layer,...row}).filter(([key])=>
-      ["layoutBounds","layoutUnavailable","fitMode","layer","id","label","text","kind","startTime","endTime","startPosition","endPosition","timelineStart","timelineEnd","sourceStart","sourceEnd","sourceDuration","duration","speed","sourceRef","mediaAvailable","backgroundRemoved","linkedAudioIds","clipId","effects"].includes(key) ||
+      ["layoutBounds","layoutUnavailable","fitMode","layer","id","label","text","kind","startTime","endTime","startPosition","endPosition","timelineStart","timelineEnd","sourceStart","sourceEnd","sourceDuration","duration","speed","sourceRef","mediaAvailable","backgroundRemoved","linkedAudioIds","soundOnly","clipId","effects"].includes(key) ||
       Object.hasOwn(FIELD_SCHEMAS[layer]??{},key)))));
   const existingIds = new Set(layers.map(row => row.id));
   const scene=JSON.stringify({canvas:input.canvas,totalTime:input.totalTime,playhead:input.playhead ?? 0,recentConversation:input.conversation?.slice(-3).map(turn => ({prompt:turn.prompt.slice(0,300),refs:turn.refs.slice(0,12).map(ref => ({id:ref.id,layer:ref.layer,available:layers.some(row=>row.id===ref.id&&row.layer===ref.layer)}))})),selectedIds:input.selectedIds.filter(id => existingIds.has(id)),references:input.references?.filter(ref => existingIds.has(ref.id)).slice(0,32),layers});

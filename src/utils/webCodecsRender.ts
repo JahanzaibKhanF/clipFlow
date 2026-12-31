@@ -172,7 +172,7 @@ export async function renderWithWebCodecs(params: WebCodecsRenderParams): Promis
   const totalFrames = Math.max(1, Math.ceil(totalDuration * fps));
   // Normally one keyframe every ~2 s. Drawn content gets more, so leftovers cannot pile up: they cost
   // almost nothing there, but footage under it needs the bits.
-  const keyFrameEvery = Math.max(1, Math.round(fps * (!videoConfig.drawn ? 2 : clips.length ? 1 / 2 : 1 / 3)));
+  const keyFrameEvery = Math.max(1, Math.round(fps * (!videoConfig.drawn ? 2 : clips.some(c => !c.audioOnly) ? 1 / 2 : 1 / 3)));
 
   // If we have a save-file handle, open its writable stream NOW (before
   // "init" is posted below) and keep it HERE on the main thread — see the

@@ -550,7 +550,7 @@ export default function InteractionOverlay({ width, height }: Props) {
   const buildHitLayers = (): HitLayer[] => {
     const out: HitLayer[] = [];
     let order = 0;
-    clipsDetails.filter(c => currentTime >= c.startPosition && currentTime <= c.endPosition)
+    clipsDetails.filter(c => !c.audioOnly && currentTime >= c.startPosition && currentTime <= c.endPosition)
       .forEach(c => out.push({ kind: "clip", id: c.id, rect: getClipRect(c), z: c.zIndex ?? 0, order: order++ }));
     imagesDetails.filter(i => currentTime >= i.startTime && currentTime <= i.endTime)
       .forEach(i => out.push({ kind: "image", id: i.id, rect: getImageRect(i), z: i.zIndex ?? 0, order: order++ }));
@@ -933,7 +933,7 @@ export default function InteractionOverlay({ width, height }: Props) {
   type OverlayItem = { key: string; z: number; sel: boolean; node: React.ReactNode };
   const items: OverlayItem[] = [];
 
-  clipsDetails.filter(c => currentTime >= c.startPosition && currentTime <= c.endPosition).forEach(c => {
+  clipsDetails.filter(c => !c.audioOnly && currentTime >= c.startPosition && currentTime <= c.endPosition).forEach(c => {
     const rect = getClipRect(c);
     const selected = selectedClipId === c.id;
     const rotateDeg = getRotationFor("clip", c.id);

@@ -167,6 +167,8 @@ export interface ClipDetails {
   // matching against `video` (which earlier code did) meant relinking
   // never actually worked for any project, ever.
   sourceFileName?: string;
+  /** Music: a sound file without a picture. Width and height are 0, and nothing is drawn for it. */
+  audioOnly?: boolean;
   // Set once AI background removal has been applied to this clip. `src` then
   // points at the transparent WebM (cached locally in bgRemovedStore.ts,
   // synced to Cloudinary at `url`). On reopen, useBgRemovedRestore rebuilds

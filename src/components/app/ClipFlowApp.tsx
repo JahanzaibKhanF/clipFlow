@@ -13,6 +13,7 @@ import { AspectRatio } from "@/types/types";
 import { Template, templateDuration } from "@/utils/templates";
 import { aspectRatioDimensions } from "@/utils/aspectRatios";
 import { allLayerZs, frontmostZ } from "@/utils/zStack";
+import type { PickedMediaFile } from "@/utils/pickMediaFiles";
 import { restoreProjectMedia } from "@/utils/restoreProjectMedia";
 import { restoreGeneratedCanvases, readPendingHandoff, clearPendingHandoff, fitToComposition, mergeHandoff } from "@/utils/ai/generatedCanvasHandoff";
 
@@ -28,8 +29,8 @@ interface ResumeData {
 }
 
 function EditorWithSetup({
-  initialAspect, template, prompt, resumeData,
-}: { initialAspect: AspectRatio; template?: Template; prompt?: string; resumeData?: ResumeData }) {
+  initialAspect, template, prompt, files, resumeData,
+}: { initialAspect: AspectRatio; template?: Template; prompt?: string; files?: PickedMediaFile[]; resumeData?: ResumeData }) {
   const app = useAppDetailsContext();
   const {
     setSelectedAspectRatio, setTextsDetails, setBlursDetails,
@@ -108,7 +109,7 @@ function EditorWithSetup({
     setGeneratedCanvasesDetails(prev => mergeHandoff(prev, { ...fitToComposition(pending, width, height), zIndex: frontmostZ(allLayerZs(app)) }));
   }, [restored, containerDimenions, generatedCanvasesDetails]);
 
-  return <Editor pendingTemplate={template} initialPrompt={prompt} />;
+  return <Editor pendingTemplate={template} initialPrompt={prompt} initialFiles={files} />;
 }
 
 function ClipFlowAppInner() {
@@ -118,6 +119,7 @@ function ClipFlowAppInner() {
   const [initialAspect, setInitialAspect] = useState<AspectRatio | null>(null);
   const [template, setTemplate] = useState<Template | undefined>(undefined);
   const [prompt, setPrompt] = useState<string | undefined>(undefined);
+  const [files, setFiles] = useState<PickedMediaFile[] | undefined>(undefined);
   const [resumeData, setResumeData] = useState<ResumeData | undefined>(undefined);
   const [resuming, setResuming] = useState(false);
   const [resumeError, setResumeError] = useState<string | null>(null);
@@ -224,11 +226,12 @@ function ClipFlowAppInner() {
       {initialAspect === null ? (
         <>
           <StartupScreen
-            onStart={(aspect, tpl, said) => {
+            onStart={(aspect, tpl, said, added) => {
               setResumeData(undefined);
               setResumeError(null);
               setTemplate(tpl);
               setPrompt(said);
+              setFiles(added);
               setInitialAspect(tpl ? tpl.aspectRatio : aspect);
               if (searchParams.get("project")) router.replace("/editor", { scroll: false });
             }}
@@ -240,7 +243,7 @@ function ClipFlowAppInner() {
       ) : (
         <AppContextProvider>
           <EngineControlsProvider>
-            <EditorWithSetup initialAspect={initialAspect} template={template} prompt={prompt} resumeData={resumeData} />
+            <EditorWithSetup initialAspect={initialAspect} template={template} prompt={prompt} files={files} resumeData={resumeData} />
           </EngineControlsProvider>
         </AppContextProvider>
       )}
