@@ -263,8 +263,8 @@ export function createAnimateJob(ports: AnimatePorts) {
       else if (mode === "fast" && !result.final.blind) set({ notice: "The AI could not check this drawing. Look at it yourself." });
     }),
 
-    change: (layer: { id: string; code: string; prompt?: string; seconds: number }, text: string, dimension?: "3d", /** A new length for a movement that plays once; 0: it shall repeat. */ once?: number) => run("change", async ({ models, signal, ask, trouble }) => {
-      const prompt = layer.prompt?.trim() || "an animation", kind = dimension || isThreeCode(layer.code) ? { dimension: "3d" as const } : {}, length = once === undefined ? {} : { once }, old = await until(signal, ports.render(layer.code));
+    change: (layer: { id: string; code: string; prompt?: string; seconds: number }, text: string, /** Another style: real 3D or a flat drawing. */ dimension?: "2d" | "3d", /** A new length for a movement that plays once; 0: it shall repeat. */ once?: number) => run("change", async ({ models, signal, ask, trouble }) => {
+      const prompt = layer.prompt?.trim() || "an animation", solid = dimension ? dimension === "3d" : isThreeCode(layer.code), restyled = solid !== isThreeCode(layer.code), kind = solid ? { dimension: "3d" as const } : {}, style = restyled && !solid ? { dimension: "2d" as const } : {}, length = once === undefined ? {} : { once }, old = await until(signal, ports.render(layer.code));
       set({ once: (once ?? onceSeconds(layer.code)) || undefined });
       if (!old || signal.aborted) return;
       if ("error" in old) { set({ error: old.unavailable ? old.error : "This graphic does not run, so it cannot be changed." }); return; }
@@ -277,12 +277,12 @@ export function createAnimateJob(ports: AnimatePorts) {
       const result = await until(signal, runGraphicsLoop<AnimateFrames>({
         write: ({ runError, code: broken }, model) => {
           set({ step: "fix", label: runError ? "Repairing the code…" : "Changing the drawing…" });
-          return ask("/refine", model, runError ? { prompt: `${prompt}. ${text}`.slice(0, 1000), code: broken, runError, ...kind } : { prompt, code: layer.code, change: text, images: old.frames.look, ...kind, ...length }, code, job);
+          return ask("/refine", model, runError ? { prompt: `${prompt}. ${text}`.slice(0, 1000), code: broken, runError, ...kind } : { prompt, code: layer.code, change: text, images: old.frames.look, ...kind, ...style, ...length }, code, job);
         },
         render,
         blind: (f, model) => {
           set({ step: "look", label: "Checking the change…" });
-          return ask("/review", model, { mode: "change", prompt, change: text, ...kind, ...(f.once ? { once: f.once } : {}), sets: [old.frames.look, f.look] }, (d) => {
+          return ask("/review", model, { mode: "change", prompt, change: text, ...kind, ...(restyled ? { restyled } : {}), ...(f.once ? { once: f.once } : {}), sets: [old.frames.look, f.look] }, (d) => {
             verdict = `${d.change.done ? (d.change.kept ? "The change is visible and the rest is the same." : "The change is visible, but something else changed too.") : "The change is hard to see."} ${d.change.why}`;
             return { subject: verdict, motion: "", unclear: "" };
           }, { ...job, name: "AI check" });

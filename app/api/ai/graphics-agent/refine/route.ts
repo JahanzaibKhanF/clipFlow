@@ -2,7 +2,7 @@ import { createProvider, selection, publicError, ProviderError } from '../../../
 import { noteDailyLimit, takeFreeSlot } from '../../../../../src/server/ai/geminiQuota';
 import { FIXES_PER_ROUND, readChanges, readGood, readProblems } from '../../../../../src/utils/ai/graphicsLoop';
 import { isThreeCode, onceSeconds } from '../../../../../src/utils/ai/generatedCanvasSandbox';
-import { markOnce, readOnce, timed, CODE_FORMAT_3D, CODE_RULES_3D, CRAFT_3D, LIBRARY_3D, SIGNATURE_3D, mustBeThree, MAX_CHANGE, MAX_CODE, MAX_IMAGE_B64, HELPERS_DESCRIPTION, CODE_RULES, CODE_FORMAT, MAX_LOOK_IMAGES, WRITER_MAX_CHARS, extractCode, freeOnly, readEffort, withProgress, writerClock, writerSettings, writerTimeout } from '../shared';
+import { markOnce, readOnce, timed, CODE_FORMAT_3D, CODE_RULES_3D, CRAFT_3D, LIBRARY_3D, SIGNATURE_3D, CRAFT, mustBeFlat, mustBeThree, MAX_CHANGE, MAX_CODE, MAX_IMAGE_B64, HELPERS_DESCRIPTION, CODE_RULES, CODE_FORMAT, MAX_LOOK_IMAGES, WRITER_MAX_CHARS, extractCode, freeOnly, readEffort, withProgress, writerClock, writerSettings, writerTimeout } from '../shared';
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
@@ -62,6 +62,15 @@ ${CRAFT_3D}
 ${CODE_RULES_3D}
 
 ${CODE_FORMAT_3D}`;
+// And the other way: a 3D scene becomes a cartoon or another flat drawing.
+const TO_2D = `You will see a request, the code of a 3D scene made for it, one change the user wants now, and maybe its rendered frames. Make the same picture again as a flat Canvas 2D drawing in the style the user asks for: keep the subject, its colours, its setting and what happens, and give it clear outlines and simple, well-chosen forms. If the scene is transparent around the subject, paint no background. Write one JavaScript function with exactly this signature: function draw(ctx, t, w, h). It draws one complete frame at time t in seconds, looping every 3 seconds, on a canvas of 640 by 360.
+
+First write one line: CHANGED 1: <what you changed>
+Then the complete source.
+
+${CRAFT}
+
+${HELPERS_DESCRIPTION} ${CODE_RULES} ${CODE_FORMAT}`;
 // Diagnosed (docs/ai-audit/phase3-stage1-results.md follow-up): with the default
 // provider.require_parameters:true, OpenRouter had no eligible upstream for this model once
 // vision input, json_object and the reasoning toggle were all required together — and
@@ -98,7 +107,7 @@ export const POST = withProgress(async (request, live) => {
     const runError = typeof parsedBody.runError === 'string' ? parsedBody.runError.slice(0, 500) : '';
     const problems = (readProblems(parsedBody.problems) ?? []).slice(0, FIXES_PER_ROUND), good = readGood(parsedBody.good);
     const change = typeof parsedBody.change === 'string' ? parsedBody.change.trim() : '', textOnly = !!runError || !!change || problems.length > 0;
-    const wasThree = typeof parsedBody.code === 'string' && isThreeCode(parsedBody.code), three = wasThree || parsedBody.dimension === '3d';
+    const wasThree = typeof parsedBody.code === 'string' && isThreeCode(parsedBody.code), flat = wasThree && !!parsedBody.change && !parsedBody.runError && parsedBody.dimension === '2d', three = !flat && (wasThree || parsedBody.dimension === '3d');
     // How long the movement is: as before, unless the request says something else.
     const wasOnce = typeof parsedBody.code === 'string' ? onceSeconds(parsedBody.code) : undefined, once = (readOnce(parsedBody.once) ?? wasOnce) || undefined;
     if (change.length > MAX_CHANGE) throw new ProviderError('input', `Describe the change in at most ${MAX_CHANGE} characters.`, 400);
@@ -126,7 +135,7 @@ export const POST = withProgress(async (request, live) => {
       apiCalls++; clock!.sent();
       const response = client!.generate(textOnly ? {
         model: chosen.model, ...writerSettings(chosen.provider, readEffort(parsedBody.effort)), onProgress: clock!.onProgress,
-        messages: [{ role: 'system', content: timed(change && !runError ? (wasThree ? CHANGE_3D : three ? TO_3D : CHANGE_SYSTEM) : three ? FIX_3D : FIX_SYSTEM, once) }, { role: 'user', content: frames.length ? [{ type: 'text', text: task }, ...frames.map((url) => ({ type: 'image_url' as const, image_url: { url } }))] : task }],
+        messages: [{ role: 'system', content: timed(change && !runError ? (flat ? TO_2D : wasThree ? CHANGE_3D : three ? TO_3D : CHANGE_SYSTEM) : three ? FIX_3D : FIX_SYSTEM, once) }, { role: 'user', content: frames.length ? [{ type: 'text', text: task }, ...frames.map((url) => ({ type: 'image_url' as const, image_url: { url } }))] : task }],
       } : {
         model: chosen.model,
         messages: [
@@ -161,7 +170,7 @@ export const POST = withProgress(async (request, live) => {
 
     if (result.truncated) throw new ProviderError('incomplete', 'The assistant reached its output limit before finishing.', 502);
     let parsed: unknown, changes: string[] | undefined;
-    if (textOnly) { const { code: fixed, before } = extractCode(result.raw); if (three) mustBeThree(fixed); changes = readChanges(before, change ? 1 : problems.length); parsed = { critique: '', satisfied: false, code: fixed }; }
+    if (textOnly) { const { code: fixed, before } = extractCode(result.raw); if (three) mustBeThree(fixed); else if (flat) mustBeFlat(fixed); changes = readChanges(before, change ? 1 : problems.length); parsed = { critique: '', satisfied: false, code: fixed }; }
     else try { parsed = JSON.parse(result.raw); } catch { throw new ProviderError('invalid_response', 'The assistant did not return valid JSON.', 502); }
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new ProviderError('invalid_response', 'The assistant response was not a JSON object.', 502);
     const { critique, satisfied, code: nextCode } = parsed as Record<string, unknown>;

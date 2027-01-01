@@ -82,7 +82,7 @@ async function mod(file) {
   }
   const url = data(code); cache.set(file, url); return url;
 }
-const { readPlan, PLANNER_RULES, PLAN_SCHEMA } = await import(await mod('src/utils/ai/assistantPlan.ts'));
+const { readPlan, styleOf, withStyle, PLANNER_RULES, PLAN_SCHEMA } = await import(await mod('src/utils/ai/assistantPlan.ts'));
 const { createAnimateJob } = await import(await mod('src/utils/ai/animateJob.ts')), { roughCode } = await import(await mod('src/utils/ai/roughCode.ts'));
 const shared = await import(await mod('app/api/ai/graphics-agent/shared.ts'));
 const routes = { '': await import(await mod('app/api/ai/graphics-agent/route.ts')), '/refine': await import(await mod('app/api/ai/graphics-agent/refine/route.ts')), '/review': await import(await mod('app/api/ai/graphics-agent/review/route.ts')) };
@@ -95,7 +95,15 @@ test('a step is 3D only when the plan says "3d"; everything else stays flat', ()
   for (const dimension of [undefined, '2d', '3D!', 3, null]) assert.equal('dimension' in one({ kind: 'draw', text: 'x', dimension }), false);
   assert.equal(one({ kind: 'change', doing: 'change', text: 'x', layer: 'drawing1', dimension: '3d' }, [drawing]).dimension, '3d');
   assert.equal('dimension' in one({ kind: 'edit', doing: 'add', text: 'x', dimension: '3d' }), false);
-  assert.deepEqual(PLAN_SCHEMA.properties.steps.items.properties.dimension.enum, ['2d', '3d']); assert.match(PLANNER_RULES, /flat drawings are the normal case/);
+  assert.deepEqual(PLAN_SCHEMA.properties.steps.items.properties.dimension.enum, ['2d', '3d']); assert.match(PLANNER_RULES, /must never need it/);
+  for (const dimension of ['2d', '3d']) assert.equal(one({ kind: 'change', doing: 'change', text: 'x', layer: 'drawing1', dimension }, [drawing]).dimension, dimension, 'the style can be switched both ways');
+});
+
+test('a planner that forgets the style: real things are 3D, drawings and signs are flat, also with wrong spelling', () => {
+  for (const said of ['a tree with honey bee home and a snack in tree', 'car driving in jungel', 'perfume bottle on table', 'draw a horse that runs', 'a 3d logo that turns', 'cartoon look but in 3 d', 'the moon', '']) assert.equal(styleOf(said), '3d', said);
+  for (const said of ['a cartoon cat', 'cartton dog runing', 'flat car', 'sketh of a house', 'a skecth of a boat', 'logo for my shop', 'bar chart of sales', 'an icon of a bell', 'a drawing of my house', '2D ball', 'hand drawn flower', 'ilustration of a river']) assert.equal(styleOf(said), '2d', said);
+  const plan = withStyle({ steps: [{ kind: 'draw', text: 'x' }, { kind: 'draw', text: 'x', dimension: '2d' }, { kind: 'edit', text: 'x' }] }, 'a river');
+  assert.deepEqual(plan.steps.map((s) => s.dimension), ['3d', '2d', undefined]); assert.equal(withStyle(null, 'x'), null);
 });
 
 test('the 3D instructions are general and name the limits the sandbox really has', () => {
@@ -177,4 +185,14 @@ test('the writer, "change it" and the review know the library; flat drawings do 
   assert.match(said[1].said, /keep its own light and materials/);
   for (const r of [await told('', { prompt: 'x', model: FREE }, fenced(FLAT)), await told('/refine', { prompt: 'x', code: FLAT, change: 'bluer', model: FREE }, fenced(FLAT))]) assert.doesNotMatch(r.said, /LIB/);
   const look = await told('/review', { mode: 'blind', reviewer: FREE, sets: [PICTURES], dimension: '3d' }, '{"subject":"x","motion":"y","unclear":""}'); assert.match(look.said, /ready-made set/); assert.match(look.said, /empty or dark/);
+});
+
+test('"make it a cartoon" turns a 3D scene into a flat drawing, and the check knows that everything looks new', async () => {
+  const flat = await told('/refine', { prompt: 'x', model: FREE, code: SOLID, change: 'make it a cartoon', dimension: '2d' }, fenced(FLAT));
+  assert.equal(flat.out.code, FLAT, JSON.stringify(flat.out)); assert.match(flat.said, /again as a flat Canvas 2D drawing/); assert.doesNotMatch(flat.said, /LIB\./);
+  assert.equal((await told('/refine', { prompt: 'x', model: FREE, code: SOLID, change: 'make it a cartoon', dimension: '2d' }, fenced(SOLID))).status, 502, 'still 3D is no answer');
+  const a = job(); await a.j.change({ id: 'l', code: SOLID, seconds: 3 }, 'make it a cartoon', '2d'); assert.deepEqual(a.calls.map((c) => [c.body.dimension, c.body.restyled]), [['2d', undefined], [undefined, true]]);
+  const b = job(); await b.j.change({ id: 'l', code: FLAT, seconds: 3 }, 'make it look real', '3d'); assert.deepEqual(b.calls.map((c) => [c.body.dimension, c.body.restyled]), [['3d', undefined], ['3d', true]]);
+  const c = job(); await c.j.change({ id: 'l', code: FLAT, seconds: 3 }, 'a softer cartoon', '2d'); assert.ok(c.calls.every((x) => !('dimension' in x.body) && !('restyled' in x.body)));
+  assert.match((await told('/review', { mode: 'change', reviewer: FREE, prompt: 'x', change: 'a cartoon', restyled: true, sets: [PICTURES, PICTURES] }, '{"done":true,"kept":true,"why":"x"}')).said, /whole new style/);
 });

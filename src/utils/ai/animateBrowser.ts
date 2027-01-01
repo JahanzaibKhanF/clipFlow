@@ -37,7 +37,7 @@ async function render(code: string): Promise<{ frames: AnimateFrames } | { error
 }
 
 /** Why 3D cannot be shown in this browser, or "". Asked before an AI call is spent on it. */
-async function no3d(): Promise<string> {
+export async function no3d(): Promise<string> {
   const sandbox = new GeneratedCanvasSandbox(16, 9);
   try {
     const r = await sandbox.load("function build(THREE) { return { scene: new THREE.Scene(), camera: new THREE.PerspectiveCamera(), update() {} }; }", true);

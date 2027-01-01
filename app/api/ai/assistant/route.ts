@@ -1,6 +1,6 @@
 import { configuredCloudModels, createProvider, publicError, ProviderError, selection } from '../../../../src/server/ai/providers';
 import { noteDailyLimit, takeFreeSlot } from '../../../../src/server/ai/geminiQuota';
-import { MAX_PLAN_LAYERS, MAX_SAID, PLANNER, PLAN_TIMEOUT_MS, PLANNER_RULES, PLAN_SCHEMA, planMessage, readPlan, type PlanRequest } from '../../../../src/utils/ai/assistantPlan';
+import { MAX_PLAN_LAYERS, MAX_SAID, PLANNER, PLAN_TIMEOUT_MS, PLANNER_RULES, PLAN_SCHEMA, planMessage, readPlan, withStyle, type PlanRequest } from '../../../../src/utils/ai/assistantPlan';
 import { backupModels } from '../../../../src/utils/ai/busyRetry';
 import { freeOnly, localOnly, parseJsonObject } from '../graphics-agent/shared';
 export const runtime = 'nodejs';
@@ -35,7 +35,7 @@ export async function POST(request: Request) {
       if (chunk.type === 'delta') text += chunk.text; else finished = !chunk.truncated;
       if (text.length > 16000) throw new ProviderError('size', 'The plan was too long.');
     }
-    const plan = parseJsonObject(text);
+    const plan = withStyle(parseJsonObject(text), said);
     if (!finished || !readPlan(plan, layers.map((l) => ({ ...l, id: l.ref })))) throw new ProviderError('invalid_response', 'The plan was not usable.', 502);
     return Response.json({ plan, apiCalls }, { headers: { 'Cache-Control': 'no-store' } });
   } catch (error) {

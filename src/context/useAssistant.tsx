@@ -9,7 +9,7 @@ import { useRoomForWork } from "../hooks/useProjectRoom";
 import { useMediaImport } from "../hooks/useMediaImport";
 import type { PickedMediaFile } from "../utils/pickMediaFiles";
 import type { AppContextType } from "../types/types";
-import { animateJob } from "../utils/ai/animateBrowser";
+import { animateJob, no3d } from "../utils/ai/animateBrowser";
 import { createAssistant, entriesToSave, readEntries, type Assistant, type StepResult } from "../utils/ai/assistantJob";
 import { MAX_PLAN_LAYERS, instructionFor, type AssistantLayer, type AssistantStep, type LayerKind } from "../utils/ai/assistantPlan";
 import { loadRequests, saveRequests } from "../utils/projectLocalStore";
@@ -81,7 +81,9 @@ function useAssistantJob(initialPrompt?: string, initialFiles?: PickedMediaFile[
           show(added.startTime);
         };
         const stop = animateJob.subscribe(() => { if (animateJob.get().busy && animateJob.get().run) add(); });
-        try { await animateJob.make(step.prompt, "fast", step.seconds, step.background, step.dimension, step.movement ? onceLength(step.seconds) : undefined); } finally { stop(); }
+        // The AI chose 3D, not the user: a browser that cannot show it gets a flat drawing instead of an error.
+        const solid = step.dimension && (/\b3[\s-]*d\b/i.test(said) || !(await no3d())) ? step.dimension : undefined;
+        try { await animateJob.make(step.prompt, "fast", step.seconds, step.background, solid, step.movement ? onceLength(step.seconds) : undefined); } finally { stop(); }
         const { error, notice } = animateJob.get(), final = shown(); add();
         if (!added) throw new Error(error || "The drawing was stopped.");
         // Stopped during the repair: the drawing is there, so the step is done.

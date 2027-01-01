@@ -30,7 +30,7 @@ export async function POST(request: Request) {
   try {
     const body = await request.text();
     if (body.length > 12_000_000) throw new ProviderError('input', 'Request too large.', 413);
-    const { mode, reviewer, sets, prompt, blind, tried, change, background, dimension, once: length } = JSON.parse(body) as { once?: unknown; mode: keyof typeof PROMPTS; reviewer: unknown; sets: string[][]; prompt?: unknown; blind?: Record<string, unknown>; tried?: unknown; change?: unknown; background?: unknown; dimension?: unknown };
+    const { mode, reviewer, sets, prompt, blind, tried, change, background, dimension, restyled, once: length } = JSON.parse(body) as { once?: unknown; mode: keyof typeof PROMPTS; reviewer: unknown; sets: string[][]; prompt?: unknown; blind?: Record<string, unknown>; tried?: unknown; change?: unknown; background?: unknown; dimension?: unknown; restyled?: unknown };
     if (!Object.prototype.hasOwnProperty.call(PROMPTS, mode)) throw new ProviderError('input', 'Unknown review mode.', 400);
     const chosen = selection(typeof reviewer === 'string' ? reviewer : '');
     freeOnly(chosen.provider, chosen.model, true); picked = chosen;
@@ -45,7 +45,7 @@ export async function POST(request: Request) {
     const parts: ({ type: 'text'; text: string } | { type: 'image_url'; image_url: { url: string } })[] = [
       // A blind check never carries the request, even if a caller sends it.
       { type: 'text', text: asked + (background === 'none' ? '\n\nThe drawing is made to lie over a video, so it has no background on purpose. The plain grey behind it is not part of it; never count a missing background, ground or shadow as a problem.' : '') + (dimension === '3d' ? THREE_NOTE : '') + (mode === 'blind' ? '' : `\n\nRequest: ${prompt}`)
-        + (mode === 'change' ? `\n\nChange the user asked for: ${change}` : '')
+        + (mode === 'change' ? `\n\nChange the user asked for: ${change}` : '') + (mode === 'change' && restyled === true ? '\n\nThe user asked for a whole new style, so B was made anew: every line and surface may differ. "kept" is true if the subject, the setting and what happens are still the same.' : '')
         + (seen ? `\n\nBefore knowing the request, you described the same drawing as: ${JSON.stringify(seen)}` : '')
         + (skip.length ? `\n\nThese repairs were tried and did not make it better. Do not list them again; choose different problems:\n${skip.map((p) => `- ${p.part}: ${p.wrong}`).join('\n')}` : '') },
       ...sets.flatMap((set, s) => [

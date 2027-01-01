@@ -126,7 +126,7 @@ test('route: this computer only, one call to the small free model, only checked 
   const ask = async (body, url = 'http://localhost:3000/api/ai/assistant') => { const r = await route.POST(new Request(url, { method: 'POST', body: typeof body === 'string' ? body : JSON.stringify(body) })); return { status: r.status, text: await r.text() }; };
   const { id: _, ...T } = T1, good = { said: 'a boat', layers: [T], history: [{ said: 'before', layers: ['text1'] }], playhead: 2, total: 5 };
   try {
-    const ok = await ask(good); assert.equal(ok.status, 200, ok.text); assert.deepEqual(JSON.parse(ok.text), { plan: answer, apiCalls: 1 });
+    const ok = await ask(good); assert.equal(ok.status, 200, ok.text); assert.deepEqual(JSON.parse(ok.text), { plan: { steps: [{ ...draw('the boat'), dimension: '3d' }] }, apiCalls: 1 }, 'the style is always there');
     assert.match(sent[0].url, /models\/gemini-3\.5-flash-lite:generateContent/); const message = JSON.parse(sent[0].body.contents[0].parts[0].text); assert.deepEqual([message.request, message.layers[0].name, message.latestRequests[0].said, message.playhead], ['a boat', 'Hello', 'before', 2]);
     assert.ok(!ok.text.includes('fake-secret')); assert.ok(sent[0].body.generationConfig.responseJsonSchema, 'the shape is enforced');
     for (const bad of ['no json', '[]', { steps: [] }, { steps: [{ kind: 'edit', text: 'x', layer: 'text7' }] }]) { answer = bad; const r = await ask(good); assert.deepEqual([r.status, JSON.parse(r.text).code], [502, 'invalid_response'], JSON.stringify(bad)); }

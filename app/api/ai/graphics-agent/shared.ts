@@ -130,6 +130,11 @@ export function mustBeThree(code: string) {
   if (!isThreeCode(code)) throw new ProviderError('invalid_response', 'The assistant response did not include function build(THREE, w, h).', 502);
 }
 
+/** And the other way: a cartoon was asked for. */
+export function mustBeFlat(code: string) {
+  if (isThreeCode(code) || !/\bdraw\b/.test(code)) throw new ProviderError('invalid_response', 'The assistant response did not include function draw(ctx, t, w, h).', 502);
+}
+
 /** The model's whole answer as one JSON object. A ```json fence around all of it is unwrapped. */
 export function parseJsonObject(raw: string): Record<string, unknown> {
   let value: unknown;
