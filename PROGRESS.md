@@ -1,4 +1,31 @@
-## 2027-01-01: smooth preview, full-length movement, small screens, titles, 3D advice (branch `feat/3d`, the newest). Continue here
+## 2027-01-01, second round: the hidden library (branch `feat/3d-library`, the newest). Continue here
+
+**Confirmed by the owner with real AI** (branch `feat/3d`): the jungle plays at 29 pictures per second (before 9), full-length movement and titles work.
+New problem they found: quality depends on which AI answers. The main AI made a beautiful jungle, a backup a box car in an empty dark forest.
+
+- **Library**: 12 materials, 4 lights, 12 models (2 cars, 3 trees, bush, fern, blades of grass, rock; person, horse and fish that move). 28 files, 6.5 MB, all CC0,
+  each license checked at the source: [docs/library/LICENSES.md](docs/library/LICENSES.md). Made by `scripts/library/build.mjs`.
+- **`LIB` in the sandbox** (`libraryWorker.ts`): `LIB.environment`, `LIB.material`, `LIB.model`, `LIB.copies`. The page finds the names in the code, fetches only those files
+  (`library.ts`, kept in the browser's Cache storage) and hands them in; the sandbox still has no network. A missing file is asked for twice, then a simple shape
+  of the same size and colour stands there. Code without `LIB` loads nothing and is unchanged. All copies are light far away and left out outside the view.
+- **Instructions** (`libraryPrompt.ts`, made from the file list): writer, "Change it" and "make it 3D" know the library, the reviewer knows that ready-made parts cannot be
+  reshaped. The 3D advice is a third shorter, because the library does light, reflections and shadows. New: no empty or dark scenes unless asked.
+- **Planner**: also chooses 3D for an outdoor place, a vehicle or a product that shall look filmed. Otherwise flat drawings stay the normal case. To undo: `"dimension"` in `PLANNER_RULES`.
+- **Proof** with three hand-written scenes, pictures and speed: [docs/library/README.md](docs/library/README.md). 26 to 30 pictures per second.
+
+Tests, fake replies only, $0, no live AI call: 343 unit tests, `tsc`; all sections of `ai-three` (new: `library`, `animal`, `proof`) and `ai-generated-canvas`, `flow, change` of `ai-animate`,
+`play, library` of `ai-preview-speed`. After the new instructions only unit tests, `proof` and `library` of the speed test ran again.
+
+Failed on the way: the free packs with a clothed person, a wolf and a better horse could not be downloaded (Google Drive: quota exceeded), so `person` wears clothes made by our script.
+
+**Not tested:** real AI with the library (whether backups use it well, and whether answers come faster), `npm run build`, `simple-view` and `design` suites after this work, other browsers, phones.
+
+**Next steps:**
+1. With real AI: "a car driving through a jungle in 3D" with the main AI, then the same with a backup. Both should use `LIB` (Advanced view shows the code). Then "a horse walking over a meadow", "a perfume bottle on a wooden table, like a photo".
+2. If a model is ignored or misused: `src/utils/ai/libraryPrompt.ts`. If 3D is chosen too often: `PLANNER_RULES`.
+3. With the dev server stopped: `npm run build`.
+
+## 2027-01-01: smooth preview, full-length movement, small screens, titles, 3D advice (branch `feat/3d`)
 
 Made on the owner's home laptop (4 cores, 7 GB, Intel HD 520). **Confirmed by the owner with real AI:** a 3D planet, its rings changed to gold, and "a red
 car driving through a jungle in 3D, the camera follows from behind and then moves around to the front".

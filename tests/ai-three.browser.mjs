@@ -5,6 +5,7 @@
 // prompt: the prompt box with a fake planner and fake writers: a 3D drawing, a change of it, undo
 // Run camera and light one after the other, not side by side: both are heavy for the processor.
 // library: LIB in the sandbox: same pictures, browser store, missing files, wrong names, no network
+// proof: pictures of the three scenes of library-scenes.mjs, with and without the library (OUT_DIR=docs/library renews them)
 // animal: a scene with LIB in the real editor, like camera
 // camera, light, clear: a scene in the real editor: preview, trim, move, undo, save, reopen, export (needs ffmpeg)
 import assert from 'node:assert/strict';
@@ -129,6 +130,15 @@ const sections = {
   light: () => inEditor('light', LIGHT),
   clear: () => inEditor('clear', CLEAR),
   animal: () => withCard((own) => inEditor('animal', WALK_LIB, own)),
+  // The pictures of docs/library: left with the library, right the same scene without it.
+  proof: () => withCard(async (own) => {
+    const { page } = await sandboxPage(own), to = process.env.OUT_DIR || out;
+    for (const [name, [withIt, without, t]] of Object.entries(PROOF)) {
+      const r = await page.evaluate(async ([codes, t]) => { const c = document.createElement('canvas'); c.width = 1920; c.height = 540; const x = c.getContext('2d'); for (const [i, code] of codes.entries()) { const s = new Sandbox(640, 360), l = await s.load(code); if (!l.ok) return l; const f = await s.render(t, 960, 540); if (!f.ok) return f; x.drawImage(f.bmp, i * 960, 0); s.dispose(); } return { ok: true, url: c.toDataURL('image/jpeg', 0.86) }; }, [[withIt, without], t]);
+      assert.equal(r.ok, true, r.error); await writeFile(`${to}/${name}.jpg`, Buffer.from(r.url.split(',')[1], 'base64'));
+    }
+    await page.close();
+  }),
   library: () => withCard(async (own) => {
     const { page, requests } = await sandboxPage(own), files = () => requests.filter((u) => u.includes('/library/')).map((u) => u.split('/').pop().split('.')[0]).sort();
     assert.equal((await page.evaluate((code) => once(code), CLEAR)).ok, true); assert.deepEqual(files(), [], 'a drawing without LIB loads no library file'); assert.equal(requests.some((u) => /libraryList|libraryWorker/.test(u)), false);

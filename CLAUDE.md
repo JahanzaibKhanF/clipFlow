@@ -19,6 +19,11 @@ It creates by code, not by pixels like a diffusion model.
 Not wanted: emoji-style art, ready-made clipart as the main idea, hardcoded subjects, or
 prompt-specific rules.
 
+## Product rules
+- ClipFlow must feel like a simple AI video generator: type, wait a little, watch. One box. Never show textures, models, bones or code in Simple view.
+- The AI chooses everything itself. Every new feature must make results faster or better, otherwise leave it out.
+- No paid tools. The library helps the AI. It is not clipart: the AI still makes the scene, light, movement and camera, and it may always build things itself.
+
 ## Rules
 - Free models only. OpenRouter model IDs must end in `:free`. No paid fallback.
 - Gemini is approved for its free tier only: models that Google's pricing page marks free of charge, through the
@@ -37,7 +42,8 @@ prompt-specific rules.
 | --- | --- | --- | --- |
 | `main` | 1a55d67 | Same as the live site. A push to main deploys it | Editor, AI Director, providers |
 | `feat/graphics-agent-loop` | newest | Current base: Gemini, best of 3, accept or reject fixes | The whole loop |
-| `feat/3d` | newest | THE NEWEST: start here. From `feat/simple-view`: AI-written Three.js as a timeline layer, project limit dialog | Everything |
+| `feat/3d-library` | newest | THE NEWEST: start here. From `feat/3d`: the hidden library for 3D drawings | Everything |
+| `feat/3d` | 7418bc6 | Contained in `feat/3d-library`. From `feat/simple-view`: AI-written Three.js as a timeline layer, project limit dialog | Everything |
 | `feat/simple-view` | a1bc2db | Contained in `feat/3d`. From `fix/editor-bugs`: Simple view, one prompt box, files, project pictures, new design | Everything |
 | `fix/editor-bugs` | newest | From `feat/ai-animate`: saving, media, export fixes, export storage | Everything |
 | `feat/ai-animate` | d616e10 | From the loop branch: "AI Animate" panel inside the editor | Panel, job store, export fix |
@@ -79,6 +85,9 @@ Sandbox
 - `src/utils/ai/generatedCanvasSandbox.ts`: Worker in an opaque-origin iframe, no network or DOM, 1.5 s per frame, code written for 640x360
 - `src/utils/ai/threeSandbox.ts`: the 3D worker, its limits and sentences. 3D code is `build(THREE, w, h)`, known by `isThreeCode`. Three.js is the
   committed file in `public/vendor`, made by `scripts/build-three-sandbox.mjs`; the app never imports `three`
+- Hidden library: `LIB`, 4th parameter of `build`. `library.ts` (page: finds the names in the code, fetches the files), `libraryWorker.ts` (the helper, runs in the sandbox),
+  `libraryPrompt.ts` (what the writers are told), `libraryList.ts` (generated, do not edit), `scripts/library/build.mjs` (makes the files). Only CC0, each source in
+  `docs/library/LICENSES.md`, at most 25 MB. Never rename or remove an item: saved projects use the names
 - A movement that plays once has `// once: 8` as the first line of its code (`onceSeconds`, `markOnce`, `layerTime` in `generatedCanvasSandbox.ts`). Only the server
   writes that line. Every place that shows a drawing asks `layerTime`; never calculate the time with `% 3` yourself. `movementStart` of the layer: seconds cut at the beginning
 - `src/utils/ai/previewFrames.ts`: frames of the live preview: drawn ahead, kept within 128 MB, 3D smaller while playing, exact when paused; it closes its own bitmaps
@@ -164,8 +173,8 @@ BASE_URL=http://localhost:3000 node tests/ai-generated-canvas.browser.mjs
 - `tests/ai-animate.browser.mjs`: `ONLY=flow,change,errors,mobile,transparent,live,video,specks`. Fake replies.
 - `simple-view.browser.mjs` (`ONLY=switch,box,ask,once,again,screens,trouble,busy,lost,room,titles,beside,kept,loose,files,pictures,live,phone`) and `design.browser.mjs` (`ONLY=desktop,phone,light,phone-light`,
   `OUT_DIR=docs/design/simple-view` renews the pictures): fake replies only.
-- `ai-three.browser.mjs` (`ONLY=sandbox,nowebgl,prompt,camera,light,clear`): 3D; run `camera` and `light` one after the other. The scenes in `three-scenes.mjs` exist only for tests.
-- `ai-preview-speed.browser.mjs` (`ONLY=sandbox,play`, `MIN_FPS=24`): pictures per second on the real graphics card; run it alone.
+- `ai-three.browser.mjs` (`ONLY=sandbox,nowebgl,prompt,camera,light,clear,library,animal,proof`): 3D; the last three use `library-scenes.mjs` and need a graphics card; run `camera` and `light` one after the other. The scenes in `three-scenes.mjs` exist only for tests.
+- `ai-preview-speed.browser.mjs` (`ONLY=sandbox,play,library`, `MIN_FPS=24`): pictures per second on the real graphics card; run it alone.
 - `editor-bugs.browser.mjs`: accounts, saving, media, export, storage on a fake database. Its header says how to start it.
   Never point it, or any sign-up, at the owner's server: that one uses the real database.
 - `ai-live.mjs`, `ai-real-video.browser.mjs`, `ai-inference-bench.mjs` and `scripts/ai-*benchmark.mjs`
