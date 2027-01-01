@@ -117,6 +117,17 @@ try {
     await say(page, 'let it repeat'); await until(() => (graphics(page)[0].periodSeconds === 3 && !('movementStart' in graphics(page)[0])) || graphics(page)[0], 'a loop again'); assert.equal(ai.calls[0].body.once, 0);
     await to(page, 'Undo'); await until(() => graphics(page)[0].code.startsWith('// once: 8') || graphics(page)[0].code, 'one undo brings the trip back'); assert.ok(Math.abs(graphics(page)[0].movementStart - cut.movementStart) < 0.01);
     await page.reload(); await box(page).waitFor(); await seek(0.95); await sees(220, 'the same after a reload'); assert.deepEqual(page.errors, []);
+  }), section('again', async () => {
+    // The AI's answers for a title are refused: first twice, then always. Nothing is ever applied twice.
+    const page = await open(), { ai } = page, BAD = { ...TITLE, values: { ...TITLE.values, textColor: 'white' } }, NOTITLE = { action: 'add', layer: 'shape', values: { kind: 'rect', x: 0, y: 0, width: 100, height: 100, fill: '#123456' } }; let answers = [BAD, BAD, TITLE];
+    ai.plan = () => ({ steps: [{ kind: 'edit', doing: 'add', what: 'the title', text: 'Add the title "Hello" at the bottom', words: 'Hello' }] }); ai.edit = () => [answers.shift()];
+    await say(page, 'add the title Hello at the bottom'); await page.getByText('Added the title').waitFor(); assert.equal(ai.edits.length, 3); await until(() => texts(page).length === 1 || texts(page).length, 'one title'); assert.equal(await page.getByRole('alert').filter({ hasText: /./ }).count(), 0, 'no error was shown');
+    await sleep(1500); assert.equal(texts(page).length, 1); await to(page, 'Undo'); await until(() => texts(page).length === 0 || texts(page).length, 'one Undo takes all of it back');
+    // An answer without the title is corrected as well, and its box is never applied.
+    answers = [NOTITLE, TITLE]; ai.edits.length = 0; await say(page, 'add the title Hello at the bottom'); await until(() => texts(page).length === 1 || texts(page).length, 'the title'); assert.equal(ai.edits.length, 2); assert.equal((page.store.json.shapes ?? []).length, 0);
+    await to(page, 'Undo'); await until(() => texts(page).length === 0 || texts(page).length, 'undone');
+    answers = [BAD, BAD, BAD, TITLE]; ai.edits.length = 0; await say(page, 'add the title Hello at the bottom'); const retry = page.getByRole('button', { name: 'Try again' }); await retry.waitFor(); assert.equal(ai.edits.length, 3); assert.equal(texts(page).length, 0);
+    await retry.click(); await until(() => texts(page).length === 1 || texts(page).length, 'by hand'); assert.equal(ai.edits.length, 4); await sleep(1500); assert.equal(texts(page).length, 1); assert.deepEqual(page.errors, []);
   }), section('phone', async () => {
     const page = await open({ device: devices['Pixel 7'] }); await box(page).waitFor(); const { width, height } = page.viewportSize();
     for (const what of [box(page), create(page), ...['Play', 'Undo', 'Export', 'Advanced'].map((name) => page.getByRole('button', { name, exact: true }))]) { const b = await what.boundingBox(); assert.ok(b.x >= 0 && b.x + b.width <= width && b.y >= 0 && b.y + b.height <= height, 'everything fits on the screen'); }

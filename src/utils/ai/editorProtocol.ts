@@ -157,7 +157,7 @@ const INSTRUCTIONS = {
   safety: `Target named layers or selectedIds; linkedAudioIds links video/audio. Ask with operations:[] if ambiguous, impossible or unsupported. Never invent IDs/media or omit required steps. No pixels/audio were provided. Automatic subject background removal is not connected; clip effects, speed, captions, enhancement and media generation are manual-only. Existing editing capabilities remain available.`,
   native: `Native: add(layer,values) text/shape/brush/blur; update(layer,targetId,values); delete(layer,targetId); moveOnTimeline(layer,targetId,at) changes TIMELINE placement only; split(video,targetId,at) uses timeline seconds; trim(video,targetId,sourceStart,sourceEnd) uses source seconds. Cuts require normal-speed video without effects. Multiple edits are ordered operations in one plan. Preserve other fields.`,
   motion: `Canvas motion: update actual keyframes; preserve timelineStart/startPosition/endPosition and audio timing. A duration is not a new start time. x/y keyframes are pixel OFFSETS from base position; rotation is added degrees; scale is a multiplier. keys:[{t:absoluteTimelineSeconds,value,ease:"linear"}], distinct times/values within visibility. Travel left/right/up/down is Canvas motion; explicit scheduling uses moveOnTimeline. For x/y tracks calculate value=desiredCanvasPosition-basePosition. For an unrotated video with no preset animation and fixed scale: visible left/top is 0; right is canvas.width-width*scale and bottom is canvas.height-height*scale (scale defaults 1). Rotation/presets/changing scale alter the visible bounds. Thus edge-to-edge motion needs offsets -basePosition to farEdge-basePosition, NOT absolute positions. Do not add new layers when only editing an existing one. Static positions: video/shape/brush x,y; text textX,textY; image imageX,imageY. Sizes in pixels.`,
-  layout: `Text layout: every new text operation has layout:{relativeTo:"canvas" or existing video/image ID,vertical:"top"|"middle"|"bottom",horizontal:"left"|"center"|"right",motion:"left-to-right"|"right-to-left"|"top-to-bottom"|"bottom-to-top"|"none",duration:seconds}. Choose vertical and horizontal independently from the requested placement; horizontal center does not mean vertical middle. If unspecified, use middle/center. These are placement, not travel direction. App measures fonts, picks readable size/width, wraps/aligns and compiles safe native offset keys. Default relativeTo canvas; use media ID only when placement explicitly refers to that media. Muting selected video alone does NOT make title placement media-relative. Omit fontSize,width,height,textX,textY,keyframes unless explicitly requested by user; explicit native fields win. margin optional fraction of shorter edge, default .05. allowOffscreen only if explicitly requested. Do not combine layout motion with raw position keys or preset animation. Static media only for relative placement; moving/rotated references give a clear error. No extra call needed.`,
+  layout: `Text layout: every new text operation has layout:{relativeTo:"canvas" or existing video/image ID,vertical:"top"|"middle"|"bottom",horizontal:"left"|"center"|"right",motion:"left-to-right"|"right-to-left"|"top-to-bottom"|"bottom-to-top"|"none"}. Only text that travels also has duration:seconds, above 0; text that stays in place has motion:"none" and no duration. Choose vertical and horizontal independently from the requested placement; horizontal center does not mean vertical middle. If unspecified, use middle/center. These are placement, not travel direction. App measures fonts, picks readable size/width, wraps/aligns and compiles safe native offset keys. Default relativeTo canvas; use media ID only when placement explicitly refers to that media. Muting selected video alone does NOT make title placement media-relative. Omit fontSize,width,height,textX,textY,keyframes unless explicitly requested by user; explicit native fields win. margin optional fraction of shorter edge, default .05. allowOffscreen only if explicitly requested. Do not combine layout motion with raw position keys or preset animation. Static media only for relative placement; moving/rotated references give a clear error. No extra call needed.`,
   text: `Text: textColor=hex,isBold/isItalic/isUnderline booleans. Quoted words are literal. Style/motion are NOT display text; if words missing ask the user what it should say. New text: content/style in add.values; automatic placement/motion in add.layout, NOT values.keyframes. Explicit raw keyframes require layout.motion:"none". Other new-layer fields and motion go inside add.values. Omit unrequested fields.`,
   media: `ChromaKey requires enabled,color (#RRGGBB),tolerance 0..1,edgeFeather .01..1,edgeThin -1..1; only use requested screen color, never substitute for subject removal. colorAdjustments requires brightness,contrast,saturation (0..3),temperature (-100..100).`,
   drawing: `Drawing parts: n unique name,g group|ellipse|rect|triangle|path,b=[centerX,centerY,width,height] in canvas-centered square units 0..1,c hex fill or transparent. Later parts on top; no emoji/text substitutes. parent is an earlier part: b center becomes OFFSET from parent, sizes remain square units. group is unpainted shared pivot. a=degrees. path: p=[[x,y],...] local 0..1 on .05 grid,closed boolean,smooth optional,stroke hex,sw .001..05. Open path needs stroke. Native brush uses points:[{x,y}],local0..1 in a pixel box,color=stroke,strokeWidth pixels. Motion m=[[t,dx,dy,degrees,scale],...] starts [0,0,0,0,1]; omit for static parts. Max24 parts,32 path points,8 motion keys; duration .1..10s. Keep geometry on canvas. Native shape kind rectangle|ellipse|polygon. Other native fields are constrained by the schema; inspect only if needed.`
@@ -262,6 +262,31 @@ export function extractJsonObject(raw: string): string | null {
 }
 
 
+type Loose = Record<string, any>;
+/**
+ * Small slips in a new text or its layout that leave no doubt about what is meant. Small models make them often, and
+ * the whole title failed because of them. Nothing is guessed: what is missing, unknown or contradictory is still refused.
+ */
+function tidyText(op: Loose): void {
+  const row = (v: unknown) => (v === "center" ? "middle" : v), dropNulls = (o: Loose) => { for (const k of Object.keys(o)) if (o[k] === null) delete o[k]; };
+  if (op.action === "add") {
+    if (op.targetId === "" || op.targetId === null) delete op.targetId; // a new layer has no ID yet
+    if (op.values && typeof op.values === "object") {
+      dropNulls(op.values);
+      if (op.values.layout && op.layout === undefined) { op.layout = op.values.layout; delete op.values.layout; } // one level too deep
+    }
+  }
+  const layout = op.layout; if (!layout || typeof layout !== "object" || Array.isArray(layout)) return;
+  dropNulls(layout);
+  if (layout.motion === undefined || layout.motion === "none") delete layout.duration; // the time of a movement that does not exist
+  if (!Object.hasOwn(layout, "vertical") || !Object.hasOwn(layout, "horizontal")) return;
+  layout.vertical = row(layout.vertical); if (layout.horizontal === "middle") layout.horizontal = "center";
+  layout.relativeTo ??= "canvas"; // the default the instructions name
+  // The same place said twice; two different places are still refused.
+  if (layout.anchor === nativeAnchor(layout.vertical, layout.horizontal)) delete layout.anchor;
+}
+const nativeAnchor = (vertical: string, horizontal: string) => { const row = vertical === "middle" ? "center" : vertical; return row === "center" && horizontal === "center" ? "center" : `${row}-${horizontal}`; };
+
 export function parseEditorResponse(raw: string, canvas?: { width: number; height: number }): EditorPlan {
   const json=extractJsonObject(raw);
   if(!json) throw new Error("The reply did not include a complete JSON plan.");
@@ -278,16 +303,16 @@ export function parseEditorResponse(raw: string, canvas?: { width: number; heigh
   }
   // The unambiguous model-facing scheduling action maps to the existing native
   // transaction. Old saved native plans remain readable; no renderer changes.
-  if (Array.isArray(response.operations)) for (const op of response.operations) {
+  if (Array.isArray(response.operations)) for (const [i, op] of response.operations.entries()) {
     if (op?.action === "moveOnTimeline") op.action = "move";
+    if (op?.layer === "text") tidyText(op);
     if (op?.layer === "text" && op.layout && typeof op.layout === "object" &&
         (Object.hasOwn(op.layout, "vertical") || Object.hasOwn(op.layout, "horizontal"))) {
       // Validate before resolving: no missing axes, mixed anchor/axis formats,
       // guessed defaults or dropped explicit native fields.
-      validateSchema(op.layout, MODEL_TEXT_LAYOUT_SCHEMA);
+      validateSchema(op.layout, MODEL_TEXT_LAYOUT_SCHEMA, `response.operations[${i}].layout`);
       const { vertical, horizontal, ...rest } = op.layout;
-      const row = vertical === "middle" ? "center" : vertical;
-      op.layout = { ...rest, anchor: row === "center" && horizontal === "center" ? "center" : `${row}-${horizontal}` };
+      op.layout = { ...rest, anchor: nativeAnchor(vertical, horizontal) };
     }
   }
   // Strict validation before the legacy parser prevents alias/color rewrites.

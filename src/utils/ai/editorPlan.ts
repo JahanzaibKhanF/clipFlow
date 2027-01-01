@@ -178,7 +178,7 @@ export function validateSchema(value: unknown, schema: Schema, path = "response"
     return;
   }
   const fail = (why: string): never => { throw new Error(`${path}: ${why}`); };
-  if (schema.enum && !schema.enum.includes(value)) fail("unsupported value");
+  if (schema.enum && !schema.enum.includes(value)) fail(`unsupported value${schema.enum.length <= 20 ? `; use one of ${schema.enum.map((v) => JSON.stringify(v)).join(", ")}` : ""}`);
   if (schema.type === "object") {
     if (!value || typeof value !== "object" || Array.isArray(value)) fail("expected an object");
     const record = value as Record<string, unknown>;

@@ -143,7 +143,12 @@ function useDirectorJob() {
       if (!model) throw new Error("This request needs an AI model. Choose an available model. Instant shortcuts can optionally handle some simple edits.");
       director.current ??= new LocalDirector();
       if (step) await loadTitleFonts(`${prompt} ${before.doc.texts.map((t) => t.text).join(" ")}`);
-      plan = await director.current.generate({ ...input, model }, controller.signal, setProgress, plan => { if (step) applyWithTitles(before.doc, plan, before.canvas, input.prompt); else applyPlan(before.doc, plan, before.canvas); }, undefined, { models: backups, onBusy: step?.onBusy });
+      plan = await director.current.generate({ ...input, model }, controller.signal, setProgress, plan => {
+        if (!step) { applyPlan(before.doc, plan, before.canvas); return; }
+        const next = applyWithTitles(before.doc, plan, before.canvas, input.prompt).doc;
+        // An edit that leaves out what was asked for is corrected like any other refused answer. No edit at all is a question.
+        if (plan.operations.length) for (const words of [input.prompt, step.sentence]) assertRequestedOutcomes({ ...input, prompt: words }, plan, before.doc, next);
+      }, undefined, { models: backups, onBusy: step?.onBusy, again: !!step });
     }
     if (controller.signal.aborted) return;
     const proposed = execute(before, plan, input);

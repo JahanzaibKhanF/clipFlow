@@ -1,8 +1,9 @@
-import { abortable, DIRECTOR_TIMEOUT_MS, DIRECTOR_REPAIR_WINDOW_MS, DIRECTOR_MAX_CALLS, DIRECTOR_TIMEOUT_MESSAGE } from "./directorLimits";
+import { abortable, DIRECTOR_RETRY_WINDOW_MS, DIRECTOR_TIMEOUT_MS, DIRECTOR_REPAIR_WINDOW_MS, DIRECTOR_MAX_CALLS, DIRECTOR_TIMEOUT_MESSAGE } from "./directorLimits";
 import { askWithBackup, busyReason, TRYING } from "./busyRetry";
 import { prepareLayoutFonts, parseEditorResponse, type DirectorInput } from "./editorProtocol";
 import type { EditorPlan } from "./editorPlan";
 
+export const TRYING_AGAIN = "That did not fit, trying once more";
 export type LocalProgress = { label: string; preview?: string; percent?: number };
 
 // Show the model's own draft summary, not raw JSON or private reasoning.
@@ -51,7 +52,7 @@ export class LocalDirector {
   constructor(private readonly timeoutMs = DIRECTOR_TIMEOUT_MS) {}
   dispose() { this.active?.abort(); }
 
-  async generate(input: DirectorInput & { model: string }, signal: AbortSignal, progress: (value: LocalProgress) => void, validate?: (plan: EditorPlan) => void, metrics?: (event: Record<string, unknown>) => void, backup: { /** Given: a busy AI is asked once more, then these. */ models?: string[]; onBusy?: () => void } = {}): Promise<EditorPlan> {
+  async generate(input: DirectorInput & { model: string }, signal: AbortSignal, progress: (value: LocalProgress) => void, validate?: (plan: EditorPlan) => void, metrics?: (event: Record<string, unknown>) => void, backup: { /** Given: a busy AI is asked once more, then these. */ models?: string[]; /** When the correction is refused too: ask once more from the beginning. Nothing was applied by then. */ again?: boolean; onBusy?: () => void } = {}): Promise<EditorPlan> {
     if (this.active) throw new Error("Please wait for the current edit to finish.");
     const controller = new AbortController(); this.active = controller;
     const cancel = () => controller.abort();
@@ -70,12 +71,14 @@ export class LocalDirector {
       recordDirectorMetric(diagnostic);
     };
     let current = input.model;
-    let correction: { response: string; error: string } | undefined;
+    let correction: { response: string; error: string } | undefined, fresh = false;
+    /** One clean start: the same request without the refused answers, if enough of the time is left. */
+    const again = () => { if (!backup.again || fresh || performance.now() - started >= DIRECTOR_RETRY_WINDOW_MS) return false; fresh = true; correction = undefined; return true; };
     try {
-      for (let attempt = 0; attempt < 2; attempt++) {
+      for (let attempt = 0; attempt < 3; attempt++) {
         attemptNumber = attempt + 1; lastRawResponse = "";
         if (debug) console.info(`[AI Director] Request started · ${input.model} · attempt ${attemptNumber}`);
-        progress({ label: attempt ? "Checking and correcting the edit…" : "Connecting to your assistant…", preview: "" });
+        progress({ label: fresh ? TRYING_AGAIN : attempt ? "Checking and correcting the edit…" : "Connecting to your assistant…", preview: "" });
         const ask = async (model: string) => {
           const counted = inferenceCalls++;
           try {
@@ -113,7 +116,7 @@ export class LocalDirector {
               if (event.type === "result") {
                 result = event.text; lastRawResponse = event.text;
                 if (process.env.NODE_ENV === "development") {
-                  console.groupCollapsed(`[AI Director] ${model} · ${attempt ? "correction" : "initial"} response`);
+                  console.groupCollapsed(`[AI Director] ${model} · ${fresh ? "second start" : attempt ? "correction" : "initial"} response`);
                   console.log("Raw assistant response (before validation):", event.text);
                   console.groupEnd();
                 }
@@ -146,8 +149,10 @@ export class LocalDirector {
           return plan;
         } catch (error) {
           if (debug) console.warn(`[AI Director] Validation rejected attempt ${attemptNumber}:`, error instanceof Error ? error.message : String(error), "Raw assistant response:", result);
+          if (attempt && again()) continue;
           if (attempt) throw new Error("The assistant could not produce a valid edit after correcting it. Your scene was not changed.");
           if (inferenceCalls >= DIRECTOR_MAX_CALLS || performance.now() - started >= DIRECTOR_REPAIR_WINDOW_MS) {
+            if (again()) continue;
             throw new Error("The generated edit was invalid. Automatic correction was skipped to avoid another long wait. Your scene was not changed.");
           }
           correction = { response: result.slice(0, 12000), error: (error instanceof Error ? error.message : "Invalid edit").slice(0, 1000) };

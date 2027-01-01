@@ -251,6 +251,34 @@ test('AI Director: a busy step goes to a backup inside its own time limit; the p
   } finally { globalThis.fetch = realFetch; console.info = info; console.warn = warn; console.error = err; }
 });
 
+test('a title with a harmless slip is accepted; missing, unknown or contradictory values are still refused', async () => {
+  const { parseEditorResponse, editorMessages } = await import(await mod('src/utils/ai/editorProtocol.ts')), canvas = { width: 1280, height: 720 };
+  const place = { relativeTo: 'canvas', vertical: 'bottom', horizontal: 'center' }, read = (layout, op = {}, values = {}) => parseEditorResponse(JSON.stringify({ mode: 'edit', version: 1, summary: 'x', operations: [{ action: 'add', layer: 'text', ...(layout ? { layout } : {}), values: { text: 'Hello', textColor: '#FFFFFF', ...values }, ...op }] }), canvas).operations[0];
+  const clean = read(place); assert.deepEqual(clean.layout, { relativeTo: 'canvas', anchor: 'bottom-center' });
+  for (const more of [{ motion: 'none', duration: 0 }, { duration: 0 }, { motion: 'none', duration: 6 }, { motion: null, duration: null, margin: null }, { anchor: 'bottom-center' }, { horizontal: 'middle' }]) { const { motion, ...rest } = read({ ...place, ...more }).layout; assert.deepEqual(rest, clean.layout, JSON.stringify(more)); }
+  assert.equal(read({ ...place, vertical: 'center' }).layout.anchor, 'center'); assert.deepEqual(read({ vertical: 'bottom', horizontal: 'center' }).layout, clean.layout);
+  assert.deepEqual(read(undefined, {}, { layout: place }), clean); assert.deepEqual(read(place, { targetId: null }, { fontSize: null }), clean); assert.deepEqual(read(place, { targetId: '' }), clean);
+  assert.equal(read({ ...place, motion: 'left-to-right', duration: 2 }).layout.duration, 2, 'the time of a real movement stays');
+  for (const [layout, op, values] of [[{ ...place, motion: 'left-to-right', duration: 0 }], [{ ...place, anchor: 'top-left' }], [{ relativeTo: 'canvas', vertical: 'bottom' }], [{ ...place, vertical: 'above' }], [{ ...place, margin: 40 }], [place, { targetId: 'x1' }], [place, {}, { textColor: 'white' }], [place, {}, { glow: 1 }], [place, { action: 'update', targetId: 't' }, { fontSize: null }]])
+    assert.throws(() => { const op1 = read(layout, op, values); if (op1.targetId === 'x1') throw new Error('refused when it is applied'); }, JSON.stringify([layout, op, values]));
+  assert.throws(() => read({ ...place, vertical: 'above' }), /operations\[0\]\.layout\.vertical: unsupported value; use one of "top", "middle", "bottom"/, 'the correction hears where and what');
+  assert.match(editorMessages({ prompt: 'x', canvas, totalTime: 5, selectedIds: [], scene: {} })[0].content, /text that stays in place has motion:"none" and no duration/);
+});
+
+test('prompt box: after two refused answers one clean start, inside the same time limit; the panel does not get one', async () => {
+  const { LocalDirector } = await import(await mod('src/utils/ai/localDirector.ts')), realFetch = globalThis.fetch, bodies = [], log = [console.info, console.warn, console.error]; console.info = console.warn = console.error = () => {};
+  const good = JSON.stringify({ version: 1, summary: 'x', operations: [] }); let replies;
+  globalThis.fetch = async (_url, init) => { bodies.push(JSON.parse(init.body)); const r = replies.shift(); if (r instanceof Error) return new Response(JSON.stringify({ type: 'error', message: r.message }) + '\n'); return new Response(JSON.stringify({ type: 'result', text: r }) + '\n'); };
+  const input = { prompt: 'x', canvas: { width: 1280, height: 720 }, totalTime: 5, selectedIds: [], scene: {}, model: 'gemini::small' }, go = (list, again = true) => { bodies.length = 0; replies = list; return new LocalDirector().generate(input, new AbortController().signal, () => {}, undefined, undefined, { again }); }, kinds = () => bodies.map((b) => (b.correction ? 'correction' : 'clean'));
+  try {
+    await go([good]); assert.deepEqual(kinds(), ['clean']); await go(['{}', good]); assert.deepEqual(kinds(), ['clean', 'correction']);
+    await go(['{}', '{}', good]); assert.deepEqual(kinds(), ['clean', 'correction', 'clean']); assert.ok(bodies[2].timeoutMs < bodies[0].timeoutMs && bodies[0].timeoutMs <= 180000);
+    await assert.rejects(go(['{}', '{}', '{}', good]), /could not produce a valid edit/); assert.equal(bodies.length, 3, 'only one clean start');
+    await assert.rejects(go(['{}', '{}', good], false), /could not produce a valid edit/); assert.equal(bodies.length, 2, 'the AI Director panel is as before');
+    await assert.rejects(go([new Error('Key not accepted.'), good]), /Key not accepted/); assert.equal(bodies.length, 1, 'other errors are not asked again');
+  } finally { globalThis.fetch = realFetch; [console.info, console.warn, console.error] = log; }
+});
+
 test('"a dark box behind the title": the plan names the layer and the side, for every kind of layer', () => {
   const step = (s, layers = [D1, T1, V1]) => readPlan({ steps: [{ kind: 'edit', doing: 'add', what: 'a dark box', text: 'Add a dark box', ...s }] }, layers).steps[0];
   for (const l of [T1, D1, V1]) { const s = step({ layer: l.ref, place: 'behind' }); assert.deepEqual([s.kind, s.layerId, s.place], ['edit', l.id, 'behind']); assert.equal(stepWords(s, true), 'Added a dark box'); }

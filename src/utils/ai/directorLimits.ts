@@ -2,6 +2,8 @@
 export const DIRECTOR_TIMEOUT_MS = 180_000;
 export const DIRECTOR_REPAIR_WINDOW_MS = 60_000;
 export const DIRECTOR_MAX_CALLS = 2;
+/** Prompt box: after two refused answers, one clean start is made only before this moment. The deadline above stays. */
+export const DIRECTOR_RETRY_WINDOW_MS = 120_000;
 export const DIRECTOR_TIMEOUT_MESSAGE = "The assistant reached the 3-minute limit. Your scene was not changed. Try fewer edits or a faster local model.";
 
 /** Settle cancellation even if a transport fails to reject its pending read. */
