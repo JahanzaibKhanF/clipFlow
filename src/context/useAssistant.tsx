@@ -16,6 +16,7 @@ import { loadRequests, saveRequests } from "../utils/projectLocalStore";
 import { onceLength, onceSeconds } from "../utils/ai/generatedCanvasSandbox";
 import { dropStart, retypeStart } from "../utils/startDraft";
 import { resting } from "../utils/ai/resting";
+import { making, makingWords } from "../utils/ai/making";
 import { besideLayer } from "../utils/ai/layerBox";
 import { behindTitlesZ } from "../utils/zStack";
 
@@ -47,6 +48,9 @@ function layersOf(app: AppContextType): AssistantLayer[] {
   ].slice(0, MAX_PLAN_LAYERS);
 }
 
+/** Something can be seen in the video already. */
+const hasPicture = (a: AppContextType) => [a.clipsDetails.filter((c) => !c.audioOnly), a.textsDetails, a.imagesDetails, a.shapesDetails, a.brushesDetails, a.generatedCanvasesDetails].some((l) => l.length > 0);
+
 /** The one prompt box of the Simple view. It lives above the views, so its work goes on when the view changes. */
 function useAssistantJob(initialPrompt?: string, initialFiles?: PickedMediaFile[]) {
   const app = useAppDetailsContext(), appRef = useRef(app); appRef.current = app;
@@ -62,6 +66,9 @@ function useAssistantJob(initialPrompt?: string, initialFiles?: PickedMediaFile[
       return settled(await director.edit(instructionFor(step, layer), layer && !step.place ? [layer.id] : [], signal, { fullRequest: said, sentence: step.text, onBusy, ...(beside ? { beside } : {}) }));
     }
     const show = (at: number) => { engineRef.current.seekTo(at); engineRef.current.play(); };
+    // A new drawing begins to play when its first picture is there; until then the animation of the waiting stays.
+    const showDrawing = (at: number, id: string, code: string) => { engineRef.current.pause(); engineRef.current.seekTo(at); making.ready(id, code, () => engineRef.current.play()); };
+    if (step.kind === "draw" || step.kind === "change") making.begin(hasPicture(appRef.current), step.kind === "draw" ? "Planning the scene" : "Planning the change", step.colors); else making.end();
     if (step.kind === "adjust") {
       const id = step.layerId!, change = appRef.current.upcomingChange(), old = appRef.current.generatedCanvasesDetails.find((g) => g.id === id);
       if (step.doing === "remove") layers.remove(id); else layers.adjust(id, step);
@@ -70,6 +77,7 @@ function useAssistantJob(initialPrompt?: string, initialFiles?: PickedMediaFile[
     }
     if (animateJob.get().busy) throw new Error("A drawing is already being made. Wait until it is ready, then press Try again.");
     signal.addEventListener("abort", animateJob.cancel, { once: true });
+    const words = animateJob.subscribe(() => { if (animateJob.get().busy) making.say(makingWords(animateJob.get())); });
     try {
       if (step.kind === "draw") {
         const shown = () => { const { drawings, picked, run } = animateJob.get(); return drawings.find((d) => d.run === run && d.id === picked); };
@@ -79,7 +87,7 @@ function useAssistantJob(initialPrompt?: string, initialFiles?: PickedMediaFile[
           const drawing = shown(); if (added || signal.aborted || !drawing) return;
           const a = appRef.current, others = [a.clipsDetails, a.imagesDetails, a.blursDetails, a.shapesDetails, a.brushesDetails, a.generatedCanvasesDetails].flat(), change = a.upcomingChange();
           added = { ...layers.add(drawing, step.start, behindTitlesZ(a.textsDetails.map((t) => t.zIndex ?? 0), others.map((l) => l.zIndex ?? 0))), code: drawing.code, change };
-          show(added.startTime);
+          showDrawing(added.startTime, added.id, drawing.code);
         };
         const stop = animateJob.subscribe(() => { if (animateJob.get().busy && animateJob.get().run) add(); });
         // The AI chose 3D, not the user: a browser that cannot show it gets a flat drawing instead of an error.
@@ -100,10 +108,10 @@ function useAssistantJob(initialPrompt?: string, initialFiles?: PickedMediaFile[
       if (signal.aborted || !change?.drawing) throw new Error(error || "The drawing was stopped.");
       animateJob.closeChange();
       if (!appRef.current.generatedCanvasesDetails.some((g) => g.id === layer.id)) throw new Error("The drawing was stopped. It is no longer in the video.");
-      const number = appRef.current.upcomingChange(); layers.redraw(layer.id, change.drawing.code, change.drawing.prompt, once && step.seconds ? step.seconds : undefined); show(layer.startTime);
+      const number = appRef.current.upcomingChange(); layers.redraw(layer.id, change.drawing.code, change.drawing.prompt, once && step.seconds ? step.seconds : undefined); showDrawing(layer.startTime, layer.id, change.drawing.code);
       // The check says so when the change is hard to see or when something else changed too.
       return await settled({ layers: [layer.id], change: number, note: change.verdict?.startsWith("The change is visible and the rest is the same") ? "" : change.verdict });
-    } finally { signal.removeEventListener("abort", animateJob.cancel); }
+    } finally { words(); signal.removeEventListener("abort", animateJob.cancel); making.end(); }
   };
 
   const made = useRef<Assistant | null>(null);
@@ -158,7 +166,12 @@ function useAssistantJob(initialPrompt?: string, initialFiles?: PickedMediaFile[
 
   /** The words and the names of the added files stay in the box until the request became a plan. */
   const room = useRoomForWork();
-  const ask = async (said: string) => { if (said && !assistant.get().busy && await room()) await assistant.send(said, () => { setText((now) => (now.trim() === said ? "" : now)); setAdded(""); void dropStart(); }); };
+  const ask = async (said: string) => {
+    if (!said || assistant.get().busy || !(await room())) return;
+    // In an empty video something happens at once. Over a picture only when the plan says that one is made.
+    if (!hasPicture(appRef.current)) making.begin(false, "Reading your words");
+    try { await assistant.send(said, () => { setText((now) => (now.trim() === said ? "" : now)); setAdded(""); void dropStart(); }); } finally { making.end(); }
+  };
   const send = () => ask(text.trim());
   // What was typed on the start page, sent once, as soon as the size of the video is known.
   const started = useRef(false), ready = app.containerDimenions.width > 0;

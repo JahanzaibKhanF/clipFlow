@@ -13,8 +13,8 @@ const RED = '200,40,40', BLUE = '30,60,220', MODELS = ['gemini::gemini-4-hydroge
 async function until(check, what, ms = 20000) { let last; const end = Date.now() + ms; while (Date.now() < end) { last = await check(); if (last === true) return; await new Promise((r) => setTimeout(r, 120)); } assert.fail(`${what}: ${JSON.stringify(last)}`); }
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-async function open({ device = { viewport: { width: 1440, height: 900 } }, host = base, store = {}, resume = false, url, ratio = '16:9' } = {}) {
-  const context = await browser.newContext({ ...device, acceptDownloads: true }), page = await context.newPage(); page.setDefaultTimeout(30000); page.errors = []; page.on('pageerror', (e) => page.errors.push(e.message));
+async function open({ device = { viewport: { width: 1440, height: 900 } }, host = base, store = {}, resume = false, url, ratio = '16:9', prepare } = {}) {
+  const context = await browser.newContext({ ...device, acceptDownloads: true }), page = await context.newPage(); page.setDefaultTimeout(30000); if (prepare) await page.addInitScript(prepare); page.errors = []; page.on('pageerror', (e) => page.errors.push(e.message));
   const ai = page.ai = { delay: 100, calls: [], edits: [], drawing: () => undefined, edit: () => [], plans: [], asked: [], plan: () => ({ steps: [{ kind: 'draw', what: 'the ball', text: 'a ball rolling' }] }) }; page.store = store;
   await page.route('**/api/auth/me', (r) => r.fulfill({ json: { user: { id: store.user ?? 'u', email: 'test@example.com', displayName: 'Test' } } }));
   await page.route(/\/api\/projects(\/p1)?$/, (r) => {
@@ -118,6 +118,38 @@ try {
     await say(page, 'let it repeat'); await until(() => (graphics(page)[0].periodSeconds === 3 && !('movementStart' in graphics(page)[0])) || graphics(page)[0], 'a loop again'); assert.equal(ai.calls[0].body.once, 0);
     await to(page, 'Undo'); await until(() => graphics(page)[0].code.startsWith('// once: 8') || graphics(page)[0].code, 'one undo brings the trip back'); assert.ok(Math.abs(graphics(page)[0].movementStart - cut.movementStart) < 0.01);
     await page.reload(); await box(page).waitFor(); await seek(0.95); await sees(220, 'the same after a reload'); assert.deepEqual(page.errors, []);
+  }), section('making', async () => {
+    // The animation while the AI works. `ticks` counts its pictures, `cost` the milliseconds they take.
+    const page = await open({ prepare: () => { window.ticks = 0; window.cost = 0; const real = CanvasRenderingContext2D.prototype.putImageData; CanvasRenderingContext2D.prototype.putImageData = function (...a) { if (this.canvas.width < 120) window.ticks++; return real.apply(this, a); }; } }), { ai } = page, shown = page.locator('[data-making]');
+    const seen = () => page.evaluate(() => { const c = document.querySelector('[data-making] canvas'); if (!c) return null; const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data, n = [0, 0, 0, 0]; for (let i = 0; i < d.length; i++) n[i % 4] += d[i]; return n.map((v) => Math.round(v / (d.length / 4))); }), ticks = async (ms) => { const a = await page.evaluate(() => window.ticks); await sleep(ms); return (await page.evaluate(() => window.ticks)) - a; };
+    const GREEN = ['#123a1c', '#2f8f45', '#a5d86a'], SAND = ['#1d5f8a', '#58b7d6', '#f2d9a0']; let release; const held = () => new Promise((r) => { release = r; }); let hold = held();
+    ai.plan = () => ({ steps: [{ kind: 'draw', what: 'the ball', text: 'a ball rolling', colors: GREEN }] }); ai.delay = 700; const wait = async (path) => { if (path !== '/review') await hold; }; await page.route('**/api/ai/graphics-agent**', async (r) => { await wait(new URL(r.request().url()).pathname.replace('/api/ai/graphics-agent', '')); await r.fallback(); });
+    await say(page, 'a ball rolling'); await shown.getByText('Reading your words').waitFor({ timeout: 600 }); await shown.getByText('Planning the scene').waitFor(); await sleep(300);
+    const green = await seen(); assert.ok(green[1] > green[2] * 1.4 && green[3] === 255, 'the colours of the plan: ' + green); assert.ok(!/%/.test(await page.locator('body').innerText())); await page.screenshot({ path: `${out}/making-1.png` });
+    const box1 = await shown.boundingBox(), video = await page.evaluate(() => { const r = [...document.querySelectorAll('canvas')].find((c) => c.width === 1280).getBoundingClientRect(); return [r.x, r.y, r.width, r.height]; }); [box1.x, box1.y, box1.width, box1.height].forEach((v, i) => assert.ok(Math.abs(v - video[i]) < 2, 'exactly over the video'));
+    const rate = await ticks(2000); assert.ok(rate >= 7 && rate <= 23, 'about 10 a second: ' + rate); await sleep(3800); await page.screenshot({ path: `${out}/making-2.png` });
+    await page.evaluate(() => { Object.defineProperty(document, 'hidden', { configurable: true, get: () => true }); document.dispatchEvent(new Event('visibilitychange')); }); assert.ok(await ticks(800) <= 1, 'nothing while the page is hidden');
+    await page.evaluate(() => { delete document.hidden; document.dispatchEvent(new Event('visibilitychange')); }); assert.ok(await ticks(800) >= 3, 'it goes on');
+    release(); await page.locator('[data-making=end]').waitFor(); await sleep(350); await page.screenshot({ path: `${out}/making-3.png` }); await shown.waitFor({ state: 'detached' }); await shows(page, RED, 'the real picture'); assert.equal(await ticks(500), 0, 'nothing is left running'); await page.getByText('Drew the ball').waitFor();
+    // A change: over the old picture, which stays visible.
+    hold = held(); ai.plan = (b) => ({ steps: [{ kind: 'change', doing: 'change', what: 'the ball', text: 'make it blue', layer: b.layers[0].ref, colors: SAND }] }); await say(page, 'make it blue'); await shown.waitFor(); await sleep(900); const over = await seen(); assert.ok(over[3] > 50 && over[3] < 200, 'the old picture can be seen: ' + over); await page.screenshot({ path: `${out}/making-4.png` });
+    release(); await shows(page, BLUE, 'changed'); await shown.waitFor({ state: 'detached' }); await page.getByText('Changed the ball').waitFor();
+    // Cancel ends it. A title has no such animation.
+    hold = held(); ai.plan = () => ({ steps: [{ kind: 'draw', what: 'a second ball', text: 'another' }] }); await say(page, 'another'); await shown.waitFor(); await page.getByRole('button', { name: 'Cancel' }).click(); await shown.waitFor({ state: 'detached' }); release(); await create(page).waitFor();
+    ai.plan = () => ({ steps: [{ kind: 'edit', doing: 'add', what: 'the title', text: 'Add the title "Hello"', words: 'Hello' }] }); ai.edit = () => [TITLE]; const before = await page.evaluate(() => window.ticks); await say(page, 'title Hello'); await page.getByText('Added the title').waitFor(); assert.equal(await page.evaluate(() => window.ticks), before);
+    // Reduced motion: one still picture.
+    await page.emulateMedia({ reducedMotion: 'reduce' }); hold = held(); ai.plan = () => ({ steps: [{ kind: 'draw', what: 'a third ball', text: 'another', colors: SAND }] }); await say(page, 'one more'); await shown.getByText('Planning the scene').waitFor(); await sleep(400); assert.ok((await seen())[3] > 50); assert.equal(await ticks(1200), 0, 'nothing moves'); release(); await shown.waitFor({ state: 'detached' });
+    assert.deepEqual(page.errors, []);
+  }), section('end', async () => {
+    // Played to the end: the preview goes back to 0:00 and shows the first picture, not the last one. Play after a jump goes on from there.
+    const page = await open(), { ai } = page, red = async () => +(await colour(page) ?? '-1').split(',')[0];
+    ai.drawing = (path, body) => (path === '' ? { json: { code: `// once: ${body.once}\nfunction draw(ctx,t,w,h){ctx.fillStyle='rgb('+Math.round(20+200*t/${body.once ?? 3})+',60,90)';ctx.fillRect(0,0,w,h);}`, apiCalls: 1 } } : undefined); ai.plan = () => ({ steps: [{ kind: 'draw', what: 'the trip', text: 'a trip', movement: 'once', seconds: 3 }] });
+    await say(page, 'a trip'); await page.getByText('Drew the trip').waitFor();
+    for (let i = 0; i < 3; i++) {
+      if (i) await page.getByRole('button', { name: 'Play', exact: true }).click(); let most = 0; await until(async () => { most = Math.max(most, await red()); return (most > 170 && await page.getByRole('button', { name: 'Play', exact: true }).count() === 1) || most; }, 'played to the end');
+      await sleep(700); assert.match(await page.getByText(/ \/ /).innerText(), /^0?0:00/); const now = await red(); assert.ok(Math.abs(now - 20) < 8, `the first picture at 0:00, not ${now}`);
+    }
+    const b = await page.getByTitle('Seek', { exact: true }).boundingBox(); await page.mouse.click(b.x + b.width * 0.5, b.y + b.height / 2); await until(async () => Math.abs(await red() - 120) < 12 || red(), 'the middle'); await page.getByRole('button', { name: 'Play', exact: true }).click(); await sleep(250); assert.ok(await red() > 100, 'goes on from the middle'); assert.deepEqual(page.errors, []);
   }), section('again', async () => {
     // The AI's answers for a title are refused: first twice, then always. Nothing is ever applied twice.
     const page = await open(), { ai } = page, BAD = { ...TITLE, values: { ...TITLE.values, textColor: 'white' } }, NOTITLE = { action: 'add', layer: 'shape', values: { kind: 'rect', x: 0, y: 0, width: 100, height: 100, fill: '#123456' } }; let answers = [BAD, BAD, TITLE];

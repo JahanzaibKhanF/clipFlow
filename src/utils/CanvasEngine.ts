@@ -239,6 +239,8 @@ export class CanvasEngine {
   seekTo(globalTime: number) {
     const myToken = ++this._seekToken;
     const wasPlaying = this._state === "playing";
+    // Somebody chose a new moment after the end: Play goes on from there, not from the beginning.
+    if (this._state === "ended") this._state = "paused";
 
     // Stop the RAF loop completely during seek to prevent stale-frame draws
     this._stopRAF();

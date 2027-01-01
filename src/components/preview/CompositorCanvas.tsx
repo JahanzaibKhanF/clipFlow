@@ -13,6 +13,7 @@ import { CanvasEngine } from "../../utils/CanvasEngine";
 import { compositeFrame } from "../../utils/compositeFrame";
 import { createLayerSandbox, isThreeCode, layerTime, onceSeconds, passSeconds, type GeneratedCanvasSandbox } from "../../utils/ai/generatedCanvasSandbox";
 import { PreviewFrames, type PreviewLayer } from "../../utils/ai/previewFrames";
+import { making } from "../../utils/ai/making";
 import type { GeneratedCanvasDetails } from "../../types/types";
 import { useKeepProjectPicture } from "../../hooks/useProjectPictures";
 
@@ -109,6 +110,7 @@ export default function CompositorCanvas({ width, height, onTimeUpdate, onEngine
       render: (id, t, width, height) => gcCacheRef.current.get(id)?.sandbox.render(t, width, height) ?? Promise.resolve({ ok: false, error: "" }),
       // While playing, the engine paints every frame anyway.
       onPicture: () => { if (!isPlaying()) drawFrame(); },
+      onFresh: making.shown,
       onDone: () => { if (isPlaying()) pump(); },
       onUnavailable: (id, error) => { const entry = gcCacheRef.current.get(id); if (entry) entry.loadedCode = null; toast.error(error, { toastId: "no-3d", autoClose: 8000 }); },
     });
@@ -250,7 +252,8 @@ export default function CompositorCanvas({ width, height, onTimeUpdate, onEngine
       // — this callback used to only do the first half, leaving nothing
       // to ever flip `isPlaying` back to false after a clip finished on
       // its own (only an explicit manual pause did).
-      onTimeUpdateRef.current(0);
+      // A real jump, not only the clock: otherwise nothing draws 0:00 and the last picture stays under it.
+      engine.seekTo(0);
       onEndedRef.current?.();
     };
 

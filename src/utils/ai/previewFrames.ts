@@ -23,6 +23,7 @@ export type FrameReply = { ok: true; bmp?: ImageBitmap } | { ok: false; unavaila
 export type PreviewPorts = {
   render(id: string, t: number, width: number, height: number): Promise<FrameReply>;
   /** A better picture of the moment that is shown has come. */ onPicture(): void;
+  /** The first picture of new code is there. */ onFresh?(id: string, code: string): void;
   /** A frame is finished, so the next one can be asked for. */ onDone(): void;
   onUnavailable(id: string, error: string): void;
   now?: () => number; budget?: number;
@@ -30,7 +31,7 @@ export type PreviewPorts = {
 type Kept = {
   code: string; /** By grid position; null where the code failed, so that it is not asked again and again. */ frames: Map<number, ImageBitmap | null>;
   sharp?: { key: string; bmp: ImageBitmap | null }; shown?: ImageBitmap; /** `shown` belongs to nobody else any more. */ loose: boolean;
-  busy: boolean; ms: number; timed: number; edge: number;
+  /** Its code has had a picture. */ seen: boolean; busy: boolean; ms: number; timed: number; edge: number;
 };
 
 export class PreviewFrames {
@@ -41,9 +42,9 @@ export class PreviewFrames {
 
   private of(l: PreviewLayer): Kept {
     let k = this.kept.get(l.id);
-    if (!k) this.kept.set(l.id, k = { code: l.code, frames: new Map(), loose: false, busy: false, ms: 0, timed: 0, edge: 0 });
+    if (!k) this.kept.set(l.id, k = { code: l.code, frames: new Map(), loose: false, seen: false, busy: false, ms: 0, timed: 0, edge: 0 });
     // New code: its old frames go, but the picture on the screen stays until there is a new one.
-    if (k.code !== l.code) { this.empty(k); Object.assign(k, { code: l.code, ms: 0, timed: 0, edge: 0 }); }
+    if (k.code !== l.code) { this.empty(k); Object.assign(k, { code: l.code, seen: false, ms: 0, timed: 0, edge: 0 }); }
     return k;
   }
   private close(k: Kept, bmp?: ImageBitmap | null) { if (!bmp) return; if (bmp === k.shown) k.loose = true; else bmp.close(); }
@@ -118,6 +119,7 @@ export class PreviewFrames {
     if (l.three && k.ms > SLOW_MS && k.timed > 8 && k.edge < PLAY_EDGES.length - 1) { k.edge++; k.timed = 0; }
     const first = !k.shown; keep(bmp);
     if (bmp && (!grid || first)) this.ports.onPicture();
+    if (bmp && !k.seen) { k.seen = true; this.ports.onFresh?.(l.id, l.code); }
     this.ports.onDone();
   }
   /** Bytes of all kept frames. */

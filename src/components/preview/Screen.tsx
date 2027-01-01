@@ -20,6 +20,7 @@ import { mediaKind } from "../../utils/mediaKind";
 import { aspectRatioDimensions, compositionSize } from "../../utils/aspectRatios";
 import CompositorCanvas from "./CompositorCanvas";
 import InteractionOverlay from "./InteractionOverlay";
+import MakingPicture from "./MakingPicture";
 import TemplateLoaderBadge from "./TemplateLoaderBadge";
 import { CanvasEngine } from "../../utils/CanvasEngine";
 
@@ -226,6 +227,8 @@ export default function Screen({ plain = false }: { plain?: boolean }) {
           </div>
         )}
       </div>
+
+      {plain && width > 0 && height > 0 && <MakingPicture width={width * (previewScale ?? 0.5)} height={height * (previewScale ?? 0.5)} />}
 
       {/* Zoom percentage indicator */}
       {!plain && <div className="absolute bottom-3 right-3 bg-studio-surface/90 backdrop-blur-sm border border-studio-border rounded-full px-3 py-1 text-[13px] font-mono font-semibold text-ink-secondary select-none pointer-events-none">
