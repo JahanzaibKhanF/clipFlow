@@ -2,7 +2,7 @@ import { createProvider, selection, publicError, ProviderError } from '../../../
 import { noteDailyLimit, takeFreeSlot } from '../../../../../src/server/ai/geminiQuota';
 import { FIXES_PER_ROUND, readChanges, readGood, readProblems } from '../../../../../src/utils/ai/graphicsLoop';
 import { isThreeCode, onceSeconds } from '../../../../../src/utils/ai/generatedCanvasSandbox';
-import { markOnce, readOnce, timed, CODE_FORMAT_3D, CODE_RULES_3D, CRAFT_3D, SIGNATURE_3D, mustBeThree, MAX_CHANGE, MAX_CODE, MAX_IMAGE_B64, HELPERS_DESCRIPTION, CODE_RULES, CODE_FORMAT, MAX_LOOK_IMAGES, WRITER_MAX_CHARS, extractCode, freeOnly, readEffort, withProgress, writerClock, writerSettings, writerTimeout } from '../shared';
+import { markOnce, readOnce, timed, CODE_FORMAT_3D, CODE_RULES_3D, CRAFT_3D, LIBRARY_3D, SIGNATURE_3D, mustBeThree, MAX_CHANGE, MAX_CODE, MAX_IMAGE_B64, HELPERS_DESCRIPTION, CODE_RULES, CODE_FORMAT, MAX_LOOK_IMAGES, WRITER_MAX_CHARS, extractCode, freeOnly, readEffort, withProgress, writerClock, writerSettings, writerTimeout } from '../shared';
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
@@ -47,13 +47,15 @@ ${HELPERS_DESCRIPTION} ${CODE_RULES} ${CODE_FORMAT}`;
 const as3d = (text: string) => text
   .replace('a Canvas 2D animation as one JavaScript function draw(ctx, t, w, h)', `a 3D animation with Three.js as one JavaScript function ${SIGNATURE_3D}`)
   .replace('work through the coordinates', 'work through the positions in space, also as seen from the moving camera,')
-  .replace(`${HELPERS_DESCRIPTION} ${CODE_RULES} ${CODE_FORMAT}`, `${CODE_RULES_3D}\n\n${CODE_FORMAT_3D}`);
+  .replace(`${HELPERS_DESCRIPTION} ${CODE_RULES} ${CODE_FORMAT}`, `${LIBRARY_3D}\nIf the current code does not use LIB, keep its own light and materials, and use LIB only for what the change or the problem needs.\n\n${CODE_RULES_3D}\n\n${CODE_FORMAT_3D}`);
 const FIX_3D = as3d(FIX_SYSTEM), CHANGE_3D = as3d(CHANGE_SYSTEM);
 // Used when a flat drawing is to become a 3D one.
 const TO_3D = `You will see a request, the code of a flat Canvas 2D drawing made for it, one change the user wants now, and maybe its rendered frames. Build the same subject as a real 3D scene with the change applied: keep its colours, proportions, character, setting and movement, and give it true depth. If the drawing is transparent around the subject, set no background and add no ground. Write one JavaScript function with exactly this signature: ${SIGNATURE_3D}. w and h are 640 and 360.
 
 First write one line: CHANGED 1: <what you changed>
 Then the complete source.
+
+${LIBRARY_3D}
 
 ${CRAFT_3D}
 

@@ -107,8 +107,8 @@ test('the 3D instructions are general and name the limits the sandbox really has
 });
 
 test('the 3D advice says how glass, different materials and rich colours are made', () => {
-  for (const said of [/Glass and window panes seen from outside are dark and reflective/, /told apart at one glance/, /No washed-out surfaces/, /own envMap with envMapIntensity 1\.5 to 2/, /scene\.environmentIntensity at about 0\.3 to 0\.6/]) assert.match(shared.CRAFT_3D, said);
-  assert.doesNotMatch(shared.CRAFT, /envMap/, 'flat drawings hear nothing of it');
+  for (const said of [/Glass and window panes seen from outside are dark and reflective/, /told apart at one glance/, /No washed-out surfaces/, /nearly black colour/, /LIB\.environment is the whole light/, /no empty and no dark scenes/]) assert.match(shared.CRAFT_3D, said);
+  assert.doesNotMatch(shared.CRAFT, /LIB/, 'flat drawings hear nothing of it');
 });
 
 test('code is found in a reply for both kinds; a 3D drawing in progress has no rough preview', () => {
@@ -129,7 +129,7 @@ const fenced = (code) => 'CHANGED 1: it\n```js\n' + code + '\n```';
 
 test('writers hear the 3D rules for 3D and only then', async () => {
   const solid = await told('', { prompt: 'x', model: FREE, dimension: '3d', background: 'none' }, fenced(SOLID));
-  assert.equal(solid.out.code, SOLID, JSON.stringify(solid.out)); assert.match(solid.said, /function build\(THREE, w, h\)/); assert.match(solid.said, /no ground, walls, sky/); assert.doesNotMatch(solid.said, /draw\(ctx/);
+  assert.equal(solid.out.code, SOLID, JSON.stringify(solid.out)); assert.match(solid.said, /function build\(THREE, w, h, LIB\)/); assert.match(solid.said, /no ground, walls, sky/); assert.doesNotMatch(solid.said, /draw\(ctx/);
   const flat = await told('', { prompt: 'x', model: FREE }, fenced(FLAT)); assert.equal(flat.out.code, FLAT); assert.doesNotMatch(flat.said, /THREE/);
   assert.equal((await told('', { prompt: 'x', model: FREE, dimension: '3d' }, fenced(FLAT))).status, 502, 'a flat drawing is no answer to a 3D request');
 });
@@ -161,4 +161,20 @@ test('the job passes 3D to every step, checks the browser before it spends a cal
   const d = job(); await d.j.change({ id: 'l', code: SOLID, seconds: 3 }, 'bluer'); assert.ok(d.calls.length === 2 && d.calls.every((x) => x.body.dimension === '3d'));
   const e = job(); await e.j.change({ id: 'l', code: FLAT, seconds: 3 }, 'bluer'); assert.ok(e.calls.length === 2 && e.calls.every((x) => !('dimension' in x.body)));
   const f = job({ render: async () => ({ error: three.NO_WEBGL, unavailable: true }) }); await f.j.change({ id: 'l', code: SOLID, seconds: 3 }, 'x'); assert.equal(f.j.get().error, three.NO_WEBGL); assert.equal(f.calls.length, 0);
+});
+
+test('the writer, "change it" and the review know the library; flat drawings do not', async () => {
+  const { LIBRARY_FILES } = await import(await mod('src/utils/ai/libraryList.ts')), { ABOUT, LIBRARY_3D } = await import(await mod('src/utils/ai/libraryPrompt.ts'));
+  for (const [name, f] of Object.entries(LIBRARY_FILES)) { assert.match(LIBRARY_3D, new RegExp(`\\b${name}\\b`), name); if (f.kind === 'model') assert.ok(ABOUT[name], name + ' needs a description'); }
+  assert.ok(LIBRARY_3D.length < 3200, 'short: ' + LIBRARY_3D.length); assert.match(LIBRARY_3D, /never show one of its models in place of a different thing/);
+  const said = [
+    await told('', { prompt: 'x', model: FREE, dimension: '3d' }, fenced(SOLID)),
+    await told('/refine', { prompt: 'x', code: SOLID, change: 'bluer', model: FREE }, fenced(SOLID)),
+    await told('/refine', { prompt: 'x', code: SOLID, problems: [{ part: 'a', wrong: 'b', fix: 'c' }], model: FREE }, fenced(SOLID)),
+    await told('/refine', { prompt: 'x', code: FLAT, change: 'make it 3D', dimension: '3d', model: FREE }, fenced(SOLID)),
+  ];
+  for (const r of said) { assert.equal(r.status, 200, JSON.stringify(r.out)); assert.ok(r.said.includes('LIB.copies(name')); }
+  assert.match(said[1].said, /keep its own light and materials/);
+  for (const r of [await told('', { prompt: 'x', model: FREE }, fenced(FLAT)), await told('/refine', { prompt: 'x', code: FLAT, change: 'bluer', model: FREE }, fenced(FLAT))]) assert.doesNotMatch(r.said, /LIB/);
+  const look = await told('/review', { mode: 'blind', reviewer: FREE, sets: [PICTURES], dimension: '3d' }, '{"subject":"x","motion":"y","unclear":""}'); assert.match(look.said, /ready-made set/); assert.match(look.said, /empty or dark/);
 });

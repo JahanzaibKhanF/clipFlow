@@ -1,6 +1,6 @@
 import { createProvider, selection, publicError, ProviderError } from '../../../../src/server/ai/providers';
 import { noteDailyLimit, takeFreeSlot } from '../../../../src/server/ai/geminiQuota';
-import { markOnce, readOnce, timed, MAX_CODE, DEFAULT_MODEL, NO_BACKGROUND, NO_BACKGROUND_3D, CODE_RULES_3D, CODE_FORMAT_3D, CRAFT_3D, SIGNATURE_3D, mustBeThree, HELPERS_DESCRIPTION, CODE_RULES, CODE_FORMAT, CRAFT, WRITER_MAX_CHARS, extractCode, freeOnly, localOnly, readEffort, withProgress, writerClock, writerSettings, writerTimeout } from './shared';
+import { markOnce, readOnce, timed, MAX_CODE, DEFAULT_MODEL, NO_BACKGROUND, NO_BACKGROUND_3D, CODE_RULES_3D, CODE_FORMAT_3D, CRAFT_3D, LIBRARY_3D, SIGNATURE_3D, mustBeThree, HELPERS_DESCRIPTION, CODE_RULES, CODE_FORMAT, CRAFT, WRITER_MAX_CHARS, extractCode, freeOnly, localOnly, readEffort, withProgress, writerClock, writerSettings, writerTimeout } from './shared';
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
@@ -19,6 +19,8 @@ ${HELPERS_DESCRIPTION} ${CODE_RULES} ${CODE_FORMAT}`;
 
 // The same for real 3D, when the request asks for it.
 const SYSTEM_3D = `You build and animate real 3D scenes with code. Write one JavaScript function with exactly this signature: ${SIGNATURE_3D}. THREE is the Three.js library; w and h are the picture's width and height in pixels (640 by 360), for the camera's aspect ratio. The scene is shown as a video that loops every 3 seconds.
+
+${LIBRARY_3D}
 
 ${CRAFT_3D}
 
