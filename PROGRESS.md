@@ -9,7 +9,7 @@ New problem they found: quality depends on which AI answers. The main AI made a 
   (`library.ts`, kept in the browser's Cache storage) and hands them in; the sandbox still has no network. A missing file is asked for twice, then a simple shape
   of the same size and colour stands there. Code without `LIB` loads nothing and is unchanged. All copies are light far away and left out outside the view.
 - **Instructions** (`libraryPrompt.ts`, made from the file list): writer, "Change it" and "make it 3D" know the library, the reviewer knows that ready-made parts cannot be
-  reshaped. The 3D advice is a third shorter, because the library does light, reflections and shadows. New: no empty or dark scenes unless asked.
+  reshaped. The 3D advice is a third shorter, because the library does light, reflections and shadows; with the library list the whole is about 900 characters longer than before. New: no empty or dark scenes unless asked.
 - **Planner**: also chooses 3D for an outdoor place, a vehicle or a product that shall look filmed. Otherwise flat drawings stay the normal case. To undo: `"dimension"` in `PLANNER_RULES`.
 - **Proof** with three hand-written scenes, pictures and speed: [docs/library/README.md](docs/library/README.md). 26 to 30 pictures per second.
 
@@ -18,7 +18,7 @@ Tests, fake replies only, $0, no live AI call: 343 unit tests, `tsc`; all sectio
 
 Failed on the way: the free packs with a clothed person, a wolf and a better horse could not be downloaded (Google Drive: quota exceeded), so `person` wears clothes made by our script.
 
-**Not tested:** real AI with the library (whether backups use it well, and whether answers come faster), `npm run build`, `simple-view` and `design` suites after this work, other browsers, phones.
+**Not tested:** real AI with the library (whether backups use it well, and whether answers come faster), `npm run build`, `design` and most of `simple-view` after this work (`ask, once, box, kept` ran and passed), other browsers, phones.
 
 **Next steps:**
 1. With real AI: "a car driving through a jungle in 3D" with the main AI, then the same with a backup. Both should use `LIB` (Advanced view shows the code). Then "a horse walking over a meadow", "a perfume bottle on a wooden table, like a photo".
