@@ -106,6 +106,11 @@ test('the 3D instructions are general and name the limits the sandbox really has
   assert.ok(all.includes(`release ${three.THREE_VERSION.split('.')[1]}`));
 });
 
+test('the 3D advice says how glass, different materials and rich colours are made', () => {
+  for (const said of [/Glass and window panes seen from outside are dark and reflective/, /told apart at one glance/, /No washed-out surfaces/, /own envMap with envMapIntensity 1\.5 to 2/, /scene\.environmentIntensity at about 0\.3 to 0\.6/]) assert.match(shared.CRAFT_3D, said);
+  assert.doesNotMatch(shared.CRAFT, /envMap/, 'flat drawings hear nothing of it');
+});
+
 test('code is found in a reply for both kinds; a 3D drawing in progress has no rough preview', () => {
   const block = (code) => 'Here:\n```js\n' + code + '\n```\n';
   assert.equal(shared.extractCode(block(SOLID)).code, SOLID); assert.equal(shared.extractCode(SOLID).code, SOLID); assert.equal(shared.extractCode(block(FLAT)).code, FLAT);
