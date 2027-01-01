@@ -104,7 +104,7 @@ export const POST = withProgress(async (request, live) => {
     if (body.length > MAX_LOOK_IMAGES * MAX_IMAGE_B64) throw new ProviderError('input', 'Request too large.', 413);
     const parsedBody = JSON.parse(body);
     const { prompt, code, model, provider, maxCalls } = parsedBody;
-    const runError = typeof parsedBody.runError === 'string' ? parsedBody.runError.slice(0, 500) : '';
+    const runError = typeof parsedBody.runError === 'string' ? parsedBody.runError.slice(0, 1000) : '';
     const problems = (readProblems(parsedBody.problems) ?? []).slice(0, FIXES_PER_ROUND), good = readGood(parsedBody.good);
     const change = typeof parsedBody.change === 'string' ? parsedBody.change.trim() : '', textOnly = !!runError || !!change || problems.length > 0;
     const wasThree = typeof parsedBody.code === 'string' && isThreeCode(parsedBody.code), flat = wasThree && !!parsedBody.change && !parsedBody.runError && parsedBody.dimension === '2d', three = !flat && (wasThree || parsedBody.dimension === '3d');

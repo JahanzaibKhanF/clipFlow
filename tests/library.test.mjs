@@ -41,7 +41,7 @@ test('the library has what was asked for', () => {
   for (const [n, f] of of('model')) { assert.equal(f.size.length, 3, n); assert.match(f.color, /^#[0-9a-f]{6}$/, n); }
 });
 
-const names = async () => import(url((await js('library')).replace(/"\.\/libraryList"/, JSON.stringify(url(await js('libraryList')))).replace(/"\.\/libraryWorker"/, JSON.stringify(url(await js('libraryWorker'))))));
+const names = async () => import(url((await js('library')).replace(/"\.\/libraryList"/, JSON.stringify(url(await js('libraryList')))).replace(/"\.\/libraryWorker"/, JSON.stringify(url(await js('libraryWorker')))).replace(/"\.\/generatedCanvasSandbox"/, JSON.stringify(url(await js('generatedCanvasSandbox'))))));
 test('only files of the list are loaded, and only for code that uses LIB', async () => {
   const { libraryNames, libraryFor, usesLibrary } = await names();
   assert.deepEqual(libraryNames("function build(THREE){ const a = 'bark', b = 'car_1'; }"), []); assert.equal(await libraryFor('function build(THREE){}'), undefined); assert.equal(usesLibrary('const LIBRARY = 1'), false);

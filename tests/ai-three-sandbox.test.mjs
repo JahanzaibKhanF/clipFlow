@@ -12,7 +12,17 @@ import ts from 'typescript';
 const load = async (file) => import('data:text/javascript;base64,' + Buffer.from(ts.transpileModule(await readFile(file, 'utf8'),
   { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext } }).outputText).toString('base64'));
 const { isThreeCode, WORKER_SRC, buildIframeSrcDoc } = await load('src/utils/ai/generatedCanvasSandbox.ts');
-const three = await load('src/utils/ai/threeSandbox.ts');
+const require = createRequire(import.meta.url), cache = new Map(), data = (code) => 'data:text/javascript;base64,' + Buffer.from(code).toString('base64');
+async function mod(file) {
+  file = resolve(file); if (cache.has(file)) return cache.get(file);
+  let code = ts.transpileModule(await readFile(file, 'utf8'), { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext } }).outputText.replace(/import ['"]server-only['"];?/g, '');
+  for (const m of [...code.matchAll(/from ["']([^"']+)["']/g)]) {
+    const target = m[1] === 'ollama' ? data('export class Ollama {abort(){}async list(){return {models:[]}}}') : m[1].startsWith('.') ? await mod(resolve(dirname(file), m[1] + '.ts')) : pathToFileURL(require.resolve(m[1])).href;
+    code = code.replace(m[0], 'from ' + JSON.stringify(target));
+  }
+  const url = data(code); cache.set(file, url); return url;
+}
+const three = await import(await mod('src/utils/ai/threeSandbox.ts'));
 const BLOCK = WORKER_SRC.slice(WORKER_SRC.indexOf('const BLOCK'), WORKER_SRC.indexOf('let ctx'));
 
 test('only code that defines build(THREE, ...) is 3D', () => {
@@ -57,9 +67,9 @@ test('the 3D worker has no network, page, timers or clock, and texture canvases 
   assert.throws(() => vm.runInContext('new OffscreenCanvas(10, 10).getContext("webgl2")', self), /2d/);
 });
 
-test('without WebGL2 the answer is a clear sentence, marked as not the fault of the code', () => {
+test('without WebGL2 the answer is a clear sentence, marked as not the fault of the code', async () => {
   const { self, posted } = worker();
-  self.onmessage({ data: { cmd: 'load', id: 1, w: 640, h: 360, lib: 'var THREE={}', code: 'function build(THREE){}' } });
+  self.onmessage({ data: { cmd: 'load', id: 1, w: 640, h: 360, lib: 'var THREE={}', code: 'function build(THREE){}' } }); await new Promise((r) => setTimeout(r, 20));
   assert.deepEqual({ ...posted[0] }, { id: 1, ok: false, error: three.NO_WEBGL, unavailable: true });
 });
 
@@ -72,16 +82,6 @@ test('a failed download of Three.js is a clear sentence and is tried again', asy
 });
 
 // ---- The way from the words to the code. Model replies are fake; the routes, the plan and the job are the real ones.
-const require = createRequire(import.meta.url), cache = new Map(), data = (code) => 'data:text/javascript;base64,' + Buffer.from(code).toString('base64');
-async function mod(file) {
-  file = resolve(file); if (cache.has(file)) return cache.get(file);
-  let code = ts.transpileModule(await readFile(file, 'utf8'), { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext } }).outputText.replace(/import ['"]server-only['"];?/g, '');
-  for (const m of [...code.matchAll(/from ["']([^"']+)["']/g)]) {
-    const target = m[1] === 'ollama' ? data('export class Ollama {abort(){}async list(){return {models:[]}}}') : m[1].startsWith('.') ? await mod(resolve(dirname(file), m[1] + '.ts')) : pathToFileURL(require.resolve(m[1])).href;
-    code = code.replace(m[0], 'from ' + JSON.stringify(target));
-  }
-  const url = data(code); cache.set(file, url); return url;
-}
 const { readPlan, styleOf, withStyle, PLANNER_RULES, PLAN_SCHEMA } = await import(await mod('src/utils/ai/assistantPlan.ts'));
 const { createAnimateJob } = await import(await mod('src/utils/ai/animateJob.ts')), { roughCode } = await import(await mod('src/utils/ai/roughCode.ts'));
 const shared = await import(await mod('app/api/ai/graphics-agent/shared.ts'));

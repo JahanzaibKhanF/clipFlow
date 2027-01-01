@@ -15,6 +15,7 @@ import { MAX_PLAN_LAYERS, instructionFor, type AssistantLayer, type AssistantSte
 import { loadRequests, saveRequests } from "../utils/projectLocalStore";
 import { onceLength, onceSeconds } from "../utils/ai/generatedCanvasSandbox";
 import { dropStart, retypeStart } from "../utils/startDraft";
+import { resting } from "../utils/ai/resting";
 import { besideLayer } from "../utils/ai/layerBox";
 import { behindTitlesZ } from "../utils/zStack";
 
@@ -107,7 +108,7 @@ function useAssistantJob(initialPrompt?: string, initialFiles?: PickedMediaFile[
 
   const made = useRef<Assistant | null>(null);
   const ports = {
-    run,
+    run, resting,
     layers: () => layersOf(appRef.current),
     time: () => ({ playhead: appRef.current.currentTime, total: appRef.current.totalTime }),
     plan: async (request: object, signal: AbortSignal) => {

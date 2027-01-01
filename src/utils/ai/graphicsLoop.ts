@@ -9,17 +9,18 @@ import { onceSeconds } from "./generatedCanvasSandbox";
 export type Problem = { part: string; wrong: string; fix: string };
 /** `loose`: parts that are detached, floating or in the wrong place. */
 export type Blind = { subject: string; sure?: number; motion: string; unclear: string; loose?: Problem[] };
-export type Drawing<F> = { name: string; code: string; by: string; frames?: F; error?: string; blind?: Blind; notes: string[] };
+export type Drawing<F> = { name: string; code: string; by: string; frames?: F; error?: string; /** Small parts that were left out because their code has a mistake. */ missing?: string[]; blind?: Blind; notes: string[] };
 /** `not reviewed` means the reviewer failed: such a round never counts and never replaces anything. */
 export type FixResult = "accepted" | "rejected" | "broken" | "not reviewed" | "not written";
-export type FixRound<F> = { n: number; from: string; result: FixResult; /** Repairs loose parts the blind check saw. */ loose?: boolean; good: string[]; problems: Problem[]; changes?: string[]; why: string[]; reviewedBy?: string; drawing?: Drawing<F>; notes: string[] };
+export type FixRound<F> = { n: number; from: string; result: FixResult; /** Repairs loose parts the blind check saw. */ loose?: boolean; /** Brings back a part that was left out. */ missing?: boolean; good: string[]; problems: Problem[]; changes?: string[]; why: string[]; reviewedBy?: string; drawing?: Drawing<F>; notes: string[] };
 /** `calls`: provider calls made, failed ones included. `stop`: this model's day is over. `busy`: temporarily limited. `slow`: timed out. */
 export type Reply<T> = { ok: true; value: T; calls: number; /** When another model than the one just asked delivered it. */ by?: string } | { ok: false; error: string; calls: number; stop?: boolean; busy?: boolean; slow?: boolean };
 /** `name`: which drawing this is for ("first 2", "fix 1"). */
 export type WriteInput<F> = { name?: string; take?: number; code?: string; good?: string[]; problems?: Problem[]; runError?: string; frames?: F };
 export type LoopSteps<F> = {
-  write(input: WriteInput<F>, model: string): Promise<Reply<{ code: string; changes?: string[] }>>;
-  render(code: string, name: string): Promise<{ frames: F } | { error: string }>;
+  /** `last`: there is no other model after this one. */
+  write(input: WriteInput<F>, model: string, last: boolean): Promise<Reply<{ code: string; changes?: string[] }>>;
+  render(code: string, name: string): Promise<{ frames: F; missing?: string[] } | { error: string }>;
   /** Must not be given the request. */
   blind(frames: F, model: string): Promise<Reply<Blind>>;
   /** Drawings in shuffled order; answers with positions in that order, best first. */
@@ -40,12 +41,15 @@ export type LoopOptions<F> = {
   busyWaits?: number[]; /** The same for the last model in the list, when there is nothing left to turn to. */ lastBusyWaits?: number[];
   /** Make the first drawings at the same time. Free per-minute limits are kept by the server. */
   parallel?: boolean; signal?: AbortSignal;
+  /** Somebody waits for this one drawing: code that does not run gets a second repair with both errors and then a fresh start with another model. */
+  persist?: boolean; /** false: nothing is mended after the first drawing. */ fixLoose?: boolean; /** No new try begins with less time than one usually needs (TRY_MS). */ timeLeft?: () => number;
+  /** The best order to ask models in right now. */ order?: (models: string[]) => string[];
   random?: () => number; wait?: (ms: number) => Promise<unknown>; onUpdate?: (soFar: LoopResult<F>) => void;
 };
 /** In this order; the next one is used when one cannot answer. Free models only. */
 export const FREE_WRITERS = ["gemini::gemini-4-hydrogen", "gemini::gemini-3.8-flash", "gemini::gemini-3.6-flash", "gemini::gemini-helium"];
 export const FREE_REVIEWERS = ["gemini::gemini-3.5-flash-lite", "openrouter::particle-ai/particle-1:free"];
-export const TAKES = 3, MAX_ROUNDS = 3, FIXES_PER_ROUND = 2, BUSY_WAIT_MS = 60000, FRAMES_PER_CYCLE = 8, LOOP_SECONDS = 3;
+export const TAKES = 3, MAX_ROUNDS = 3, FIXES_PER_ROUND = 2, BUSY_WAIT_MS = 60000, FRAMES_PER_CYCLE = 8, LOOP_SECONDS = 3, TRY_MS = 90000;
 
 /** Free only: OpenRouter ids ending in ":free" (never its auto-router) and Gemini models on the free list. */
 export const isFreeModel = (name: unknown): name is string => typeof name === "string"
@@ -89,13 +93,14 @@ export async function runGraphicsLoop<F>(steps: LoopSteps<F>, opts: LoopOptions<
   const finished = new Set<string>(), busyWaits = opts.busyWaits ?? [BUSY_WAIT_MS, BUSY_WAIT_MS * 2], open = { writer: 0, reviewer: 0 };
 
   /** Tries a model again when that can help (longer pauses when it is busy), then the next model. */
-  async function ask<T>(kind: "writer" | "reviewer", what: string, notes: string[], step: (model: string) => Promise<Reply<T>>): Promise<{ value: T; by: string } | null> {
-    for (const model of models[kind]) {
-      const waits = model === models[kind][models[kind].length - 1] ? opts.lastBusyWaits ?? busyWaits : busyWaits;
+  async function ask<T>(kind: "writer" | "reviewer", what: string, notes: string[], step: (model: string, last: boolean) => Promise<Reply<T>>, without?: Set<string>): Promise<{ value: T; by: string } | null> {
+    const others = models[kind].filter((m) => !without?.has(m)), list = opts.order?.(others.length ? others : models[kind]) ?? (others.length ? others : models[kind]);
+    for (const [i, model] of list.entries()) {
+      const last = !list.slice(i + 1).some((m) => !finished.has(m)), waits = last ? opts.lastBusyWaits ?? busyWaits : busyWaits;
       for (let attempt = 0; attempt < 3 && !finished.has(model); attempt++) {
         if (opts.signal?.aborted) return null;
         if (out.calls[kind] + open[kind] >= max[kind]) { notes.push(`${what}: ${kind} call limit reached`); return null; }
-        open[kind]++; const r = await step(model).finally(() => { open[kind]--; }); out.calls[kind] += r.calls;
+        open[kind]++; const r = await step(model, last).finally(() => { open[kind]--; }); out.calls[kind] += r.calls;
         if (r.ok) return { value: r.value, by: r.by ?? model };
         notes.push(`${what} by ${model}: ${r.error}`);
         if (r.stop) finished.add(model);
@@ -105,19 +110,28 @@ export async function runGraphicsLoop<F>(steps: LoopSteps<F>, opts: LoopOptions<
     }
     return null;
   }
-  /** Writes and renders; code that does not run gets one repair with its error (not with `once`). */
+  const time = () => !opts.signal?.aborted && (opts.timeLeft?.() ?? Infinity) >= TRY_MS;
+  /** Writes and renders; code that does not run gets one repair with its error (not with `once`), and more with `persist`. */
   async function make(name: string, notes: string[], input: WriteInput<F>, once = false): Promise<{ drawing: Drawing<F>; changes?: string[] } | null> {
-    const wrote = await ask("writer", `write ${name}`, notes, (m) => steps.write({ ...input, name }, m));
+    const wrote = await ask("writer", `write ${name}`, notes, (m, last) => steps.write({ ...input, name }, m, last));
     if (!wrote) return null;
     const drawing: Drawing<F> = { name, code: wrote.value.code, by: wrote.by, notes };
-    let shown = await steps.render(drawing.code, name);
-    if ("error" in shown) notes.push(`${name} did not run: ${shown.error}`);
-    if ("error" in shown && !once) {
-      const error = shown.error, repaired = await ask("writer", `repair ${name}`, notes, (m) => steps.write({ name, code: drawing.code, runError: error }, m));
-      if (repaired) { drawing.code = repaired.value.code; drawing.by = repaired.by; shown = await steps.render(drawing.code, name); }
+    let shown = await steps.render(drawing.code, name), changes = wrote.value.changes; const errors: string[] = [], failed = new Set([wrote.by]);
+    const use = async (next: { value: { code: string }; by: string }) => { drawing.code = next.value.code; drawing.by = next.by; failed.add(next.by); shown = await steps.render(drawing.code, name); };
+    while ("error" in shown && !once) {
+      notes.push(`${name} did not run: ${shown.error}`); errors.push(shown.error);
+      if (errors.length > (opts.persist ? 2 : 1) || (errors.length > 1 && !time())) break;
+      const error = errors.length === 1 ? errors[0] : `${errors[0].slice(0, 420)}\nAfter a first repair there was this error: ${errors[1].slice(0, 420)}\nBoth must be gone.`;
+      const repaired = await ask("writer", `repair ${name}`, notes, (m, last) => steps.write({ name, code: drawing.code, runError: error }, m, last));
+      if (!repaired) break; await use(repaired);
     }
-    if ("error" in shown) drawing.error = shown.error; else drawing.frames = shown.frames;
-    return { drawing, changes: wrote.value.changes };
+    // Repairs did not help: another model starts again from the words.
+    if ("error" in shown && !once && opts.persist && time()) {
+      const fresh = await ask("writer", `write ${name} again`, notes, (m, last) => steps.write({ ...input, name }, m, last), failed);
+      if (fresh) { await use(fresh); changes = fresh.value.changes; }
+    }
+    if ("error" in shown) { drawing.error = shown.error; if (once) notes.push(`${name} did not run: ${shown.error}`); } else { drawing.frames = shown.frames; drawing.missing = shown.missing; }
+    return { drawing, changes };
   }
   const look = async (d: Drawing<F>) => { d.blind = (await ask("reviewer", `blind check ${d.name}`, d.notes, (m) => steps.blind(d.frames!, m)))?.value; };
 
@@ -147,10 +161,11 @@ export async function runGraphicsLoop<F>(steps: LoopSteps<F>, opts: LoopOptions<
 
   let current = out.first!; const tried: Problem[] = [];
   // Loose parts are repaired once, also when no other fixes are wanted.
-  const loose = current.blind?.loose ?? [];
+  const missing: Problem[] = current.missing?.length ? [{ part: "a part whose code has a mistake and was left out", wrong: current.missing.slice(0, 2).map((m) => m.slice(0, 145)).join(" | "), fix: "Write this part so that it runs and can be seen; change nothing else." }] : [];
+  const loose = opts.fixLoose === false ? [] : [...missing, ...(current.blind?.loose ?? [])].slice(0, FIXES_PER_ROUND);
   for (let n = 1; n <= Math.max(maxRounds, loose.length ? 1 : 0); n++) {
     const round: FixRound<F> = { n, from: current.name, result: "not reviewed", good: [], problems: [], why: [], notes: [] };
-    if (n === 1 && loose.length) { round.loose = true; round.problems = loose; }
+    if (n === 1 && loose.length) { round.loose = true; if (missing.length) round.missing = true; round.problems = loose; }
     else {
       const seen = await ask("reviewer", "review", round.notes, (m) => steps.review(current.frames!, { blind: current.blind, tried }, m));
       if (!seen) { out.rounds.push(round); out.stopped = `Fix ${n}: the reviewer did not answer.`; break; }

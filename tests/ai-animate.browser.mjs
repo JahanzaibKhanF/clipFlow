@@ -127,9 +127,9 @@ try {
   }), section('errors', async () => {
     const { page, ai, errors } = await open(); await page.getByTitle('AI Animate', { exact: true }).click();
     ai.reply = () => DAILY; await make(page, 'a ball', 'Fast'); await page.getByRole('alert').filter({ hasText: "Today's free limit is used up" }).waitFor(); await page.screenshot({ path: `${out}/daily-limit.png` });
-    // The first model is used up: the next one is used, and the user is told.
-    ai.reply = (p, body) => (body.model === MODELS[0].name ? DAILY : undefined); await make(page, 'a ball', 'Fast'); await page.getByText("The main AI was not available, so a backup drew this.").waitFor(); assert.ok(!/gemini/i.test(await page.locator('[role=status]').allInnerTexts().then((t) => t.join()))); await page.getByRole('radio').waitFor();
-    ai.reply = (p) => (p === '/review' ? undefined : { json: { code: 'this is not code', apiCalls: 1 } }); await make(page, 'a ball', 'Fast'); await page.getByRole('alert').filter({ hasText: 'does not run' }).waitFor(); assert.equal(await page.getByRole('radio').count(), 1, 'finished drawings stay');
+    // The first model is used up: the next one is used.
+    ai.reply = (p, body) => (body.model === MODELS[0].name ? DAILY : undefined); await make(page, 'a ball', 'Fast'); await page.getByRole('radio').waitFor(); await page.getByRole('button', { name: 'Cancel' }).waitFor({ state: 'detached' }); assert.ok(!/gemini|main AI|backup/i.test(await page.locator('[role=status]').allInnerTexts().then((t) => t.join())), 'the drawing is simply shown');
+    ai.reply = (p) => (p === '/review' ? undefined : { json: { code: 'this is not code', apiCalls: 1 } }); await make(page, 'a ball', 'Fast'); await page.getByRole('alert').filter({ hasText: 'did not work out' }).waitFor(); assert.equal(await page.getByRole('radio').count(), 1, 'finished drawings stay');
     // Cancel while two drawings are still being written.
     let nth = 0; ai.reply = () => undefined; ai.delay = 5000; const slowFor = ai.wait; ai.wait = (p) => (p === '' && ++nth === 1 ? 100 : p === '/review' ? 5000 : 5000); await make(page, 'another ball', 'Best'); await until(async () => (await page.getByRole('radio').count()) === 2, 'the first one is done'); await page.getByRole('button', { name: 'Cancel' }).click();
     await page.getByText('Stopped. Finished drawings are kept.').waitFor({ timeout: 2000 }); const calls = ai.calls.length; await page.waitForTimeout(1500); assert.equal(ai.calls.length, calls); assert.equal(await page.getByRole('radio').count(), 2); ai.wait = slowFor; ai.delay = 150;

@@ -5,6 +5,7 @@
  */
 import { isThreeCode, onceSeconds } from "./generatedCanvasSandbox";
 import { sayLeft, sayUsual, secondsLeft, usual, type Effort, type WriteProgress, type WriteTime } from "./animateTimes";
+import { createResting, type Resting } from "./resting";
 import { FREE_REVIEWERS, FREE_WRITERS, isFreeModel, runGraphicsLoop, type Blind, type Drawing, type LoopResult, type Problem, type Reply } from "./graphicsLoop";
 
 /** `look`: 8 frames over one repeat of the movement plus one full-size frame. `thumb`: one small picture. `filled`: nothing around the subject is transparent. */
@@ -33,12 +34,13 @@ export type AnimatePorts = {
   /** Names of the models this server has a key for. */
   models(): Promise<string[]>;
   /** `unavailable`: 3D cannot run in this browser, whatever the code. */
-  render(code: string): Promise<{ frames: AnimateFrames } | { error: string; unavailable?: boolean }>;
+  render(code: string): Promise<{ frames: AnimateFrames; /** Parts of 3D code that do not run and were left out. */ missing?: string[] } | { error: string; unavailable?: boolean }>;
   /** Why 3D cannot be shown here, or "". */ no3d?(): Promise<string>;
   /** Drawings are kept one by one, so that a second tab cannot overwrite them. */
   load?(): Promise<AnimateDrawing[]>; save?(drawing: AnimateDrawing, max: number): Promise<void>; remove?(id: string): Promise<void>;
   loadTimes?(): WriteTime[]; saveTimes?(times: WriteTime[]): void;
-  /** Only tests set this. */ limits?: { start: number; silent: number };
+  /** Which AI was busy a short while ago. */ resting?: Resting;
+  /** Only tests set this. */ limits?: { start: number; silent: number; total?: number };
   now?: () => number; wait?: (ms: number) => Promise<unknown>; random?: () => number;
 };
 type Trouble = "key" | "daily" | "busy" | "slow" | "code" | "offline" | "other";
@@ -47,7 +49,7 @@ export const ERRORS: Record<Trouble, string> = {
   daily: "Today's free limit is used up. It resets at midnight Pacific time.",
   busy: "The free models are busy right now. Try again in a few minutes.",
   slow: "The AI took too long and was stopped. Try again.",
-  code: "The AI wrote code that does not run, and repairing it did not help. Try again or describe it more simply.",
+  code: "This drawing did not work out, even after several tries. Try again or describe it more simply.",
   offline: "Could not reach the app's server. Is it still running?",
   other: "The AI gave no usable answer. Try again.",
 };
@@ -55,16 +57,17 @@ export const MAX_KEPT = 20;
 /**
  * A writer that has not begun by then (or falls silent for longer) gets company: the next free model
  * is asked as well and the first finished drawing wins. The silent one is not given up, because it
- * may still deliver, and its call is already spent.
+ * may still deliver, and its call is already spent. Two at once are enough: a third is asked only when one failed
+ * or both are silent for long, because each model has only a few free calls a day.
  */
-export const START_WITHIN_MS = 30000, SILENT_MS = 60000;
+export const START_WITHIN_MS = 15000, SILENT_MS = 60000;
+/** One drawing or change that somebody waits for never takes longer than this, all repairs included. */
+export const TOTAL_MS = 7 * 60000;
 /**
  * Quality before speed: the main AI always thinks as much as it did for the best drawings so far. Only a
  * backup thinks less, and only where somebody has already waited for the main AI (Fast, a change, a repair).
  */
 export const effortFor = (model: string, hurry: boolean): Effort => (hurry && model !== FREE_WRITERS[0] ? "low" : "medium");
-/** A model that was busy is asked last for this long. */
-const RESTING_MS = 5 * 60000;
 const short = (model: string) => model.split("::")[1]?.split("/").pop()?.replace(":free", "") ?? model;
 
 export function troubleOf(status: number, data: { error?: string; code?: string; debugUpstream?: { reason?: string } }): Trouble {
@@ -76,12 +79,12 @@ export function troubleOf(status: number, data: { error?: string; code?: string;
 }
 
 export function createAnimateJob(ports: AnimatePorts) {
-  const now = ports.now ?? Date.now, limits = ports.limits ?? { start: START_WITHIN_MS, silent: SILENT_MS }, listeners = new Set<() => void>();
+  const now = ports.now ?? Date.now, limits = { total: TOTAL_MS, ...(ports.limits ?? { start: START_WITHIN_MS, silent: SILENT_MS }) }, resting = ports.resting ?? createResting(undefined, now), listeners = new Set<() => void>();
   let state: AnimateState = { busy: false, kind: "make", step: "draw", label: "", startedAt: 0, seconds: 0, drawings: [], notice: "", error: "", writing: [], details: [] };
   let running: AbortController | null = null, runs = 0;
   const set = (next: Partial<AnimateState>) => { state = { ...state, ...next }; listeners.forEach((l) => l()); };
   let loaded = false, chosen = false, times: WriteTime[] = [];
-  const gone = new Set<string>(), resting = new Map<string, number>();
+  const gone = new Set<string>();
   const notSaved = () => set({ notice: "This browser cannot store drawings right now, so they are kept only until you close this tab." });
   /** Shows and stores new or changed drawings, newest first. Deleted ones do not come back. */
   const keep = (fresh: AnimateDrawing[]) => {
@@ -99,17 +102,17 @@ export function createAnimateJob(ports: AnimatePorts) {
     }).catch(() => { /* nothing usable was saved */ });
   }
 
-  async function run(kind: "make" | "change", work: (tools: { models: string[]; signal: AbortSignal; ask: Ask; trouble: () => Trouble }) => Promise<void>) {
+  async function run(kind: "make" | "change", work: (tools: { models: string[]; signal: AbortSignal; ask: Ask; trouble: () => Trouble; timeLeft: () => number }) => Promise<void>, /** Somebody waits for one drawing. */ waiting = false) {
     if (running) return;
     const controller = running = new AbortController(), signal = controller.signal, startedAt = now();
-    let trouble: Trouble = "other", byBackup = false; const racing = new Map<string, Racer[]>(), lastFailed = new Map<string, { model: string; trouble: Trouble }>();
+    let trouble: Trouble = "other", late = false; const ends = waiting ? startedAt + limits.total : Infinity, alarm = waiting ? setTimeout(() => { late = true; controller.abort(); }, limits.total) : undefined; const racing = new Map<string, Racer[]>(), lastFailed = new Map<string, { model: string; trouble: Trouble }>();
     const ask: Ask = async (path, model, body, pick, job) => {
       // Several drawings can be written at once, so each one remembers its own trouble.
       const what = job.name, writer = path !== "/review", failed = lastFailed.get(what); lastFailed.delete(what);
       if (failed && failed.model !== model) set({ notice: `The main AI ${failed.trouble === "daily" ? "has used up today's free limit" : failed.trouble === "busy" ? "is busy" : "did not answer"}, using a backup.` });
       const others = racing.get(what) ?? [], stop = new AbortController(), askedAt = now(), effort = effortFor(model, !!job.hurry);
       const me: Racer = { model, stop, askedAt, heardAt: askedAt, counted: false, progress: { name: what, effort, stage: "waiting", lines: 0, reply: "", startedAt: others[0]?.askedAt ?? askedAt }, result: Promise.resolve(null as never) };
-      const patience = effort === "medium" ? 2 : 1, racers = [...others, me]; racing.set(what, racers); let shownAt = 0;
+      const racers = [...others, me]; racing.set(what, racers); let shownAt = 0;
       const show = () => {
         // The one that has come furthest is shown.
         const front = [...racers].sort((a, b) => b.progress.lines - a.progress.lines || STAGE.indexOf(b.progress.stage) - STAGE.indexOf(a.progress.stage))[0];
@@ -137,29 +140,28 @@ export function createAnimateJob(ports: AnimatePorts) {
       while (true) {
         let timer: ReturnType<typeof setInterval> | undefined;
         const quiet = new Promise<null>((done) => {
-          if (!writer || model === job.last || !racers.includes(me)) return;
-          timer = setInterval(() => { if (now() - me.heardAt > (p.stage === "waiting" ? limits.start * patience : limits.silent)) done(null); }, limits.start / 20);
+          if (!writer || job.last || !racers.includes(me)) return;
+          timer = setInterval(() => { if (now() - me.heardAt > (p.stage === "waiting" ? (racers.length > 1 ? limits.silent : limits.start) : limits.silent)) done(null); }, limits.start / 20);
         });
         const first = await Promise.race([...racers.map((r) => r.result), quiet]); clearInterval(timer);
         if (signal.aborted) { finish(); return { ok: false, error: "", calls: 0, stop: true }; }
         if (!first) { // Silent: ask the next model too, and go on listening to this one.
-          me.counted = true; resting.set(model, now() + RESTING_MS); trouble = "busy"; lastFailed.set(what, { model, trouble });
+          me.counted = true; resting.rest(model); trouble = "busy"; lastFailed.set(what, { model, trouble });
           note(me, "no answer yet, a backup was asked as well"); return { ok: false, error: "no answer yet", calls: 1, busy: true };
         }
         const { racer: r, status, data } = first, calls = r.counted ? 0 : typeof data.apiCalls === "number" ? data.apiCalls : 1; r.counted = true;
         if (status === 200) {
           note(r, "ok", data);
           if (writer && job.timed && r.progress.lines) { times = [{ effort: r.progress.effort, seconds: Math.round((now() - r.askedAt) / 1000), lines: r.progress.lines }, ...times].slice(0, 20); try { ports.saveTimes?.(times); } catch { /* estimates only */ } }
-          if (writer) byBackup ||= r.model !== FREE_WRITERS[0] && !what.startsWith("Fix"); // a repair is not who drew it
           finish(r); return { ok: true, value: pick(data), calls, by: r.model };
         }
         leave(r); const why: Trouble = status ? troubleOf(status, data) : "offline";
         note(r, why === "busy" ? "busy" : why === "daily" ? "daily limit" : why === "offline" ? "no connection" : data.error || "failed", data);
-        if (writer && why === "busy") resting.set(r.model, now() + RESTING_MS);
+        if (writer && (why === "busy" || why === "daily")) resting.rest(r.model, why === "daily");
         // "Busy" is the more useful thing to say when some models are busy and others used up: trying again soon can help.
         if (!(trouble === "busy" && why === "daily")) trouble = why;
         // An older, silent one failed, or there is no other model to ask: go on with those that still run.
-        if (racers.length && (r !== me || model === job.last)) { show(); continue; }
+        if (racers.length && (r !== me || job.last)) { show(); continue; }
         lastFailed.set(what, { model: r.model, trouble: why });
         if (!racers.length) finish();
         return { ok: false, error: data.error ?? ERRORS[why], calls, stop: why === "daily" || why === "key", busy: why === "busy", slow: why === "slow" };
@@ -169,22 +171,24 @@ export function createAnimateJob(ports: AnimatePorts) {
     try {
       const models = (await ports.models()).filter(isFreeModel);
       if (!FREE_WRITERS.some((m) => models.includes(m))) { set({ error: ERRORS.key }); return; }
-      if (!signal.aborted) await work({ models, signal, ask, trouble: () => trouble });
-      if (byBackup && !state.error && /^The main AI/.test(state.notice)) set({ notice: "The main AI was not available, so a backup drew this. Its drawings can be simpler; try again later for the main AI." });
-      else if (/using a backup\.$/.test(state.notice)) set({ notice: "" });
+      if (!signal.aborted) await work({ models, signal, ask, trouble: () => trouble, timeLeft: () => ends - now() });
+      if (/using a backup\.$/.test(state.notice)) set({ notice: "" });
     } catch { set({ error: signal.aborted ? "" : ERRORS.offline }); }
     finally {
       for (const r of [...racing.values()].flat()) r.stop.abort();
-      if (signal.aborted) set({ error: "", notice: state.drawings.length ? "Stopped. Finished drawings are kept." : "Stopped." });
+      clearTimeout(alarm);
+      // Out of time: what is already there stays, without a word about it.
+      if (late) set({ notice: "", error: (kind === "make" ? state.run && state.drawings.some((d) => d.run === state.run) : state.change?.drawing) ? "" : ERRORS.slow, ...(kind === "change" && !state.change?.drawing ? { change: undefined } : {}) });
+      else if (signal.aborted) set({ error: "", notice: state.drawings.length ? "Stopped. Finished drawings are kept." : "Stopped." });
       running = null; set({ busy: false, label: "", writing: [], seconds: Math.round((now() - startedAt) / 1000) });
     }
   }
   /** A failed or cancelled loop must not leave the interface waiting for a step that never answers. */
   const until = <T,>(signal: AbortSignal, work: Promise<T>) => Promise.race([work, new Promise<null>((stop) => signal.addEventListener("abort", () => stop(null), { once: true }))]);
   const options = (models: string[], signal: AbortSignal) => {
-    const free = FREE_WRITERS.filter((m) => models.includes(m)), rests = (m: string) => (resting.get(m) ?? 0) > now();
+    const free = FREE_WRITERS.filter((m) => models.includes(m));
     return {
-      writers: [...free.filter((m) => !rests(m)), ...free.filter(rests)], reviewers: FREE_REVIEWERS.filter((m) => models.includes(m)),
+      writers: free, order: resting.order, reviewers: FREE_REVIEWERS.filter((m) => models.includes(m)),
       // Somebody is waiting: a busy model is left at once. Only the last one is asked again after a pause.
       busyWaits: [], lastBusyWaits: [15000], signal, wait: ports.wait, random: ports.random,
     };
@@ -215,12 +219,12 @@ export function createAnimateJob(ports: AnimatePorts) {
     usual: () => `${times.some((t) => t.effort === "medium") ? "usually" : "about"} ${sayUsual(usual("medium", times).seconds)}, longer when the free AI is busy`,
     left: (p: WriteProgress, at: number) => sayLeft(secondsLeft(p, times, at), p.stage),
 
-    make: (prompt: string, mode: AnimateMode, seconds: number, background: AnimateBackground = "scene", dimension?: "3d", /** Plays once, over so many seconds, instead of repeating. */ once?: number) => run("make", async ({ models, signal, ask, trouble }) => {
+    make: (prompt: string, mode: AnimateMode, seconds: number, background: AnimateBackground = "scene", dimension?: "3d", /** Plays once, over so many seconds, instead of repeating. */ once?: number) => run("make", async ({ models, signal, ask, trouble, timeLeft }) => {
       const kind = { ...(dimension ? { dimension } : {}), ...(once ? { once } : {}) }, missing = dimension && await until(signal, ports.no3d?.() ?? Promise.resolve(""));
       if (missing) { set({ error: missing }); return; }
       if (signal.aborted) return;
-      const id = `${now()}-${++runs}`, takes = mode === "best" ? 3 : 1, setup = options(models, signal), last = setup.writers[setup.writers.length - 1];
-      const as = (name = "") => ({ name: name.replace("first", "Drawing").replace("fix", "Fix"), last, hurry: mode === "fast" });
+      const id = `${now()}-${++runs}`, takes = mode === "best" ? 3 : 1, setup = options(models, signal);
+      const as = (name = "", last = false) => ({ name: name.replace("first", "Drawing").replace("fix", "Fix"), last, hurry: mode === "fast" });
       chosen = false; set({ mode, run: id, once });
       // A drawing that paints a backdrop although none was asked for gets one repair; after that it is kept as it is.
       const sentBack = new Set<string>(), stillFilled = new Set<string>();
@@ -242,42 +246,43 @@ export function createAnimateJob(ports: AnimatePorts) {
         set({ best: r.ranking.length > 1 && best && !gone.has(best) ? best : undefined, picked: chosen ? state.picked : mode === "fast" && r.final ? best : done[0] && `${id}-${done[0].name}` });
       };
       const result = await until(signal, runGraphicsLoop<AnimateFrames>({
-        write: ({ name, take, problems, runError, ...rest }, model) => {
-          set(take ? { step: "draw", label: takes > 1 ? "Drawing three versions…" : "Drawing…" } : { step: "fix", label: runError ? "Repairing the code…" : mode === "fast" ? "Putting a loose part in its place…" : "Fixing what looked wrong…" });
-          return take ? ask("", model, { prompt, take, background, ...kind }, code, { ...as(name), timed: true }) : ask("/refine", model, { prompt, code: rest.code, good: rest.good, problems, runError, images: rest.frames?.look, ...kind }, code, as(name));
+        write: ({ name, take, problems, runError, ...rest }, model, last) => {
+          set(take ? { step: "draw", label: takes > 1 ? "Drawing three versions…" : "Drawing…" } : { step: "fix", label: runError ? "Repairing the code…" : mode === "fast" ? (problems?.[0]?.part.startsWith("a part whose code") ? "Adding a missing part…" : "Putting a loose part in its place…") : "Fixing what looked wrong…" });
+          return take ? ask("", model, { prompt, take, background, ...kind }, code, { ...as(name, last), timed: true }) : ask("/refine", model, { prompt, code: rest.code, good: rest.good, problems, runError, images: rest.frames?.look, ...kind }, code, as(name, last));
         },
         render: renderFor,
         blind: (f, model) => { set({ step: "look", label: "Looking at the drawing…" }); return ask("/review", model, { mode: "blind", prompt, background, ...kind, sets: [f.look] }, (d) => d.blind as Blind, as("AI check")); },
         rank: (list, model) => { set({ step: "look", label: "Comparing the drawings…" }); return ask("/review", model, { mode: "rank", prompt, background, ...kind, sets: list.map((f) => f.look) }, (d) => ({ order: d.order as number[], why: d.why as string }), as("AI ranking")); },
         review: (f, { blind, tried }, model) => { set({ step: "look", label: "Looking for problems…" }); return ask("/review", model, { mode: "review", prompt, background, ...kind, sets: [f.look], blind, tried }, (d) => ({ good: d.good as string[], problems: d.problems as Problem[] }), as("AI review")); },
         compare: (a, b, model) => { set({ step: "look", label: "Comparing old and new…" }); return ask("/review", model, { mode: "compare", prompt, background, ...kind, sets: [a.look, b.look] }, (d) => d.verdict as { better: 0 | 1 | null; clearly: boolean; why: string }, as("AI comparison")); },
-      }, { ...setup, takes, parallel: true, maxRounds: mode === "best" ? undefined : 0, onUpdate: show }));
+      }, { ...setup, takes, parallel: true, persist: mode === "fast", timeLeft, maxRounds: mode === "best" ? undefined : 0, onUpdate: show }));
       if (!result || signal.aborted) return;
       show(result);
       const mended = mode === "fast" ? result.rounds[0] : undefined;
       if (!result.final) set({ error: result.firsts.length ? ERRORS.code : ERRORS[trouble()] });
+      else if (mended?.missing) set({ notice: mended.result === "accepted" ? "" : "One small part could not be drawn. If you miss something, ask for it." });
       else if (mended) set({ notice: mended.result === "accepted" ? "The check found a part in the wrong place, and it was repaired."
         : `The check found a part that may be in the wrong place. ${mended.result === "rejected" || mended.result === "broken" ? "A repair did not make it better" : "It could not be repaired just now"}, so the first drawing is kept.` });
       else if (result.stopped) set({ notice: `Stopped early, your drawings are kept. ${ERRORS[trouble()]}` });
       else if (stillFilled.has(result.final.name)) set({ notice: "The AI drew a background although none was asked for. Try again if you need it transparent." });
       else if (mode === "fast" && !result.final.blind) set({ notice: "The AI could not check this drawing. Look at it yourself." });
-    }),
+    }, mode === "fast"),
 
-    change: (layer: { id: string; code: string; prompt?: string; seconds: number }, text: string, /** Another style: real 3D or a flat drawing. */ dimension?: "2d" | "3d", /** A new length for a movement that plays once; 0: it shall repeat. */ once?: number) => run("change", async ({ models, signal, ask, trouble }) => {
+    change: (layer: { id: string; code: string; prompt?: string; seconds: number }, text: string, /** Another style: real 3D or a flat drawing. */ dimension?: "2d" | "3d", /** A new length for a movement that plays once; 0: it shall repeat. */ once?: number) => run("change", async ({ models, signal, ask, trouble, timeLeft }) => {
       const prompt = layer.prompt?.trim() || "an animation", solid = dimension ? dimension === "3d" : isThreeCode(layer.code), restyled = solid !== isThreeCode(layer.code), kind = solid ? { dimension: "3d" as const } : {}, style = restyled && !solid ? { dimension: "2d" as const } : {}, length = once === undefined ? {} : { once }, old = await until(signal, ports.render(layer.code));
       set({ once: (once ?? onceSeconds(layer.code)) || undefined });
       if (!old || signal.aborted) return;
       if ("error" in old) { set({ error: old.unavailable ? old.error : "This graphic does not run, so it cannot be changed." }); return; }
       const missing = kind.dimension && !isThreeCode(layer.code) && await until(signal, ports.no3d?.() ?? Promise.resolve(""));
       if (missing) { set({ error: missing }); return; }
-      const setup = options(models, signal), job = { name: "New version", hurry: true, last: setup.writers[setup.writers.length - 1] };
+      const setup = options(models, signal), job = { name: "New version", hurry: true };
       const change: AnimateChange = { layerId: layer.id, oldCode: layer.code, oldThumb: old.frames.thumb, text };
       set({ change });
       let verdict = "";
       const result = await until(signal, runGraphicsLoop<AnimateFrames>({
-        write: ({ runError, code: broken }, model) => {
+        write: ({ runError, code: broken }, model, last) => {
           set({ step: "fix", label: runError ? "Repairing the code…" : "Changing the drawing…" });
-          return ask("/refine", model, runError ? { prompt: `${prompt}. ${text}`.slice(0, 1000), code: broken, runError, ...kind } : { prompt, code: layer.code, change: text, images: old.frames.look, ...kind, ...style, ...length }, code, job);
+          return ask("/refine", model, runError ? { prompt: `${prompt}. ${text}`.slice(0, 1000), code: broken, runError, ...kind } : { prompt, code: layer.code, change: text, images: old.frames.look, ...kind, ...style, ...length }, code, { ...job, last });
         },
         render,
         blind: (f, model) => {
@@ -288,7 +293,7 @@ export function createAnimateJob(ports: AnimatePorts) {
           }, { ...job, name: "AI check" });
         },
         rank: async () => ({ ok: false, error: "", calls: 0 }), review: async () => ({ ok: false, error: "", calls: 0 }), compare: async () => ({ ok: false, error: "", calls: 0 }),
-      }, { ...setup, takes: 1, maxRounds: 0, onUpdate: (r) => {
+      }, { ...setup, takes: 1, maxRounds: 0, persist: true, timeLeft, fixLoose: false, onUpdate: (r) => {
         const made = r.firsts[0]; if (signal.aborted || !made?.frames || state.change?.drawing) return;
         const drawing: AnimateDrawing = { id: `${now()}-${++runs}`, name: "Changed", prompt: `${prompt}. ${text}`.slice(0, 1000), code: made.code, thumb: made.frames.thumb, seconds: layer.seconds };
         keep([drawing]); set({ change: { ...change, drawing } });
@@ -296,12 +301,12 @@ export function createAnimateJob(ports: AnimatePorts) {
       if (!result || signal.aborted) return;
       if (!result.final || !state.change?.drawing) set({ change: undefined, error: result.firsts.length ? ERRORS.code : ERRORS[trouble()] });
       else set({ change: { ...state.change, verdict: verdict || "The change could not be checked. Look at it yourself." } });
-    }),
+    }, true),
   };
 }
 /** `last`: there is no other writer after this one. `timed`: this call counts for the time estimates. `hurry`: see `effortFor`. */
 type Racer = { model: string; stop: AbortController; askedAt: number; heardAt: number; counted: boolean; progress: WriteProgress; show?: () => void; result: Promise<{ racer: Racer; status: number; data: any }> };
 const STAGE = ["waiting", "thinking", "writing"];
-type Asked = { name: string; hurry?: boolean; last?: string; timed?: boolean };
+type Asked = { name: string; hurry?: boolean; last?: boolean; timed?: boolean };
 type Ask = <T>(path: string, model: string, body: object, pick: (data: any) => T, job: Asked) => Promise<Reply<T>>;
 export type AnimateJob = ReturnType<typeof createAnimateJob>;

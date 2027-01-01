@@ -1,6 +1,6 @@
 /**
  * What happens when a small AI is busy: wait briefly, ask it once more, then ask a free backup. Used for the
- * planner and for the AI Director. The big drawing models are never used for this. No network code here.
+ * planner and for the AI Director. One that was busy a few minutes ago is asked last (resting.ts). The big drawing models are never used for this. No network code here.
  */
 import { isFreeModel } from "./graphicsLoop";
 
@@ -26,8 +26,15 @@ const pause = (ms: number, signal: AbortSignal) => new Promise<void>((done, fail
  * Asks the first of `models`; only when that one is busy, once more and then the others. `why` reads the error.
  * When nothing helps, the first error is thrown: it says why the usual AI did not answer.
  */
-export async function askWithBackup<M, R>(models: M[], ask: (model: M) => Promise<R>, why: (error: unknown) => "busy" | "daily" | null, { signal, onBusy, pauseMs = BUSY_PAUSE_MS }: { signal: AbortSignal; onBusy?: () => void; pauseMs?: number }): Promise<R> {
-  let first: unknown;
+export async function askWithBackup<M, R>(models: M[], ask: (model: M) => Promise<R>, why: (error: unknown) => "busy" | "daily" | null, { signal, onBusy, pauseMs = BUSY_PAUSE_MS, memory }: { signal: AbortSignal; onBusy?: () => void; pauseMs?: number; /** Remembers whether the first of `models` is busy. */ memory?: { rests(): boolean; rest(daily: boolean): void } }): Promise<R> {
+  let first: unknown; const backups = models.slice(1), others = async (): Promise<{ answer: R } | null> => {
+    for (const model of backups.splice(0)) {
+      signal.throwIfAborted();
+      try { return { answer: await ask(model) }; } catch (error) { if (signal.aborted) throw error; }
+    }
+    return null;
+  };
+  if (backups.length && memory?.rests()) { const found = await others(); if (found) return found.answer; signal.throwIfAborted(); }
   try { return await ask(models[0]); }
   catch (error) {
     const reason = signal.aborted ? null : why(error); if (!reason) throw error;
@@ -37,9 +44,7 @@ export async function askWithBackup<M, R>(models: M[], ask: (model: M) => Promis
       try { return await ask(models[0]); } catch (again) { if (signal.aborted || !why(again)) throw again; if (why(again) === "daily") first = again; }
     }
   }
-  for (const model of models.slice(1)) {
-    signal.throwIfAborted();
-    try { return await ask(model); } catch (error) { if (signal.aborted) throw error; }
-  }
+  memory?.rest(why(first) === "daily");
+  const found = await others(); if (found) return found.answer;
   throw first;
 }

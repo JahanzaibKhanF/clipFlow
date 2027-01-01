@@ -22,6 +22,7 @@ async function mod(file) {
   const url = data(code); cache.set(file, url); return url;
 }
 const { createAnimateJob, troubleOf, ERRORS, MAX_KEPT } = await import(await mod('src/utils/ai/animateJob.ts'));
+const { createResting, REST_MS } = await import(await mod('src/utils/ai/resting.ts'));
 const { FREE_WRITERS, isFreeModel } = await import(await mod('src/utils/ai/graphicsLoop.ts'));
 const { closeCode, codeSoFar, roughCode } = await import(await mod('src/utils/ai/roughCode.ts')), { secondsLeft, sayLeft, usual, USUAL } = await import(await mod('src/utils/ai/animateTimes.ts'));
 const route = await import(await mod('app/api/ai/graphics-agent/route.ts'));
@@ -30,13 +31,13 @@ const review = await import(await mod('app/api/ai/graphics-agent/review/route.ts
 const [W1, W2] = FREE_WRITERS, R1 = 'gemini::gemini-3.5-flash-lite', R2 = 'openrouter::particle-ai/particle-1:free', ALL = [...FREE_WRITERS, R1, R2];
 
 /** Fake server and sandbox. `over(path, body, n)` may return a reply; pictures are named after the code. */
-function setup({ over = () => undefined, models = ALL, render, saved = [], limits } = {}) {
+function setup({ over = () => undefined, models = ALL, render, saved = [], limits, resting } = {}) {
   const calls = [], store = new Map(saved.map((d) => [d.id, d])); let written = 0, times = [];
   const reply = (path, body) => {
     if (path !== '/review') return { code: 'c' + ++written, changes: [] };
     return { blind: { blind: { subject: 'sees ' + body.sets[0][0], motion: '', unclear: '' } }, rank: { order: body.sets.map((_, i) => i).reverse(), why: '' }, review: { good: [], problems: [] }, change: { change: { done: true, kept: true, why: 'ok' } } }[body.mode];
   };
-  const job = createAnimateJob({ limits,
+  const job = createAnimateJob({ limits, resting,
     models: async () => models, random: () => 0.5, wait: async () => {}, load: async () => [...store.values()], save: async (d) => { store.set(d.id, d); }, remove: async (id) => { store.delete(id); }, loadTimes: () => times, saveTimes: (t) => { times = t; },
     render: render ?? (async (code) => ({ frames: { look: [code], thumb: 't' + code } })),
     post: async (path, body, signal, onEvent) => { calls.push({ path, body, model: body.model ?? body.reviewer }); const said = await over(path, body, calls.length, signal, onEvent); return said ?? { status: 200, data: { ...reply(path, body), apiCalls: 1 } }; },
@@ -77,7 +78,8 @@ test('clear errors: no key, daily limit, busy, broken code, server gone', async 
     const { job } = setup({ over: () => bad }); await job.make('x', 'fast', 3); assert.equal(job.get().error, message); assert.equal(job.get().busy, false);
   }
   const broken = setup({ render: async () => ({ error: 'oops' }) }); await broken.job.make('x', 'fast', 3);
-  assert.equal(broken.job.get().error, ERRORS.code); assert.deepEqual(broken.steps(), ['write', 'refine'], 'one repair is tried');
+  assert.equal(broken.job.get().error, ERRORS.code); assert.deepEqual(broken.steps(), ['write', 'refine', 'refine', 'write'], 'two repairs, then a fresh start');
+  assert.equal(broken.calls[1].body.runError, 'oops'); assert.match(broken.calls[2].body.runError, /^oops\nAfter a first repair there was this error: oops/); assert.equal(broken.calls[2].body.code, 'c2'); assert.notEqual(broken.calls[3].model, broken.calls[0].model, 'by another model');
   const gone = setup({ over: () => { throw new TypeError('fetch failed'); } }); await gone.job.make('x', 'fast', 3); assert.equal(gone.job.get().error, ERRORS.offline);
   assert.equal(troubleOf(502, { error: 'x', debugUpstream: { reason: 'Daily free limit reached (perDay)' } }), 'daily'); assert.equal(troubleOf(502, { code: 'stopped' }), 'slow');
 });
@@ -148,11 +150,38 @@ test('partial code: closed after the last complete statement, missing parts do n
 test('a silent model gets company instead of being dropped: whoever finishes first wins, the other is stopped', async () => {
   const later = (ms, r, signal) => new Promise((done, fail) => { const t = setTimeout(() => done(r), ms); signal.addEventListener('abort', () => { clearTimeout(t); stopped++; fail(new Error('stopped')); }); }), ok = (code) => ({ status: 200, data: { code, apiCalls: 1 } }), limits = { start: 40, silent: 80 }; let stopped = 0;
   const run = async (over) => { stopped = 0; const s = setup({ limits, over: (p, b, n, signal, onEvent) => (p === '/review' ? undefined : over(b.model, signal, onEvent)) }), notices = new Set(); s.job.subscribe(() => notices.add(s.job.get().notice)); await s.job.make('x', 'fast', 3); return { ...s.job.get(), notices: [...notices], asked: s.calls.filter((c) => c.path === '').map((c) => c.model) }; };
-  let r = await run((m, signal) => (m === W1 ? later(5000, ok('slow'), signal) : ok('backup'))); assert.equal(r.drawings[0].code, 'backup'); assert.equal(stopped, 1); assert.ok(r.notices.includes('The main AI is busy, using a backup.')); assert.match(r.notice, /a backup drew this/);
+  let r = await run((m, signal) => (m === W1 ? later(5000, ok('slow'), signal) : ok('backup'))); assert.equal(r.drawings[0].code, 'backup'); assert.equal(stopped, 1); assert.ok(r.notices.includes('The main AI is busy, using a backup.')); assert.equal(r.notice, '', 'the drawing is simply shown');
   r = await run((m, signal) => later(m === W1 ? 120 : 5000, ok('main ' + m), signal)); assert.equal(r.drawings[0].code, 'main ' + W1, 'the slow first one still delivers'); assert.ok(r.asked.length >= 2 && stopped === r.asked.length - 1); assert.deepEqual(r.writing, []);
   r = await run((m, signal) => (m === W1 ? later(150, ok('late'), signal) : BUSY)); assert.equal(r.drawings[0].code, 'late', 'also when every backup is busy'); assert.equal(r.error, '');
   r = await run((m, signal) => (m === W1 ? later(100, BUSY, signal) : m === W2 ? BUSY : DAILY)); assert.equal(r.error, ERRORS.busy, 'busy is said when waiting can help'); assert.equal(r.drawings.length, 0);
   r = await run(async (m, signal, onEvent) => { for (let i = 0; i < 6; i++) { onEvent({ type: 'text', text: 'a\n' }); await later(25, 0, signal); } return ok('steady'); }); assert.deepEqual(r.asked, [W1], 'one that keeps writing is left alone');
+});
+
+test('at most two writers are asked while the first is silent; busy ones are remembered, also after a reload', async () => {
+  const never = (signal) => new Promise((_, fail) => signal.addEventListener('abort', () => fail(new Error('stopped')))), kept = new Map(), storage = { getItem: (k) => kept.get(k) ?? null, setItem: (k, v) => { kept.set(k, v); } };
+  const s = setup({ limits: { start: 20, silent: 5000 }, resting: createResting(storage), over: (p, b, n, signal) => (p ? undefined : never(signal)) }), run = s.job.make('x', 'fast', 3);
+  await new Promise((r) => setTimeout(r, 150)); assert.deepEqual(s.calls.map((c) => c.model), [W1, W2]); s.job.cancel(); await run;
+  const later = setup({ resting: createResting(storage) }); await later.job.make('x', 'fast', 3); assert.equal(later.calls[0].model, W2, 'the busy one is not waited for again'); assert.equal(later.calls[0].body.effort, 'low');
+  let clock = 0; const r = createResting(undefined, () => clock); r.rest('a'); r.rest('b', true); assert.deepEqual(r.order(['a', 'b', 'c']), ['c', 'a', 'b']);
+  clock = REST_MS + 1; assert.deepEqual([r.rests('a'), r.rests('b')], [false, true]); r.wake('b'); assert.equal(r.rests('b'), false);
+  const broken = createResting({ getItem: () => '{"a":"x","b":9e99}', setItem: () => { throw new Error('full'); } }); assert.equal(broken.rests('a') || broken.rests('b'), false); broken.rest('c'); // no storage is no error
+});
+
+test('nobody waits for ever: after the total time the job stops, and a drawing that is there stays', async () => {
+  const never = (signal) => new Promise((_, fail) => signal.addEventListener('abort', () => fail(new Error('stopped')))), limits = { start: 5000, silent: 5000, total: 80 };
+  const none = setup({ limits, over: (p, b, n, signal) => never(signal) }); await none.job.make('x', 'fast', 3); assert.deepEqual([none.job.get().error, none.job.get().busy], [ERRORS.slow, false]);
+  const some = setup({ limits, over: (p, b, n, signal) => (p === '/review' ? never(signal) : undefined) }); await some.job.make('x', 'fast', 3); assert.deepEqual([some.job.get().error, some.job.get().notice, some.job.get().drawings.length], ['', '', 1]);
+  const change = setup({ limits, over: (p, b, n, signal) => never(signal) }); await change.job.change({ id: 'l', code: 'old', seconds: 3 }, 'bluer'); assert.deepEqual([change.job.get().error, change.job.get().change], [ERRORS.slow, undefined]);
+  // Little time left: nothing new is begun.
+  const short = setup({ limits: { ...limits, total: 60000 }, render: async () => ({ error: 'oops' }) }); await short.job.make('x', 'fast', 3); assert.deepEqual(short.steps(), ['write', 'refine']); assert.equal(short.job.get().error, ERRORS.code);
+});
+
+test('a small part that does not run: the drawing is shown at once, one call brings the part back', async () => {
+  const render = async (code) => ({ frames: { look: [code], thumb: 't' + code }, ...(code === 'c1' ? { missing: ['Line 7, makeThing(3): makeThing is not defined'] } : {}) });
+  const run = async (win) => { const s = setup({ render, over: (p, b) => (b.mode === 'compare' ? { status: 200, data: { apiCalls: 1, verdict: { better: b.sets.findIndex((x) => x[0] === win), clearly: true, why: '' } } } : undefined) }), labels = new Set(); s.job.subscribe(() => labels.add(s.job.get().label)); await s.job.make('x', 'fast', 3); return { ...s, labels, state: s.job.get() }; };
+  let r = await run('c2'); assert.equal(r.calls.filter((c) => c.path !== '/review').length, 2); assert.match(r.calls.find((c) => c.path === '/refine').body.problems[0].wrong, /makeThing is not defined/); assert.ok(r.labels.has('Adding a missing part…')); assert.equal(r.state.drawings.find((d) => d.id === r.state.picked).code, 'c2'); assert.equal(r.state.notice, '');
+  r = await run('c1'); assert.equal(r.state.drawings.find((d) => d.id === r.state.picked).code, 'c1'); assert.match(r.state.notice, /One small part could not be drawn/); assert.equal(r.state.error, '');
+  const c = setup({ render }); await c.job.change({ id: 'l', code: 'old', seconds: 3 }, 'bluer'); assert.deepEqual(c.steps(), ['refine', 'change'], 'a change is not repaired for it'); assert.equal(c.job.get().change.drawing.code, 'c1');
 });
 
 test('cancel stops at once, asks nothing more and keeps what is finished', async () => {

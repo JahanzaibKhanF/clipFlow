@@ -5,6 +5,7 @@
  */
 import { ERRORS, troubleOf } from "./animateJob";
 import { askWithBackup, busyReason, MAX_BACKUPS, TRYING } from "./busyRetry";
+import type { Resting } from "./resting";
 import { COVERED } from "./placeBeside";
 import { PLAN_TIMEOUT_MS, WHICH, forLayer, isQuestion, readPlan, readable, stepWords, type AssistantLayer, type AssistantStep, type PlanHistory, type PlanRequest } from "./assistantPlan";
 
@@ -22,7 +23,7 @@ export type AssistantPorts = {
   time(): { playhead: number; total: number };
   /** `said`: the user's whole request, as background for the step. `onBusy`: the AI is busy and is asked again. */
   run(step: AssistantStep, signal: AbortSignal, said: string, onBusy: () => void): Promise<StepResult>;
-  now?: () => number;
+  now?: () => number; /** Remembers a busy planner. */ resting?: Resting;
   /** The short wait before a busy AI is asked again. */ pauseMs?: number;
 };
 export const BAD_PLAN = "I did not understand that well enough. Try it in other words, or ask for one thing at a time.";
@@ -148,7 +149,7 @@ export function createAssistant(ports: AssistantPorts) {
             return answer;
           };
           const why = (answer: any) => (answer?.data ? busyReason(`${answer.data.error ?? ""} ${answer.data.debugUpstream?.reason ?? ""}`, answer.data.code) : null);
-          const planned = askWithBackup([0, ...Array.from({ length: MAX_BACKUPS }, (_, i) => i + 1)], ask, why, { signal: controller.signal, onBusy: () => set({ label: TRYING }), pauseMs: ports.pauseMs })
+          const planned = askWithBackup([0, ...Array.from({ length: MAX_BACKUPS }, (_, i) => i + 1)], ask, why, { signal: controller.signal, onBusy: () => set({ label: TRYING }), pauseMs: ports.pauseMs, ...(ports.resting ? { memory: { rests: () => ports.resting!.rests("planner"), rest: (daily: boolean) => ports.resting!.rest("planner", daily) } } : {}) })
             .catch((failed) => { if (failed?.data) return failed as typeof reply; throw failed; });
           const first = await Promise.race([planned, stopped]);
           if (!first || controller.signal.aborted) return;

@@ -3,10 +3,11 @@ import { AUTHOR_HEIGHT, AUTHOR_WIDTH, GeneratedCanvasSandbox, onceSeconds } from
 import { createAnimateJob, type AnimateFrames } from "./animateJob";
 import { loadDrawings, removeDrawing, saveDrawing } from "./animateStore";
 import { LOOP_SECONDS, cycleTimes } from "./graphicsLoop";
+import { resting } from "./resting";
 
 const MAX_IMAGE_CHARS = 300000, TIMES = "clipflow:ai-animate-times";
 
-async function render(code: string): Promise<{ frames: AnimateFrames } | { error: string; unavailable?: boolean }> {
+async function render(code: string): Promise<{ frames: AnimateFrames; missing?: string[] } | { error: string; unavailable?: boolean }> {
   const sandbox = new GeneratedCanvasSandbox(AUTHOR_WIDTH, AUTHOR_HEIGHT);
   try {
     const loaded = await sandbox.load(code);
@@ -32,7 +33,8 @@ async function render(code: string): Promise<{ frames: AnimateFrames } | { error
         small.getContext("2d")!.drawImage(canvas, 0, 0, 240, 135); thumb = small.toDataURL("image/jpeg", 0.8);
       }
     }
-    return { frames: { look, thumb, filled, ...(once ? { once } : {}) } };
+    const missing = sandbox.notes.filter((n) => !/^(Only \d|build returned no camera)/.test(n)); // those cost nothing that can be seen
+    return { frames: { look, thumb, filled, ...(once ? { once } : {}) }, ...(missing.length ? { missing } : {}) };
   } finally { sandbox.dispose(); }
 }
 
@@ -46,7 +48,7 @@ export async function no3d(): Promise<string> {
 }
 
 export const animateJob = createAnimateJob({
-  render, no3d,
+  render, no3d, resting,
   async post(path, body, signal, onEvent) {
     const response = await fetch("/api/ai/graphics-agent" + path, { method: "POST", headers: { "Content-Type": "application/json", ...(onEvent ? { Accept: "application/x-ndjson" } : {}) }, body: JSON.stringify(body), signal });
     if (!onEvent || !response.body || !response.headers.get("content-type")?.includes("ndjson")) return { status: response.status, data: await response.json().catch(() => ({})) };

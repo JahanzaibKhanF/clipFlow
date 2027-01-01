@@ -71,3 +71,28 @@ function build(THREE, w, h) {
     sun.position.set(9, 16, 6 + car.position.z); sun.target.position.set(0, 0, car.position.z); sun.target.updateMatrixWorld();
   } };
 }`;
+
+// Scenes with mistakes that an AI really makes. Each must still give a picture, the same one every time.
+const withMistake = (body, update = "box.rotation.y = t;", before = "") => `${before}
+function build(THREE, w, h, LIB) {
+  const scene = new THREE.Scene(); scene.background = new THREE.Color('#204060');
+  const camera = new THREE.PerspectiveCamera(50, w / h, 0.1, 100); camera.position.set(0, 1, 6);
+  scene.add(new THREE.HemisphereLight('#ffffff', '#445566', 3));
+  const box = new THREE.Mesh(new THREE.BoxGeometry(2, 2, 2), new THREE.MeshStandardMaterial({ color: '#ff9a1a' })); scene.add(box);
+  ${body}
+  return { scene, camera, update(t) { ${update} } };
+}`;
+export const MISTAKES = {
+  'one broken line': withMistake("const decoration = makeThing(3);\n  decoration.position.y = 2; scene.add(decoration);"),
+  'broken only late': withMistake("", "box.rotation.y = t; if (t > 0.9) box.nothing.x = 1;"),
+  'a helper that fails': withMistake("const parts = [1, 2, 3].map((i) => { const m = new THREE.Mesh(new THREE.SphereGeometry(0.3), new THREE.MeshStandardMaterial()); m.position.x = i - 2; m.position.y = 1.5; m.geometry.scaleAll(2); return m; });\n  scene.add(...parts);"),
+  'a shader that fails': withMistake("const glow = new THREE.Mesh(new THREE.SphereGeometry(0.5), new THREE.ShaderMaterial({ fragmentShader: 'void main() { nonsense; }' })); scene.add(glow);"),
+  'a material by name': withMistake("scene.add(new THREE.Mesh(new THREE.BoxGeometry(), 'wood'));"),
+  'the network': withMistake("fetch('/api/x').then((r) => r.json());"),
+  'many lights': withMistake("for (let i = 0; i < 14; i++) { const l = new THREE.PointLight('#ffffff', 2); l.castShadow = true; l.position.set(i - 7, 2, 3); scene.add(l); }"),
+  'played in steps': withMistake("let last = 0, fall = 0;", "const dt = t - last; last = t; fall += dt * 0.3; box.rotation.y += 0.03; box.position.y = -fall; box.position.x += (Math.random() - 0.5) * 0.02;"),
+  'steps and a mistake': withMistake("const clock = new THREE.Clock();", "box.rotation.y += clock.getDelta(); box.nothing.x = 1;"),
+  'things made while it moves': withMistake("const drops = [];", "if (drops.length < 40) { const d = new THREE.Mesh(new THREE.SphereGeometry(0.1), new THREE.MeshBasicMaterial()); d.position.set(Math.random() * 4 - 2, 2, 1); drops.push(d); scene.add(d); } for (const d of drops) d.position.y -= 0.02;"),
+};
+/** Adds to earlier values and creates objects while it moves: only playing it in equal steps gives one picture per moment. */
+export const STEPS = MISTAKES['things made while it moves'].replace("for (const d of drops) d.position.y -= 0.02;", "box.rotation.y += 0.012; for (const d of drops) d.position.y -= 0.006;");

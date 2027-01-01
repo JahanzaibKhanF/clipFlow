@@ -96,6 +96,7 @@ try {
     ai.plan = () => ({ steps: [{ kind: 'draw', what: 'the trip', text: 'a camera that flies in and then turns', movement: 'once', seconds: 8 }] });
     await say(page, 'a camera that flies in and then turns'); await page.getByText('Drew the trip').waitFor(); assert.deepEqual(ai.calls.map((c) => c.body.once), [8, 8], 'writer and reviewer know the length');
     await until(() => graphics(page).length === 1 || graphics(page), 'saved'); const g = graphics(page)[0]; assert.deepEqual([g.startTime, g.endTime, g.periodSeconds], [0, 8, 8]);
+    await page.getByRole('button', { name: 'Pause' }).click({ timeout: 3000 }).catch(() => {}); // it may have ended already
     for (const part of [0.25, 0.5, 0.9]) { await seek(part); await sees(20 + 200 * part, `at ${part} of the trip`); }
     // The exported video shows the same one movement.
     const wait = page.waitForEvent('download', { timeout: 90000 }); await page.getByRole('button', { name: 'Export', exact: true }).click(); await (await wait).saveAs(`${out}/once.mp4`); await page.getByRole('button', { name: 'Close' }).click();
@@ -190,8 +191,10 @@ try {
     ai.edit = () => { models.push(ai.edits.at(-1).model); return models.length < 3 ? { status: 200, contentType: 'application/x-ndjson', body: JSON.stringify({ type: 'error', message: 'gemini request failed (HTTP 503). Your scene was not changed.' }) + '\n' } : [TITLE]; };
     await say(page, 'title Hello'); await status.waitFor(); assert.equal(await alert.count(), 0); assert.ok(!/gemini|503|openrouter/i.test(await page.locator('body').innerText())); await page.screenshot({ path: `${out}/busy.png` });
     await page.getByText('Added the title').waitFor(); assert.deepEqual(ai.asked.map((b) => b.backup ?? 0), [0, 0, 1]); assert.deepEqual(models, ['gemini::gemini-3.5-flash-lite', 'gemini::gemini-3.5-flash-lite', 'openrouter::a/b:free']);
+    // For some minutes the backups are asked first, without waiting; then everything is asked as usual again.
+    await say(page, 'title Hello'); await until(() => ai.asked.length === 4 && models.length === 4 || [ai.asked.length, models.length], 'asked once each'); assert.deepEqual([ai.asked.at(-1).backup, models.at(-1)], [1, 'openrouter::a/b:free']); await create(page).waitFor(); await page.evaluate(() => localStorage.removeItem('clipflow:ai-resting'));
     // Cancel while it waits, for the planner and for a step. Nothing is asked afterwards.
-    ai.plan = () => wait503; await say(page, 'blue title'); await status.waitFor(); await page.getByRole('button', { name: 'Cancel' }).click(); await create(page).waitFor(); await sleep(3000); assert.equal(ai.asked.length, 4); assert.equal(await box(page).inputValue(), 'blue title'); assert.equal(await alert.count(), 0);
+    ai.plan = () => wait503; await say(page, 'blue title'); await status.waitFor(); await page.getByRole('button', { name: 'Cancel' }).click(); await create(page).waitFor(); await sleep(3000); assert.equal(ai.asked.length, 5); assert.equal(await box(page).inputValue(), 'blue title'); assert.equal(await alert.count(), 0);
     models.length = 0; ai.plan = () => ({ steps: [{ kind: 'edit', what: 'the title', text: 'Make it blue', layer: 'text1' }] }); await create(page).click(); await status.waitFor(); await page.getByRole('button', { name: 'Cancel' }).click(); await page.getByText('Changing the title: stopped').waitFor(); await sleep(3000); assert.equal(models.length, 1); assert.deepEqual(page.errors, []);
   }), section('lost', async () => {
     // From the start page, and nobody can plan it: words, files and shape stay, also after a reload, as a guest and signed in.

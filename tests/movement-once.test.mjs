@@ -51,10 +51,10 @@ test('the reviewer sees one pass: the first and the last moment of a movement th
   assert.deepEqual(cycleTimes('// cycle: 1\n' + FLAT), [1, 1.125, 1.25, 1.375, 1.5, 1.625, 1.75, 1.875]); assert.equal(cycleTimes(FLAT)[7], 2.625);
 });
 
-test('the 3D check for pictures that depend on the order runs over the whole length', () => {
+test('the 3D check for pictures that depend on the order runs over the whole length', async () => {
   const source = three.threeWorkerSource(WORKER_SRC.slice(WORKER_SRC.indexOf('const BLOCK'), WORKER_SRC.indexOf('let ctx')));
-  const check = source.match(/function checkRepeats\(k\)[\s\S]*?\n}/)[0], at = (k) => { const seen = []; vm.runInNewContext(`${check}; checkRepeats(${k})`, { pose: (t) => seen.push(+t.toFixed(3)), snapshot: () => new Float32Array(1), Math, Number, Error, RangeError }); return seen; };
-  assert.deepEqual(at(1), [0.7, 1.9, 2.6, 0.7]); assert.deepEqual(at(4), [2.8, 7.6, 10.4, 2.8]);
+  const check = source.match(/async function repeats\(k\)[\s\S]*?\n}/)[0], at = async (k) => { const seen = []; await vm.runInNewContext(`${check}; repeats(${k})`, { pose: (t) => seen.push(+t.toFixed(3)), snapshot: () => new Float32Array(1), Math, Number, Error, RangeError }); return seen; };
+  assert.deepEqual(await at(1), [0.7, 1.9, 2.6, 0.7]); assert.deepEqual(await at(4), [2.8, 7.6, 10.4, 2.8]);
 });
 
 /** Sends one request to a real route: the reply, and what the model would have been told. */

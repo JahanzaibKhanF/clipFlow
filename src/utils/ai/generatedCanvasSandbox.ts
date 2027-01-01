@@ -34,6 +34,9 @@ export const AUTHOR_HEIGHT = 360;
 /** True for a 3D drawing. Comments are ignored; the code itself is the only mark, so saved layers need no new field. */
 export const isThreeCode = (code: string) => /\bfunction\s+build\s*\(\s*THREE\b/.test(code.replace(/\/\*[\s\S]*?\*\/|^\s*\/\/.*$/gm, ""));
 
+/** True when a 3D drawing uses the library, also as `const { model } = LIB` or handed to another function. Older drawings never do. */
+export const usesLibrary = (code: string) => /\bLIB\b/.test(code.replace(/\/\*[\s\S]*?\*\/|^\s*\/\/.*$/gm, "").replace(/\bfunction\s+build\s*\([^)]*\)/, ""));
+
 /**
  * How long a movement takes. Most drawings repeat every 3 seconds (`periodSeconds` of the layer). One that has a
  * beginning and an end plays once, and its first line says for how many seconds: "// once: 8". The server writes that
@@ -219,8 +222,8 @@ export function buildIframeSrcDoc(width: number, height: number, three?: { worke
       // 3D code gets a new worker each time: nothing of the last scene stays in memory.
       if (m.lib && used) sb.kill('Replaced by newer code');
       used = true;
-      sb.call({ cmd: 'load', code: m.code, lib: m.lib, library: m.library, seconds: m.seconds, w: W, h: H }).then(function (r) {
-        window.parent.postMessage({ rid: m.rid, ok: r.ok, error: r.error, killed: !!r.killed, unavailable: !!r.unavailable }, '*');
+      sb.call({ cmd: 'load', code: m.code, lib: m.lib, library: m.library, soft: m.soft, seconds: m.seconds, w: W, h: H }).then(function (r) {
+        window.parent.postMessage({ rid: m.rid, ok: r.ok, error: r.error, killed: !!r.killed, unavailable: !!r.unavailable, notes: r.notes, stepped: r.stepped }, '*');
       });
     } else if (m.cmd === 'render') {
       sb.call({ cmd: 'render', t: m.t, ow: m.ow, oh: m.oh }).then(function (r) {
@@ -238,15 +241,15 @@ export function buildIframeSrcDoc(width: number, height: number, three?: { worke
 </script></body></html>`;
 }
 
-export type SandboxResult = { ok: true; bmp?: ImageBitmap } | { ok: false; error: string; killed: boolean; /** 3D cannot run here at all; the code is not to blame. */ unavailable?: boolean };
+export type SandboxResult = { ok: true; bmp?: ImageBitmap; /** 3D: what was left out or added so that it can be shown. */ notes?: string[]; /** 3D: played in steps from the beginning. */ stepped?: boolean } | { ok: false; error: string; killed: boolean; /** 3D cannot run here at all; the code is not to blame. */ unavailable?: boolean };
 
-type SandboxCommand = { cmd: "load"; code: string; lib?: string; /** 3D code that uses LIB: its files. */ library?: import("./library").LibraryInput; /** 3D: length of the movement. */ seconds?: number } | { cmd: "render"; t: number; ow?: number; oh?: number };
+type SandboxCommand = { cmd: "load"; code: string; lib?: string; /** 3D code that uses LIB: its files. */ library?: import("./library").LibraryInput; /** The parser for a guarded second try, see threeSoften.ts. */ soft?: string; /** 3D: length of the movement. */ seconds?: number } | { cmd: "render"; t: number; ow?: number; oh?: number };
 
 // Longest output edge the worker will rasterize; a larger layer is upscaled from this.
 const MAX_OUTPUT_EDGE = 4096;
 
 /** The library files of a 3D drawing that uses LIB; nothing is loaded for any other. */
-const libraryOf = async (code: string) => (/\bLIB\s*[.[]/.test(code) ? (await import("./library")).libraryFor(code) : undefined);
+const libraryOf = async (code: string) => (usesLibrary(code) ? (await import("./library")).libraryFor(code) : undefined);
 
 /**
  * One independent sandbox: its own hidden opaque-origin iframe + its own
@@ -267,6 +270,8 @@ export class GeneratedCanvasSandbox {
   // Only for 3D drawings: what threeSandbox.ts gave, the code to load again after a crash, and how often that was needed in a row.
   private three: typeof import("./threeSandbox") | null = null;
   private threeCode = "";
+  private soft: string | undefined; // the parser, once this code needed guarding
+  /** What was left out of the loaded 3D drawing, or added, so that it can be shown. */ notes: string[] = [];
   private crashes = 0;
   private slow = false; // the last crash was the time limit, not the graphics
   private life = 0; // counts loads and disposals, so late answers of an older one are dropped
@@ -279,7 +284,7 @@ export class GeneratedCanvasSandbox {
     const resolve = this.pending.get(m.rid);
     if (!resolve) return;
     this.pending.delete(m.rid);
-    resolve(m.ok ? { ok: true, bmp: m.bmp } : { ok: false, error: m.error, killed: !!m.killed, ...(m.unavailable ? { unavailable: true } : {}) });
+    resolve(m.ok ? { ok: true, bmp: m.bmp, ...(m.notes?.length ? { notes: m.notes } : {}), ...(m.stepped ? { stepped: true } : {}) } : { ok: false, error: m.error, killed: !!m.killed, ...(m.unavailable ? { unavailable: true } : {}) });
   };
 
   constructor(width: number, height: number) {
@@ -312,6 +317,7 @@ export class GeneratedCanvasSandbox {
     const result: SandboxResult = isReady
       ? await this.send(iframe, msg)
       : { ok: false, error: `Sandbox iframe did not become ready within ${READY_TIMEOUT_MS} ms`, killed: true };
+    if (msg.cmd === "load" && result.ok) this.notes = result.notes ?? [];
     // One error per load(), so a layer failing on every frame can't flood the console.
     // A frame that newer code has just replaced is no error either.
     if (!result.ok && this.iframe === iframe && this.life === life && !this.reported) {
@@ -353,8 +359,27 @@ export class GeneratedCanvasSandbox {
     catch (e) { return failed(e instanceof Error && e.message.startsWith("The 3D part") ? e.message : "The 3D part of the editor could not be loaded. Check the connection and try again."); }
     if (this.life !== life) return { ok: false, error: "Sandbox disposed", killed: true };
     if (!this.three) { if (this.iframe) this.removeIframe(); this.three = three; }
-    this.threeCode = code; this.crashes = 0;
-    return this.call({ cmd: "load", code, lib, library, seconds: onceSeconds(code) });
+    this.threeCode = code; this.crashes = 0; this.soft = undefined;
+    const quiet = this.reported; this.reported = true;
+    const first = await this.call({ cmd: "load", code, lib, library, seconds: onceSeconds(code) });
+    if (first.ok || first.killed || first.unavailable || this.life !== life) { this.report("load", first, quiet, life); return first; }
+    const guarded = await this.guard(life);
+    if (!guarded?.ok) this.report("load", first, quiet, life);
+    return guarded?.ok ? guarded : first; // the first error says what is really wrong
+  }
+  /** Loads the same 3D code again with every statement guarded, or undefined when that cannot be tried. */
+  private async guard(life: number): Promise<SandboxResult | undefined> {
+    const soft = await (await import("./threeSoften")).softenSource(); if (!soft || this.life !== life) return undefined;
+    this.soft = soft; return this.reload();
+  }
+  private async reload(): Promise<SandboxResult> {
+    const code = this.threeCode, [lib, library] = await Promise.all([this.three!.threeSource(), libraryOf(code)]);
+    return this.call({ cmd: "load", code, lib, library, soft: this.soft, seconds: onceSeconds(code) });
+  }
+  /** One error per load(), so a layer failing on every frame can't flood the console. */
+  private report(cmd: string, r: SandboxResult, quiet: boolean, life: number) {
+    if (r.ok || quiet || this.life !== life || !this.iframe) { this.reported = quiet; return; }
+    this.reported = true; console.error(`[generated-canvas] Sandbox ${cmd} failed: ${r.error}`);
   }
   /** Renders one frame (authoring w, h), rasterized at outWidth x outHeight. */
   async render(t: number, outWidth = this.width, outHeight = this.height): Promise<SandboxResult> {
@@ -368,9 +393,13 @@ export class GeneratedCanvasSandbox {
     if (this.crashes >= 2) return { ok: false, error: this.slow ? three.TOO_SLOW : three.NO_WEBGL, killed: false, unavailable: true };
     const life = this.life, first = await this.call(frame);
     if (first.ok) { this.crashes = 0; return first; }
-    if (!(first.killed || first.unavailable) || this.life !== life) return first;
+    if (this.life !== life) return first;
+    if (!(first.killed || first.unavailable)) { // an error that only this moment of the movement has
+      if (this.soft || !(await this.guard(life))?.ok) return first;
+      const guarded = await this.call(frame); return guarded.ok ? guarded : first;
+    }
     this.crashes++; this.slow = !first.unavailable;
-    const again = await this.call({ cmd: "load", code: this.threeCode, lib: await three.threeSource(), library: await libraryOf(this.threeCode), seconds: onceSeconds(this.threeCode) });
+    const again = await this.reload();
     if (!again.ok) return again;
     const second = await this.call(frame);
     if (second.ok) this.crashes = 0; else if (this.life === life) { this.crashes++; this.slow = !second.unavailable; }

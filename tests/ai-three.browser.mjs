@@ -5,6 +5,8 @@
 // prompt: the prompt box with a fake planner and fake writers: a 3D drawing, a change of it, undo
 // Run camera and light one after the other, not side by side: both are heavy for the processor.
 // library: LIB in the sandbox: same pictures, browser store, missing files, wrong names, no network
+// forgive: code with the usual mistakes still gives a picture, always the same one
+// steps: a scene that adds to earlier values in the real editor, like camera
 // proof: pictures of the three scenes of library-scenes.mjs, with and without the library (OUT_DIR=docs/library renews them)
 // animal: a scene with LIB in the real editor, like camera
 // camera, light, clear: a scene in the real editor: preview, trim, move, undo, save, reopen, export (needs ffmpeg)
@@ -13,7 +15,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import ts from 'typescript';
 import { PROOF, WALK_LIB } from './library-scenes.mjs';
-import { CAMERA, CLEAR, LIGHT } from './three-scenes.mjs';
+import { CAMERA, CLEAR, LIGHT, MISTAKES, STEPS } from './three-scenes.mjs';
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright');
 const base = process.env.BASE_URL || 'http://localhost:3000';
 const out = process.env.ARTIFACT_DIR || '/tmp/ai-three'; await mkdir(out, { recursive: true });
@@ -129,6 +131,44 @@ const sections = {
   camera: () => inEditor('camera', CAMERA),
   light: () => inEditor('light', LIGHT),
   clear: () => inEditor('clear', CLEAR),
+  steps: () => inEditor('steps', STEPS),
+  forgive: () => withCard(async (own) => {
+    const { page, requests } = await sandboxPage(own);
+    // Natural uses of the library, each with what must be seen: [code, answer(s) of the notes].
+    const scene = (body, update = '', end = 'return{scene,camera,update(t){' + update + '}}') => `function build(THREE,w,h,LIB){const scene=new THREE.Scene(),camera=new THREE.PerspectiveCamera(50,w/h,0.1,200);camera.position.set(0,2,9);${body};${end}}`;
+    const PLACES = '[{x:-2,z:0},{x:0,z:-2},{x:2,z:0}]', light = "LIB.environment(scene,'day');";
+    const uses = {
+      'copies().forEach adds each': scene(light + `LIB.copies('tree_1',${PLACES}).forEach((c,i)=>{c.scale.setScalar(0.4);c.position.y=i*0.1;scene.add(c)})`),
+      'copies as a list': scene(light + `const c=LIB.copies('rock_1',${PLACES});scene.add(...c);c[0].position.x=-3;const n=c.length+c.map((x)=>x).length+[...c].length;if(n!==9)throw new Error('n '+n);c.children.forEach((x)=>{x.castShadow=true})`, "c?.forEach?.(()=>{})"),
+      'copies move in update': scene(light + `const c=LIB.copies('bush',${PLACES});scene.add(c)`, "c.forEach((x,i)=>{x.position.y=Math.sin(t+i);x.rotation.y=t})"),
+      'copies with a number': scene(light + "LIB.copies('bush',60);LIB.copies('tree_1',12,(i)=>({position:new THREE.Vector3(i-6,0,-4),scale:0.3,rotation:[0,i,0]}));LIB.copies('bush',{count:5,radius:3})"),
+      'copies never added, scene first': scene(light + `LIB.copies(scene,'rock_1',${PLACES});LIB.copies('rock_1',[[0,0,0],[1,0,1]]);LIB.copies('bush',[new THREE.Vector3(1,0,1),null,[2,1]])`),
+      'copies like instances': scene(light + "const c=LIB.copies('rock_1',new Array(4).fill({x:0,z:0})),m=new THREE.Matrix4();for(let i=0;i<4;i++){m.setPosition(i-2,0,0);c.setMatrixAt(i,m)}c.instanceMatrix.needsUpdate=true;scene.add(c,c.clone())"),
+      'copies of an animal': scene(light + `LIB.copies('horse',${PLACES}).forEach((a)=>{scene.add(a);a.rotation.y=1})`),
+      'copies of nothing': scene(light + "scene.add(LIB.copies('bush'),LIB.copies('bush',null),LIB.copies('bush',[]),new THREE.Mesh(new THREE.BoxGeometry()))"),
+      'environment without a scene': scene("LIB.environment('day');scene.add(LIB.model('tree_1'))"),
+      'environment added and assigned': scene("const e=LIB.environment('sunset');scene.add(e);scene.environment=e;scene.background=e;scene.add(LIB.model('tree_1'))"),
+      'environment twice, odd arguments': scene("LIB.environment({name:'day'},scene);LIB.environment(THREE,scene,'sunny morning',{fog:{near:1,far:90}});scene.add(LIB.model('rock_1'))"),
+      'model with odd arguments': scene(light + "LIB.model(scene,'car_1',0.5);scene.add(LIB.model('car_2',{position:[2,0,0],rotation:{x:0,y:1,z:0},scale:0.5,color:null}).scene,LIB.model({name:'tree_1',height:3}).clone())"),
+      'model animated in other ways': scene(light + "const a=LIB.model('horse'),b=a.clone();b.position.x=3;scene.add(a,b);a.play('walk')", "b.animate(t,'walk');b.animate('gallop');a.update(0.016);a.roll(undefined)"),
+      'materials': scene(light + "const g=new THREE.BoxGeometry();scene.add(new THREE.Mesh(g,LIB.material('wood',0xff0000)),new THREE.Mesh(g,LIB.material('rock','#00ff00')),new THREE.Mesh(g,LIB.material('#ff00ff')),new THREE.Mesh(g,LIB.material({name:'bark',emissive:'#331100',side:THREE.DoubleSide,roughness:'0.4',color:new THREE.Color('red')})))"),
+      'other names': scene("LIB.env(scene,'night');scene.add(LIB.tree_1({height:3}),LIB.get('rock_1'),LIB.scatter('bush',5),LIB.Model('car_1'),LIB.particles(5),LIB.copies('grass',60))"),
+      'taken apart': "function build(THREE,w,h,LIB){const {model,environment:sky}=LIB,scene=new THREE.Scene(),camera=new THREE.PerspectiveCamera(50,w/h,0.1,99);camera.position.set(0,2,9);sky(scene,'day');scene.add(model('tree_1'));return{scene,camera,update(){}}}",
+      'returns too little': "function build(THREE,w,h,LIB){const scene=new THREE.Scene();LIB.environment(scene);scene.add(LIB.model('tree_1'))}",
+      'returns a group': "function build(THREE,w,h){const g=new THREE.Group();g.add(new THREE.Mesh(new THREE.BoxGeometry(),new THREE.MeshNormalMaterial()));return{scene:g,animate(t){g.rotation.y=t}}}",
+      'build waits': "async function build(THREE,w,h,LIB){const scene=new THREE.Scene(),camera=new THREE.PerspectiveCamera(50,w/h,0.1,99);camera.position.set(0,2,9);await LIB.environment(scene,'day');scene.add(await LIB.model('tree_1'));return{scene,camera,update(){}}}",
+    };
+    await page.evaluate(() => { window.look = async (code, t = 1) => { const s = new Sandbox(480, 270); try { const l = await s.load(code, true); if (!l.ok) return l; const shot = async (t) => { const r = await s.render(t); if (!r.ok) throw new Error(r.error); return r.bmp; }; const a = await shot(t), url = await png(a), d = read(a), seen = new Set(); for (let i = 0; i < d.data.length; i += 404) seen.add(d.data[i] >> 4 << 8 | d.data[i + 1] >> 4 << 4 | d.data[i + 2] >> 4); await shot(2.4); const again = diff(d, read(await shot(t))); const o = new Sandbox(480, 270); await o.load(code, true); await o.render(2); const r = await o.render(t), other = diff(d, read(r.bmp)); o.dispose(); return { ok: true, notes: l.notes, stepped: l.stepped, colours: seen.size, again, other, url }; } catch (e) { return { ok: false, error: String(e) }; } finally { s.dispose(); } }; });
+    const all = [...Object.entries(uses).map(([k, c]) => [k, c, false]), ...Object.entries(MISTAKES).map(([k, c]) => [k, c, true])], bad = [];
+    for (let i = 0; i < all.length; i += 3) await Promise.all(all.slice(i, i + 3).map(async ([name, code, wrong]) => {
+      const r = await page.evaluate((c) => look(c), code); if (r.url) await writeFile(`${out}/${name.replace(/\W+/g, '-')}.png`, Buffer.from(r.url.split(',')[1], 'base64'));
+      console.log(r.ok ? 'ok' : 'NO', name, JSON.stringify({ ...r, url: undefined }));
+      const expected = /^(other names|returns)/.test(name) || wrong;
+      if (!r.ok || r.again || r.other || r.colours < 2 || !!r.notes !== !!expected && !(r.stepped && !r.notes)) bad.push(name);
+    }));
+    assert.deepEqual(bad, []); assert.equal(requests.filter((u) => u.includes('/vendor/acorn')).length, 1, 'the parser is fetched once, and only for code with an error');
+    await page.close();
+  }),
   animal: () => withCard((own) => inEditor('animal', WALK_LIB, own)),
   // The pictures of docs/library: left with the library, right the same scene without it.
   proof: () => withCard(async (own) => {
@@ -207,8 +247,9 @@ const sections = {
       renderer: scene('new THREE.WebGLRenderer()'),
       random: scene(box, 'm.position.x=Math.random()'),
     });
-    const expected = { triangles: /Too many triangles.*300000/, lights: /Too many lights: 9/, texture: /at most 2048 px/, adds: /same t gave another picture/, shader: /shader does not compile/, nothing: /must return/, network: /fetch is not/, page: /undefined/, renderer: /not a constructor/ };
+    const expected = { triangles: /Too many triangles.*300000/, texture: /at most 2048 px/, shader: /shader does not compile/, nothing: /must return/, network: /fetch is not/, page: /undefined/, renderer: /not a constructor/ };
     for (const [k, pattern] of Object.entries(expected)) { assert.equal(errors[k].ok, false, k); assert.match(errors[k].error, pattern, k); assert.ok(!errors[k].unavailable, k + ' is a fault of the code'); }
+    for (const k of ['lights', 'adds']) assert.equal(errors[k].ok, true, k + ': ' + errors[k].error); // eight lights are kept; added values are played in steps
     assert.equal(errors.random.ok, true, 'random numbers repeat: ' + errors.random.error);
 
     // Another kind in the same sandbox, both ways.

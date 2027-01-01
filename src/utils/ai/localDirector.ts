@@ -1,5 +1,6 @@
 import { abortable, DIRECTOR_RETRY_WINDOW_MS, DIRECTOR_TIMEOUT_MS, DIRECTOR_REPAIR_WINDOW_MS, DIRECTOR_MAX_CALLS, DIRECTOR_TIMEOUT_MESSAGE } from "./directorLimits";
 import { askWithBackup, busyReason, TRYING } from "./busyRetry";
+import { resting } from "./resting";
 import { prepareLayoutFonts, parseEditorResponse, type DirectorInput } from "./editorProtocol";
 import type { EditorPlan } from "./editorPlan";
 
@@ -131,10 +132,10 @@ export class LocalDirector {
           return result;
           } catch (error) { inferenceCalls = counted; throw error; } // a call without an answer does not use up the correction
         };
-        const result = !backup.models ? await ask(current) : await askWithBackup([current, ...backup.models.filter((m) => m !== current)],
+        const asked = `edit ${current}`, result = !backup.models ? await ask(current) : await askWithBackup([current, ...backup.models.filter((m) => m !== current)],
           async (model) => { const text = await ask(model); current = model; return text; }, // a correction goes to the one that answered
           (error) => busyReason(error instanceof Error ? error.message : String(error)),
-          { signal: controller.signal, onBusy: () => { progress({ label: TRYING, preview: "" }); backup.onBusy?.(); } });
+          { signal: controller.signal, onBusy: () => { progress({ label: TRYING, preview: "" }); backup.onBusy?.(); }, memory: { rests: () => resting.rests(asked), rest: (daily) => resting.rest(asked, daily) } });
         if (controller.signal.aborted) throw new DOMException("Stopped", "AbortError");
         try {
           progress({ label: "Validating geometry, animation and native edits…", preview: "" });

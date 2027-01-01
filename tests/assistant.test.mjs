@@ -201,6 +201,7 @@ test('the list can be kept: small, nothing left running, and only what this vers
 
 test('the planner is told rules, not subjects', () => { for (const word of ['cat', 'dog', 'fish', 'bird', 'car', 'butterfly', 'person', 'tree']) assert.ok(!new RegExp(`\\b${word}s?\\b`, 'i').test(PLANNER_RULES), word); });
 
+const { createResting } = await import(await mod('src/utils/ai/resting.ts'));
 const { askWithBackup, backupModels, busyReason, TRYING } = await import(await mod('src/utils/ai/busyRetry.ts'));
 const BUSY = { status: 502, data: { code: 'provider_request', error: 'gemini request failed (HTTP 503). Check model and structured-output compatibility.' } }, DAILY = { status: 429, data: { code: 'rate_limit', error: 'Daily free limit of 500 calls for x reached.' } };
 
@@ -222,6 +223,9 @@ test('the planner: "The AI is busy, trying again", then a backup plans; one time
   let clock = 0; const timed = make([BUSY, BUSY, BUSY, BUSY], { now: () => (clock += 5000) }); await timed.a.send('x'); const left = timed.asked.map((r) => r.timeoutMs); assert.equal(left.length, 4); assert.ok(left[0] <= 60000 && left.every((t, i) => !i || t < left[i - 1]), left.join()); assert.equal(timed.a.get().error, ERRORS.busy);
   const daily = make([DAILY, { status: 503, data: { code: 'no_backup', error: 'x' } }, { status: 503, data: { code: 'no_backup', error: 'x' } }]); await daily.a.send('x'); assert.deepEqual([daily.asked.map((r) => r.backup ?? 0), daily.a.get().error], [[0, 1, 2], ERRORS.daily]);
   const slow = make([BUSY], { pauseMs: 60000 }), sent = slow.a.send('x'); await new Promise((r) => setTimeout(r, 20)); assert.equal(slow.a.get().label, TRYING); slow.a.cancel(); await sent; assert.deepEqual([slow.a.get().busy, slow.a.get().error, slow.asked.length], [false, '', 1]);
+  // For some minutes a busy planner is not waited for; when no backup answers, it is asked after all.
+  const resting = createResting(), again = make([BUSY, BUSY, { steps: [draw('the boat')] }, { steps: [draw('the boat')] }, { status: 503, data: { code: 'no_backup', error: 'x' } }, { status: 503, data: { code: 'no_backup', error: 'x' } }, { steps: [draw('the boat')] }], { resting }); for (let i = 0; i < 3; i++) await again.a.send('a boat');
+  assert.deepEqual(again.asked.map((r) => r.backup ?? 0), [0, 0, 1, 1, 1, 2, 0]); assert.equal(again.a.get().error, '');
   // The same words while a step waits for its AI.
   const step = make([{ steps: [title] }], { run: async (s, _signal, _said, onBusy) => { onBusy(); return { layers: [] }; } }); await step.a.send('x'); assert.ok(step.labels.includes(TRYING));
 });
@@ -247,7 +251,8 @@ test('AI Director: a busy step goes to a backup inside its own time limit; the p
     await go({ models: ['openrouter::a/b:free'], onBusy: () => busy++ }, undefined, () => { if (wrong) { wrong = false; throw new Error('bad'); } });
     assert.deepEqual(bodies.map((b) => [b.model, !!b.backup, !!b.correction]), [['gemini::small', false, false], ['gemini::small', false, false], ['openrouter::a/b:free', true, false], ['openrouter::a/b:free', true, true]]); assert.equal(busy, 1); assert.ok(bodies.every((b, i) => b.timeoutMs <= 180000 && (!i || b.timeoutMs < bodies[i - 1].timeoutMs)));
     bodies.length = 0; replies = [busyLine]; await assert.rejects(go({}), /HTTP 503/); assert.equal(bodies.length, 1);
-    bodies.length = 0; replies = [busyLine]; const c = new AbortController(); setTimeout(() => c.abort(), 50); await assert.rejects(go({ models: ['openrouter::a/b:free'] }, c.signal)); assert.equal(bodies.length, 1, 'cancelled while waiting');
+    bodies.length = 0; replies = [good]; await go({ models: ['openrouter::a/b:free'] }); assert.deepEqual(bodies.map((b) => b.model), ['openrouter::a/b:free'], 'for some minutes the backup is asked first');
+    input.model = 'gemini::other'; bodies.length = 0; replies = [busyLine]; const c = new AbortController(); setTimeout(() => c.abort(), 50); await assert.rejects(go({ models: ['openrouter::a/b:free'] }, c.signal)); assert.equal(bodies.length, 1, 'cancelled while waiting');
   } finally { globalThis.fetch = realFetch; console.info = info; console.warn = warn; console.error = err; }
 });
 

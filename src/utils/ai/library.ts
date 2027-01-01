@@ -3,10 +3,10 @@
  * network, so the page hands the files in. Only names of the generated list can be loaded, whatever the code says.
  */
 import { LIBRARY_FILES, type LibraryItem } from "./libraryList";
-import { LIBRARY_WORKER } from "./libraryWorker";
+import { LIBRARY_WORKER, LIGHT_WORDS } from "./libraryWorker";
+import { usesLibrary } from "./generatedCanvasSandbox";
 
-/** True when a 3D drawing uses the library. Older drawings never do, so nothing changes for them. */
-export const usesLibrary = (code: string) => /\bLIB\s*[.[]/.test(code);
+export { usesLibrary };
 
 /** The library names in the code's texts. "tree" and `tree_${i}` stand for all names that begin so. */
 export function libraryNames(code: string): string[] {
@@ -16,10 +16,12 @@ export function libraryNames(code: string): string[] {
     const text = m[2].toLowerCase().trim();
     if (LIBRARY_FILES[text]) found.add(text); else for (const n of all) if (n.startsWith(text)) found.add(n);
   }
+  for (const m of code.matchAll(/\bLIB\s*\.\s*(\w+)/g)) if (LIBRARY_FILES[m[1].toLowerCase()]) found.add(m[1].toLowerCase()); // LIB.name()
+  for (const n in LIGHT_WORDS) if (new RegExp(`(["'\`])[\\w ]*(${LIGHT_WORDS[n]})[\\w ]*\\1`, "i").test(code)) found.add(n); // another word for a light
   // Some models wear a material of the library.
   if (all.some((n) => n.startsWith("rock_") && found.has(n))) found.add("rock");
   // Light is always there, also for LIB.environment(scene) without a name.
-  if (/\bLIB\s*\.\s*environment\b/.test(code) && ![...found].some((n) => LIBRARY_FILES[n].kind === "environment")) found.add("day");
+  if (/\benvironment|\bLIB\s*\.\s*(env|light|sky)/i.test(code) && ![...found].some((n) => LIBRARY_FILES[n].kind === "environment")) found.add("day");
   return all.filter((n) => found.has(n));
 }
 
