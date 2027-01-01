@@ -12,7 +12,7 @@ const L=24,spots=(n,from,to,a,b)=>{const one=[];for(let i=0;i<n;i++)one.push({x:
 const big=spots(9,7.2,24,1,1.6),wide=spots(8,6.4,20,.8,1.25),bushes=spots(12,4,13,.8,1.5),ferns=spots(24,2.9,8,.9,1.9),tufts=spots(50,2.2,7,.7,1.4);
 ${body}
 return{scene,camera,update(t){const z=-t/3*L;car.position.set(Math.sin(t/3*Math.PI*2)*.25,0,z);car.rotation.y=Math.PI+Math.cos(t/3*Math.PI*2)*.06;roll(-z);follow(z);camera.position.set(3.1,1.75,z+7.6);camera.lookAt(-.3,1.35,z-3)}}}`;
-export const JUNGLE_LIB = JUNGLE(`LIB.environment(scene,'day',{fog:75});scene.fog.color.set('#a9bf9a');
+export const JUNGLE_LIB = JUNGLE(`LIB.environment(scene,'day');
 const floor=add(new THREE.PlaneGeometry(200,400),LIB.material('leaves',{color:'#4a4a24',size:1.5}),0,0,-60);floor.rotation.x=-Math.PI/2;const way=add(new THREE.PlaneGeometry(4.6,400),LIB.material('soil',{size:1.5}),0,.02,-60);way.rotation.x=-Math.PI/2;
 scene.add(LIB.copies('tree_3',big),LIB.copies('tree_1',wide),LIB.copies('bush',bushes),LIB.copies('fern',ferns),LIB.copies('grass_tuft',tufts));
 const car=LIB.model('car_1',{color:'#b81414'});scene.add(car);const roll=(m)=>car.roll(m),follow=()=>{};`);

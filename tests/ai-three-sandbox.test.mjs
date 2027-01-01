@@ -115,7 +115,7 @@ test('the 3D instructions are general and name the limits the sandbox really has
 });
 
 test('the 3D advice says how glass, different materials and rich colours are made', () => {
-  for (const said of [/Glass and window panes seen from outside are dark and reflective/, /told apart at one glance/, /No washed-out surfaces/, /nearly black colour/, /LIB\.environment is the whole light/, /no empty and no dark scenes/]) assert.match(shared.CRAFT_3D, said);
+  for (const said of [/Glass and window panes seen from outside are dark and reflective/, /told apart at one glance/, /No washed-out surfaces/, /nearly black colour/, /LIB\.environment is the whole light/, /no empty and no dark scenes/, /EVERYTHING else that the request names/, /a free line of sight/, /The ground is the one such a place really has/, /The air is clear/]) assert.match(shared.CRAFT_3D, said);
   assert.doesNotMatch(shared.CRAFT, /LIB/, 'flat drawings hear nothing of it');
 });
 
@@ -174,7 +174,7 @@ test('the job passes 3D to every step, checks the browser before it spends a cal
 test('the writer, "change it" and the review know the library; flat drawings do not', async () => {
   const { LIBRARY_FILES } = await import(await mod('src/utils/ai/libraryList.ts')), { ABOUT, LIBRARY_3D } = await import(await mod('src/utils/ai/libraryPrompt.ts'));
   for (const [name, f] of Object.entries(LIBRARY_FILES)) { assert.match(LIBRARY_3D, new RegExp(`\\b${name}\\b`), name); if (f.kind === 'model') assert.ok(ABOUT[name], name + ' needs a description'); }
-  assert.ok(LIBRARY_3D.length < 3200, 'short: ' + LIBRARY_3D.length); assert.match(LIBRARY_3D, /never show one of its models in place of a different thing/);
+  assert.match(LIBRARY_3D, /ONLY when the request asks for fog/); assert.ok(LIBRARY_3D.length < 3400, 'short: ' + LIBRARY_3D.length); assert.match(LIBRARY_3D, /never show one of its models in place of a different thing/);
   const said = [
     await told('', { prompt: 'x', model: FREE, dimension: '3d' }, fenced(SOLID)),
     await told('/refine', { prompt: 'x', code: SOLID, change: 'bluer', model: FREE }, fenced(SOLID)),

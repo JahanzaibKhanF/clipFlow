@@ -110,7 +110,7 @@ function environment(...args) {
   light.apply = (s, gentle) => {
     light.scene = s; if (sky && !(gentle && s.environment)) { s.environment = sky; s.environmentIntensity = L.env * k / it.info.light; }
     if (o.background === false) return; if (!(gentle && s.background)) { light.back = s.background = L.plain ? new T.Color(L.plain) : sky || haze.clone(); s.backgroundIntensity = L.plain || !sky ? 1 : even; }
-    if (!L.plain && !s.fog && o.fog !== false) { const far = above(o.fog, above(o.fog && o.fog.far, 260)); light.fog = s.fog = new T.Fog(haze, far * 0.12, far); }
+    if (!L.plain && !s.fog && o.fog !== false) { const asked = above(o.fog, above(o.fog && o.fog.far, 0)); light.fog = s.fog = asked ? new T.Fog(haze, asked * 0.2, asked) : new T.Fog(haze, 60, 500); } // by itself only far away, where the ground meets the sky
   };
   if (scene) light.apply(scene);
   const dir = new T.Vector3(v[0], Math.max(v[1], 0.24), v[2]).normalize(), side = new T.Vector3(), up = new T.Vector3(), eye = new T.Vector3(), look = new T.Vector3(), at = new T.Vector3(), q = new T.Quaternion();
