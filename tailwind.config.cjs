@@ -7,6 +7,9 @@ module.exports = {
   darkMode: "class",
   theme: {
     extend: {
+      // Simple view: the list and the prompt box stand beside the preview instead of below it. Wide screens, and
+      // phones held sideways. (A tablet held upright stays as it is when its keyboard opens.)
+      screens: { beside: { raw: "(min-width: 900px) and (orientation: landscape), (min-width: 640px) and (max-height: 480px)" } },
       colors: {
         // Studio surfaces & ink now resolve through CSS variables (defined
         // in globals.css for :root/.light) so the light/dark toggle can

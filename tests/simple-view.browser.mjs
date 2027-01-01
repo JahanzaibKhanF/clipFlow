@@ -128,6 +128,15 @@ try {
     await to(page, 'Undo'); await until(() => texts(page).length === 0 || texts(page).length, 'undone');
     answers = [BAD, BAD, BAD, TITLE]; ai.edits.length = 0; await say(page, 'add the title Hello at the bottom'); const retry = page.getByRole('button', { name: 'Try again' }); await retry.waitFor(); assert.equal(ai.edits.length, 3); assert.equal(texts(page).length, 0);
     await retry.click(); await until(() => texts(page).length === 1 || texts(page).length, 'by hand'); assert.equal(ai.edits.length, 4); await sleep(1500); assert.equal(texts(page).length, 1); assert.deepEqual(page.errors, []);
+  }), section('screens', async () => {
+    // The preview is as large as the screen allows: the list stands beside it on wide screens and below it on a phone held upright.
+    for (const [width, height, least, side] of [[1366, 600, 800, true], [1440, 900, 1030, true], [1920, 1080, 1270, true], [863, 360, 380, true], [412, 839, 390, false], [820, 1180, 790, false]]) {
+      const page = await open({ device: { viewport: { width, height } } }), name = `${width}x${height}`; await box(page).waitFor(); await sleep(400);
+      const view = await page.locator('.preview-stage > div').first().boundingBox(), words = await box(page).boundingBox(), play = await page.getByRole('button', { name: 'Play', exact: true }).boundingBox(), go = await create(page).boundingBox();
+      assert.ok(view.width >= least, `${name}: ${view.width} wide`); assert.equal(words.x >= view.x + view.width, side, `${name}: the box is ${side ? 'beside' : 'below'}`);
+      for (const b of [view, words, play, go]) assert.ok(b.x >= 0 && b.y >= 0 && b.x + b.width <= width + .5 && b.y + b.height <= height + .5, `${name}: everything fits ${JSON.stringify(b)}`);
+      assert.ok(words.width > 200, `${name}: room to write`); await page.screenshot({ path: `${out}/screen-${name}.png` }); assert.deepEqual(page.errors, []); await page.context().close();
+    }
   }), section('phone', async () => {
     const page = await open({ device: devices['Pixel 7'] }); await box(page).waitFor(); const { width, height } = page.viewportSize();
     for (const what of [box(page), create(page), ...['Play', 'Undo', 'Export', 'Advanced'].map((name) => page.getByRole('button', { name, exact: true }))]) { const b = await what.boundingBox(); assert.ok(b.x >= 0 && b.x + b.width <= width && b.y >= 0 && b.y + b.height <= height, 'everything fits on the screen'); }

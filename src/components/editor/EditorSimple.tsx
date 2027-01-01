@@ -17,16 +17,18 @@ export default function EditorSimple({ onAdvanced }: { onAdvanced: () => void })
     <div className="w-screen flex flex-col bg-studio-base overflow-hidden select-none" style={{ height: "100dvh" }}>
       <Header view="simple" onSwitchView={onAdvanced} />
       <MediaRelinkBanner />
-      <main className="flex flex-1 min-h-0 flex-col">
-        <div className="flex-1 min-h-0 overflow-hidden"><Screen plain /></div>
-        <div className="mx-auto flex w-full max-w-3xl flex-shrink-0 flex-col gap-3 px-3 pb-3 pt-2 sm:px-4 sm:pb-5">
-          <div className="flex items-center gap-3">
+      <main className="flex flex-1 min-h-0 flex-col beside:flex-row">
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+          <div className="min-h-0 flex-1 overflow-hidden"><Screen plain /></div>
+          <div className="mx-auto flex w-full max-w-3xl flex-shrink-0 items-center gap-3 px-3 pb-3 pt-2 sm:px-4 beside:max-w-none">
             <button type="button" onClick={isPlaying ? pause : play} aria-label={isPlaying ? "Pause" : "Play"} title={`${isPlaying ? "Pause" : "Play"} (Space)`} className="player-tbtn player-tbtn-large" style={{ width: 44, height: 44, borderRadius: 22 }}>
               {isPlaying ? <FaPause size={14} /> : <FaPlay size={14} style={{ marginLeft: 2 }} />}
             </button>
             <div className="min-w-0 flex-1"><BufferedScrubBar /></div>
             <span className="flex-shrink-0 text-[13px] tabular-nums text-ink-secondary">{formatVideoDuration(currentTime)} / {formatVideoDuration(totalTime)}</span>
           </div>
+        </div>
+        <div className="mx-auto w-full max-w-3xl flex-shrink-0 px-3 pb-3 sm:px-4 sm:pb-5 beside:mx-0 beside:w-[clamp(280px,26vw,380px)] beside:border-l beside:border-studio-border beside:p-3">
           <AssistantBox />
         </div>
       </main>

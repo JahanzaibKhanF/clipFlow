@@ -56,9 +56,9 @@ export default function AssistantBox() {
   const writing = drawing.busy ? drawing.writing[0] : undefined;
 
   return (
-    <div className="flex min-h-0 flex-col gap-2.5">
+    <div className="flex min-h-0 flex-col gap-2.5 beside:h-full">
       {/* Always the same height, so that the preview above never changes its size. */}
-      <div className="flex h-[24dvh] flex-col gap-2 [@media(max-height:700px)]:h-[20dvh]">
+      <div className="flex h-[24dvh] flex-col gap-2 [@media(max-height:700px)]:h-[20dvh] beside:h-auto beside:min-h-0 beside:flex-1">
       {entries.length > 0 ? <ol ref={list} aria-label="What you asked for" className="studio-scroll min-h-0 flex-1 space-y-3 overflow-y-auto pr-1">
         {entries.map((e) => <Entry key={e.id} entry={e} idle={!busy} onAnswer={(id) => void answer(e.id, id)} onRetry={() => void retry(e.id)} />)}
       </ol> : <p className="flex min-h-0 flex-1 items-center justify-center px-4 text-center text-[15px] text-ink-muted">{busy ? "" : "What you ask for is listed here, step by step."}</p>}
@@ -73,13 +73,13 @@ export default function AssistantBox() {
       {(adding || added) && !busy && <p role="status" className="flex-shrink-0 break-words text-[15px] text-ink-secondary">{adding && !added ? "Adding your files…" : added}</p>}
       {error && (isQuestion(error) ? <p role="status" className="flex-shrink-0 text-[15px] text-ink-primary">{error}</p> : <p role="alert" className="flex-shrink-0 text-[15px] text-danger">{error}</p>)}
       </div>
-      <form className={`flex items-end gap-2 rounded-2xl bg-studio-raised p-2 focus-within:ring-2 focus-within:ring-signal ${over ? "ring-2 ring-signal" : ""}`} onSubmit={(e) => { e.preventDefault(); void send(); }}>
+      <form className={`flex flex-shrink-0 items-end gap-2 beside:flex-wrap rounded-2xl bg-studio-raised p-2 focus-within:ring-2 focus-within:ring-signal ${over ? "ring-2 ring-signal" : ""}`} onSubmit={(e) => { e.preventDefault(); void send(); }}>
         <Button type="button" variant="ghost" onClick={() => void pickMediaFiles().then(addFiles)} disabled={!canAdd} className="h-11 w-11 flex-shrink-0 px-0" aria-label="Add photos, videos or music" title="Add photos, videos or music" icon={adding ? <Loader2 size={18} className="animate-spin" /> : <Plus size={18} />} />
         <label htmlFor="assistant-prompt" className="sr-only">What should happen in your video?</label>
         <textarea id="assistant-prompt" rows={2} maxLength={1000} value={text} onChange={(e) => setText(e.target.value)} placeholder={entries.length ? "What next? For example: make it blue, or title bigger" : "Describe your video. For example: a cat running, with the title Hello on top"}
           onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); if (!busy && !adding) void send(); } }}
-          className="min-w-0 flex-1 resize-none bg-transparent px-2 py-1.5 text-base text-ink-primary placeholder:text-ink-muted focus:outline-none focus-visible:shadow-none sm:text-[15px]" />
-        <Button type="submit" variant="primary" className="h-11 px-5 text-[15px]" disabled={busy || adding || !text.trim()}>Create</Button>
+          className="min-w-0 flex-1 resize-none bg-transparent px-2 py-1.5 text-base text-ink-primary placeholder:text-ink-muted focus:outline-none focus-visible:shadow-none sm:text-[15px] beside:order-first beside:basis-full" />
+        <Button type="submit" variant="primary" className="h-11 px-5 text-[15px] beside:ml-auto" disabled={busy || adding || !text.trim()}>Create</Button>
       </form>
     </div>
   );
