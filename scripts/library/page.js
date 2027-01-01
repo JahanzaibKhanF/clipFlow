@@ -110,7 +110,7 @@ const look = (json) => { for (const m of Object.values(json.mats)) if (m.main) r
 export async function car({ file, length, turn, paint }) {
   const o = await new FBXLoader().loadAsync(file); o.updateMatrixWorld(true); const box = new T.Box3().setFromObject(o), s = box.getSize(new T.Vector3()), c = box.getCenter(new T.Vector3()), k = length / s.z;
   const place = new T.Matrix4().makeRotationY(turn ? Math.PI : 0).multiply(new T.Matrix4().makeScale(k, k, k)).multiply(new T.Matrix4().makeTranslation(-c.x, -box.min.y, -c.z)), w = writer();
-  w.json.mats = { paint: { main: 1, color: paint, rough: 0.32, metal: 0, coat: 1 }, paint2: { main: 1, dim: 0.55, color: paint, rough: 0.4, metal: 0 }, glass: { glass: 1, color: "#0a0f14", rough: 0.05, metal: 0, coat: 1 }, rubber: { color: "#17181a", rough: 0.85, metal: 0 }, rim: { glass: 1, color: "#8f9499", rough: 0.3, metal: 1 }, trim: { color: "#2a2c2f", rough: 0.55, metal: 0.3 }, lamp: { glass: 1, color: "#f4f1e4", rough: 0.15, metal: 0, glow: "#fff2cf", power: 0.5 }, tail: { color: "#a80f12", rough: 0.25, metal: 0, glow: "#d01414", power: 0.5 } };
+  w.json.mats = { paint: { main: 1, color: paint, rough: 0.5, metal: 0, coat: 0.8 }, paint2: { main: 1, dim: 0.55, color: paint, rough: 0.4, metal: 0 }, glass: { glass: 1, color: "#0a0f14", rough: 0.05, metal: 0, coat: 1 }, rubber: { color: "#17181a", rough: 0.85, metal: 0 }, rim: { glass: 1, color: "#8f9499", rough: 0.3, metal: 1 }, trim: { color: "#2a2c2f", rough: 0.55, metal: 0.3 }, lamp: { glass: 1, color: "#f4f1e4", rough: 0.15, metal: 0, glow: "#fff2cf", power: 0.5 }, tail: { color: "#a80f12", rough: 0.25, metal: 0, glow: "#d01414", power: 0.5 } };
   const named = (n, wheel) => (n === "Windows" ? "glass" : n === "Black" ? "rubber" : n === "Grey" ? (wheel ? "rim" : "trim") : n === "Headlights" ? "lamp" : n === "TailLights" ? "tail" : n === "DarkOrange" ? "paint2" : "paint");
   o.traverse((m) => { if (!m.isMesh) return; const g = keep(toCreasedNormals(read(m, place.clone().multiply(m.matrixWorld)), 0.75), ["position", "normal"]), wheel = /Wheel/.test(m.name), node = wheel ? (/Front/.test(m.name) ? (/Left/.test(m.name) ? "front1" : "front2") : "back") : "body";
     if (!g.groups.length) g.groups = read(m, place).groups; let at = [0, 0, 0]; if (wheel) { g.computeBoundingBox(); at = g.boundingBox.getCenter(new T.Vector3()).toArray(); g.translate(...at.map((v) => -v)); w.json.wheel = +((g.boundingBox.max.y - g.boundingBox.min.y) / 2).toFixed(3); }
@@ -118,7 +118,7 @@ export async function car({ file, length, turn, paint }) {
   return w.done({ size: sizeOf(w.json), color: paint });
 }
 /** A plant or stone of the nature kit: trunk and leaves, and a light version for far away. */
-export async function plant({ file, dir, height, mats, trunk, far, leaf = 512, tint }) {
+export async function plant({ file, dir, height, mats, trunk, far, leaf = 512, tint, shown }) {
   await MeshoptSimplifier.ready; const o = (await new GLTFLoader().loadAsync(file)).scene; o.updateMatrixWorld(true); const box = new T.Box3().setFromObject(o), s = box.getSize(new T.Vector3()), c = box.getCenter(new T.Vector3()), k = height / s.y, w = writer();
   const place = new T.Matrix4().makeScale(k, k, k).multiply(new T.Matrix4().makeTranslation(-c.x, -box.min.y, -c.z)); let main;
   const meshes = []; o.traverse((m) => m.isMesh && meshes.push(m));
@@ -131,7 +131,7 @@ export async function plant({ file, dir, height, mats, trunk, far, leaf = 512, t
     if (!bark) main = tint ?? "#" + new T.Color(...map.mean).getHexString();
     const near = bark && trunk ? simplify(g, trunk) : g; w.part(near, name); if (far) w.part(bark ? simplify(g, far.trunk) : thin(g, far.leaves, far.grow), name, { far: 1 });
   }
-  const f = w.json.parts.filter((p) => p.far).reduce((n, p) => n + p.idx[1] / 3, 0); return w.done({ size: sizeOf(w.json), color: main, ...(f ? { far: f } : {}) });
+  const f = w.json.parts.filter((p) => p.far).reduce((n, p) => n + p.idx[1] / 3, 0); return w.done({ size: sizeOf(w.json), color: shown ?? main, ...(f ? { far: f } : {}) });
 }
 
 // ---- Models that move

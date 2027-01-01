@@ -20,7 +20,7 @@ const ALL = {
   tree_3: plant('TwistedTree_1', 12, { mats: { Bark_TwistedTree: TWISTED, Leaves_TwistedTree: { map: 'Leaves_TwistedTree_C.png', leaf: 1 } }, trunk: 1500, far: { trunk: 240, leaves: 0.25, grow: 1.75 }, tint: '#4f6b24' }),
   bush: plant('Bush_Common', 1.4, { mats: { Leaves_TwistedTree: { map: 'Leaves_TwistedTree.png', leaf: 1 } }, far: { trunk: 0, leaves: 0.3, grow: 1.6 }, tint: '#466b22' }),
   fern: plant('Fern_1', 0.9, { mats: { Leaves: { map: 'Leaves.png', leaf: 1 } }, far: { trunk: 0, leaves: 0.6, grow: 1.2 } }),
-  grass_tuft: plant('Grass_Common_Short', 0.45, { mats: { Grass: { map: 'Grass.png', leaf: 1 } }, leaf: 256, far: { trunk: 0, leaves: 0.35, grow: 1.5 } }),
+  grass_tuft: plant('Grass_Common_Short', 0.45, { mats: { Grass: { map: 'Grass.png', leaf: 1 } }, leaf: 256, shown: '#5f8f35', far: { trunk: 0, leaves: 0.35, grow: 1.5 } }),
   rock_1: plant('Rock_Medium_1', 1.2, { mats: { Rocks: { library: 'rock', color: '#8d8579' } } }),
   person: ['person', { file: '/src/x/ubc/Exports/Godot - UE/Male.glb', moves: '/src/x/ual/Universal Animation Library[Standard]/Unreal-Godot/UAL1_Standard.glb', dir: '/src/x/ubc/Exports/Textures/', height: 1.8, take: { walk: 'Walk_Loop', run: 'Jog_Fwd_Loop', idle: 'Idle_Loop', sit: 'Sitting_Idle_Loop', dance: 'Dance_Loop' } }],
   horse: ['animal', { file: '/src/x/farm/FBX/Horse.fbx', length: 2.4, names: { 'Material.003': 'coat', 'Material.006': 'mane' }, mats: { coat: flat('#6b3d22', 0.62, { main: 1 }), mane: flat('#15110f', 0.7) }, take: { walk: 'Walk', run: 'Run', idle: 'Idle' }, feet: /foot|hoof|leg.*end|toe/i, round: 2 }],

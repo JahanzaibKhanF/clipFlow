@@ -1,11 +1,12 @@
 // How fast drawings play in the editor's preview, on this computer's real graphics card. No model calls, no database, about a minute.
 //   PLAYWRIGHT_MODULE=.../playwright/index.mjs BASE_URL=http://localhost:3000 node tests/ai-preview-speed.browser.mjs
-// ONLY=sandbox (where the time of one frame goes), play (pictures per second in Simple view). MIN_FPS=24 makes slow 3D a failure.
+// ONLY=sandbox (where the time of one frame goes), play (pictures per second in Simple view), library (the same for the scenes with LIB). MIN_FPS=24 makes slow 3D a failure.
 // Close other heavy programs first, and do not run another browser test next to it.
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import ts from 'typescript';
 import { CAMERA, FOREST } from './three-scenes.mjs';
+import { PROOF } from './library-scenes.mjs';
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright');
 const base = process.env.BASE_URL || 'http://localhost:3000', only = process.env.ONLY?.split(',');
 const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH || '/usr/bin/google-chrome', headless: true, ignoreDefaultArgs: ['--disable-gpu'], args: ['--no-sandbox', '--ignore-gpu-blocklist', '--enable-gpu', '--use-angle=gl'] });
@@ -13,7 +14,7 @@ const FLAT = "function draw(ctx,t,w,h){const g=ctx.createLinearGradient(0,0,0,h)
 const median = (l) => [...l].sort((a, b) => a - b)[l.length >> 1], round = (n) => +n.toFixed(1);
 
 async function sandbox() {
-  const js = async (name) => ts.transpileModule(await readFile(`src/utils/ai/${name}.ts`, 'utf8'), { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext } }).outputText.replaceAll('"./threeSandbox"', '"./threeSandbox.js"');
+  const js = async (name) => ts.transpileModule(await readFile(`src/utils/ai/${name}.ts`, 'utf8'), { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext } }).outputText.replace(/"\.\/(\w+)"/g, '"./$1.js"');
   const page = await browser.newPage();
   await page.route('**/__three/*', async (route) => { const name = new URL(route.request().url()).pathname.split('/').pop(); await route.fulfill(name === 'page' ? { contentType: 'text/html', body: '<!doctype html><body></body>' } : { contentType: 'text/javascript', body: await js(name.replace('.js', '')) }); });
   await page.goto(base + '/__three/page');
@@ -31,9 +32,9 @@ async function sandbox() {
   await page.close();
 }
 
-async function play() {
+async function play(scenes = [['forest', FOREST, true], ['camera', CAMERA, true], ['flat', FLAT]]) {
   const size = { width: 1366, height: 600 };
-  for (const [name, code, slow] of [['forest', FOREST, true], ['camera', CAMERA, true], ['flat', FLAT]]) {
+  for (const [name, code, slow] of scenes) {
     const context = await browser.newContext({ viewport: size }), page = await context.newPage(); page.setDefaultTimeout(30000);
     const json = { texts: [], generatedCanvases: [{ id: 'g', code, prompt: 'test', periodSeconds: 3, x: 0, y: 0, width: 1280, height: 720, authorWidth: 640, authorHeight: 360, opacity: 1, startTime: 0, endTime: 9, zIndex: 1 }], totalTime: 9 }, row = { id: 'p1', name: 'x', aspect_ratio: '16:9', project_json: json };
     await page.addInitScript(() => {
@@ -55,4 +56,4 @@ async function play() {
     await context.close();
   }
 }
-try { for (const [name, run] of Object.entries({ sandbox, play })) if (!only || only.includes(name)) await run(); } finally { await browser.close(); }
+try { for (const [name, run] of Object.entries({ sandbox, play, library: () => play(Object.entries(PROOF).map(([name, [code]]) => [name, code, true])) })) if (!only || only.includes(name)) await run(); } finally { await browser.close(); }

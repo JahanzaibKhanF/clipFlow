@@ -219,7 +219,7 @@ export function buildIframeSrcDoc(width: number, height: number, three?: { worke
       // 3D code gets a new worker each time: nothing of the last scene stays in memory.
       if (m.lib && used) sb.kill('Replaced by newer code');
       used = true;
-      sb.call({ cmd: 'load', code: m.code, lib: m.lib, seconds: m.seconds, w: W, h: H }).then(function (r) {
+      sb.call({ cmd: 'load', code: m.code, lib: m.lib, library: m.library, seconds: m.seconds, w: W, h: H }).then(function (r) {
         window.parent.postMessage({ rid: m.rid, ok: r.ok, error: r.error, killed: !!r.killed, unavailable: !!r.unavailable }, '*');
       });
     } else if (m.cmd === 'render') {
@@ -240,10 +240,13 @@ export function buildIframeSrcDoc(width: number, height: number, three?: { worke
 
 export type SandboxResult = { ok: true; bmp?: ImageBitmap } | { ok: false; error: string; killed: boolean; /** 3D cannot run here at all; the code is not to blame. */ unavailable?: boolean };
 
-type SandboxCommand = { cmd: "load"; code: string; lib?: string; /** 3D: length of the movement. */ seconds?: number } | { cmd: "render"; t: number; ow?: number; oh?: number };
+type SandboxCommand = { cmd: "load"; code: string; lib?: string; /** 3D code that uses LIB: its files. */ library?: import("./library").LibraryInput; /** 3D: length of the movement. */ seconds?: number } | { cmd: "render"; t: number; ow?: number; oh?: number };
 
 // Longest output edge the worker will rasterize; a larger layer is upscaled from this.
 const MAX_OUTPUT_EDGE = 4096;
+
+/** The library files of a 3D drawing that uses LIB; nothing is loaded for any other. */
+const libraryOf = async (code: string) => (/\bLIB\s*[.[]/.test(code) ? (await import("./library")).libraryFor(code) : undefined);
 
 /**
  * One independent sandbox: its own hidden opaque-origin iframe + its own
@@ -345,13 +348,13 @@ export class GeneratedCanvasSandbox {
   private async loadThree(code: string): Promise<SandboxResult> {
     const life = ++this.life;
     const failed = (error: string): SandboxResult => ({ ok: false, error, killed: false, unavailable: true });
-    let three: typeof import("./threeSandbox"), lib: string;
-    try { three = await import("./threeSandbox"); lib = await three.threeSource(); }
+    let three: typeof import("./threeSandbox"), lib: string, library: Awaited<ReturnType<typeof libraryOf>>;
+    try { three = await import("./threeSandbox"); [lib, library] = await Promise.all([three.threeSource(), libraryOf(code)]); }
     catch (e) { return failed(e instanceof Error && e.message.startsWith("The 3D part") ? e.message : "The 3D part of the editor could not be loaded. Check the connection and try again."); }
     if (this.life !== life) return { ok: false, error: "Sandbox disposed", killed: true };
     if (!this.three) { if (this.iframe) this.removeIframe(); this.three = three; }
     this.threeCode = code; this.crashes = 0;
-    return this.call({ cmd: "load", code, lib, seconds: onceSeconds(code) });
+    return this.call({ cmd: "load", code, lib, library, seconds: onceSeconds(code) });
   }
   /** Renders one frame (authoring w, h), rasterized at outWidth x outHeight. */
   async render(t: number, outWidth = this.width, outHeight = this.height): Promise<SandboxResult> {
@@ -367,7 +370,7 @@ export class GeneratedCanvasSandbox {
     if (first.ok) { this.crashes = 0; return first; }
     if (!(first.killed || first.unavailable) || this.life !== life) return first;
     this.crashes++; this.slow = !first.unavailable;
-    const again = await this.call({ cmd: "load", code: this.threeCode, lib: await three.threeSource(), seconds: onceSeconds(this.threeCode) });
+    const again = await this.call({ cmd: "load", code: this.threeCode, lib: await three.threeSource(), library: await libraryOf(this.threeCode), seconds: onceSeconds(this.threeCode) });
     if (!again.ok) return again;
     const second = await this.call(frame);
     if (second.ok) this.crashes = 0; else if (this.life === life) { this.crashes++; this.slow = !second.unavailable; }

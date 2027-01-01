@@ -4,7 +4,8 @@
  *
  * Same isolation as 2D: a Worker in the same opaque-origin iframe with the same CSP (no network, no DOM).
  * The editor page fetches the Three.js file and hands its TEXT to the worker, which runs it only after the
- * dangerous globals are gone. The code defines `build(THREE, w, h)` and returns { scene, camera, update }.
+ * dangerous globals are gone. The code defines `build(THREE, w, h, LIB)` and returns { scene, camera, update }.
+ * LIB is there only for code that uses it: the page hands in the library files too (library.ts, libraryWorker.ts).
  */
 export const THREE_VERSION = "0.188.0";
 export const THREE_URL = `/vendor/three-sandbox-${THREE_VERSION}.js`;
@@ -45,7 +46,7 @@ self.OffscreenCanvas = class OffscreenCanvas extends OC {
   constructor(w, h) { if (!(w <= LIMIT.texture && h <= LIMIT.texture)) throw new Error('A texture canvas may be at most ' + LIMIT.texture + ' px wide and high'); super(w, h); }
   getContext(kind, options) { if (kind !== '2d') throw new Error('A texture canvas only has a "2d" context'); return super.getContext(kind, options); }
 };
-let T = null, canvas = null, gl = null, renderer = null, made = null, W = 0, H = 0, lost = false, shaderError = '';
+let T = null, canvas = null, gl = null, renderer = null, made = null, W = 0, H = 0, lost = false, shaderError = '', library = null;
 class Unavailable extends Error {}
 
 function start(lib) {
@@ -92,6 +93,7 @@ function pose(t) {
   const camera = made.camera;
   if (camera.isPerspectiveCamera) camera.aspect = W / H;
   camera.updateProjectionMatrix();
+  if (library) library.frame(camera);
 }
 function paint(t, w, h) {
   pose(t); check(made.scene);
@@ -120,23 +122,25 @@ function checkRepeats(k) { // k: 1 for a movement of 3 seconds
 }
 function free() {
   try { if (made) { for (const x of texturesOf(made.scene)) x.dispose(); made.scene.traverse((o) => { if (o.geometry) o.geometry.dispose(); for (const m of materials(o)) m && m.dispose(); if (o.dispose) o.dispose(); }); } } catch (e) {}
+  try { if (library) library.free(); } catch (e) {}
   try { if (renderer) { renderer.dispose(); renderer.forceContextLoss(); } } catch (e) {}
-  made = renderer = gl = canvas = T = null;
+  made = renderer = gl = canvas = T = library = null;
 }
 const fail = (id, e) => post({ id, ok: false, error: String(e && e.message || e), unavailable: e instanceof Unavailable });
-self.onmessage = (ev) => {
+self.onmessage = async (ev) => {
   const m = ev.data;
   if (m.cmd === 'load') {
     try {
       W = m.w; H = m.h; start(m.lib);
       const lib = Object.assign({}, T); delete lib.WebGLRenderer;
-      const build = new Function(m.code + '\\n;return (typeof build === "function") ? build : null;')();
+      if (m.library) { library = new Function('T', 'input', m.library.source)(T, { items: m.library.items, seconds: m.seconds || 3, loops: !m.seconds, w: W, h: H }); await library.open(); }
+      const build = new Function('LIB', m.code + '\\n;return (typeof build === "function") ? build : null;')(library && library.LIB);
       if (!build) throw new Error('Code must define function build(THREE, w, h)');
-      seed(); made = build(lib, W, H);
+      seed(); made = build(lib, W, H, library && library.LIB);
       if (!made || !made.scene || !made.scene.isScene) throw new Error('build must return { scene, camera, update } with a THREE.Scene');
       if (!made.camera || !made.camera.isCamera) throw new Error('build must return a camera (THREE.PerspectiveCamera or THREE.OrthographicCamera)');
       if (typeof made.update !== 'function') throw new Error('build must return update(t)');
-      check(made.scene); checkRepeats((m.seconds || 3) / 3); paint(0, 64, 36);
+      check(made.scene); checkRepeats((m.seconds || 3) / 3); if (library) library.warm(renderer, made.scene, made.camera, () => paint(0, 64, 36)); paint(0, 64, 36);
       gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4)); // waits for the GPU, so slow scenes meet the time limit here
       post({ id: m.id, ok: true });
     } catch (e) { free(); fail(m.id, e); }

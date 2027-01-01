@@ -40,3 +40,21 @@ test('the library has what was asked for', () => {
   const moving = of('model').filter(([, f]) => f.moves); assert.equal(moving.length, 3); for (const [n, f] of moving) assert.ok(f.moves.walk > 0 || f.moves.swim > 0, n);
   for (const [n, f] of of('model')) { assert.equal(f.size.length, 3, n); assert.match(f.color, /^#[0-9a-f]{6}$/, n); }
 });
+
+const names = async () => import(url((await js('library')).replace(/"\.\/libraryList"/, JSON.stringify(url(await js('libraryList')))).replace(/"\.\/libraryWorker"/, JSON.stringify(url(await js('libraryWorker'))))));
+test('only files of the list are loaded, and only for code that uses LIB', async () => {
+  const { libraryNames, libraryFor, usesLibrary } = await names();
+  assert.deepEqual(libraryNames("function build(THREE){ const a = 'bark', b = 'car_1'; }"), []); assert.equal(await libraryFor('function build(THREE){}'), undefined); assert.equal(usesLibrary('const LIBRARY = 1'), false);
+  assert.deepEqual(libraryNames("LIB.material('bark'); LIB.model(\"car_1\"); LIB.copies(`fern`, x)"), ['bark', 'car_1', 'fern']);
+  assert.deepEqual(libraryNames("LIB.model('tree_' + i)"), ['tree_1', 'tree_2', 'tree_3']); assert.deepEqual(libraryNames('LIB.model(`car_${i}`)'), ['car_1', 'car_2']);
+  assert.deepEqual(libraryNames("const kinds = ['horse', 'fish']; LIB.model(kinds[i])"), ['horse', 'fish']); assert.deepEqual(libraryNames("LIB.model('rock_1')"), ['rock', 'rock_1']); // it wears that material
+  assert.deepEqual(libraryNames('LIB.environment(scene)'), ['day']); assert.deepEqual(libraryNames("LIB.model('../../api/secret'); LIB.model('http://x.y/car_1'); LIB.model('constructor')"), []);
+});
+test('files: asked twice, kept for the page, and a missing one stays empty', async () => {
+  const { libraryFor } = await names(), bytes = await readFile('public/library/' + LIBRARY_FILES.fern.file), asked = []; let fail = 1; const old = globalThis.fetch;
+  globalThis.fetch = async (u) => { asked.push(u); if (u.includes('bush')) return new Response('', { status: 404 }); if (fail-- > 0) throw new Error('offline'); return new Response(bytes); };
+  try {
+    const code = "LIB.model('fern'); LIB.model('bush')", a = await libraryFor(code); assert.ok(a.items.fern.data.byteLength > 1000); assert.equal(a.items.bush.data, undefined); assert.equal(a.items.bush.info.kind, 'model');
+    const n = asked.filter((u) => u.includes('fern')).length; assert.ok(n <= 2); await libraryFor(code); assert.equal(asked.filter((u) => u.includes('fern')).length, n); assert.ok(asked.every((u) => u.startsWith('/library/')));
+  } finally { globalThis.fetch = old; }
+});

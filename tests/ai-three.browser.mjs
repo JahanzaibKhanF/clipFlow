@@ -4,11 +4,14 @@
 // nowebgl: the same, and the editor, in a browser without WebGL
 // prompt: the prompt box with a fake planner and fake writers: a 3D drawing, a change of it, undo
 // Run camera and light one after the other, not side by side: both are heavy for the processor.
+// library: LIB in the sandbox: same pictures, browser store, missing files, wrong names, no network
+// animal: a scene with LIB in the real editor, like camera
 // camera, light, clear: a scene in the real editor: preview, trim, move, undo, save, reopen, export (needs ffmpeg)
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import ts from 'typescript';
+import { PROOF, WALK_LIB } from './library-scenes.mjs';
 import { CAMERA, CLEAR, LIGHT } from './three-scenes.mjs';
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright');
 const base = process.env.BASE_URL || 'http://localhost:3000';
@@ -17,7 +20,10 @@ const only = process.env.ONLY?.split(',');
 // Headless Chrome has no graphics card; SwiftShader is its software WebGL2.
 const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH || '/bin/google-chrome', headless: true, args: ['--no-sandbox', '--enable-unsafe-swiftshader'] });
 
-const js = async (name) => ts.transpileModule(await readFile(`src/utils/ai/${name}.ts`, 'utf8'), { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext } }).outputText.replaceAll('"./threeSandbox"', '"./threeSandbox.js"');
+// Scenes with LIB are made for a graphics card, like the one every normal browser uses; the processor alone is too slow for them.
+const withCard = async (run) => { const own = await chromium.launch({ executablePath: process.env.CHROME_PATH || '/bin/google-chrome', headless: true, ignoreDefaultArgs: ['--disable-gpu'], args: ['--no-sandbox', '--ignore-gpu-blocklist', '--enable-gpu', '--use-angle=gl'] }); try { await run(own); } finally { await own.close(); } };
+
+const js = async (name) => ts.transpileModule(await readFile(`src/utils/ai/${name}.ts`, 'utf8'), { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext } }).outputText.replace(/"\.\/(\w+)"/g, '"./$1.js"');
 async function sandboxPage(launched = browser) {
   const page = await launched.newPage(), requests = [];
   page.on('request', (r) => requests.push(r.url()));
@@ -67,8 +73,8 @@ async function seek(page, t) { const bar = page.getByTitle('Seek', { exact: true
 const row = (page) => page.locator('.video-generated-canvas');
 async function pull(page, x, y, dx) { await page.mouse.move(x, y); await page.mouse.down(); await page.mouse.move(x + dx / 2, y, { steps: 4 }); await page.mouse.move(x + dx, y, { steps: 4 }); await page.mouse.up(); }
 const TIMES = [0.4, 1.4, 2.4, 3.3]; // the last one is in the second loop
-async function inEditor(name, code) {
-  const store = { first: layer('g3', code) }, page = await editor(store), mine = () => store.json?.generatedCanvases?.find((g) => g.id === 'g3');
+async function inEditor(name, code, launched = browser) {
+  const store = { first: layer('g3', code) }, page = await editor(store, launched), mine = () => store.json?.generatedCanvases?.find((g) => g.id === 'g3');
   await until(() => !!mine() || 'nothing saved', 'the new layer is saved');
   if (name === 'camera') { // the same row as for a 2D drawing: trim, move, undo
     const before = mine(); let b = await row(page).boundingBox(); await pull(page, b.x + 2, b.y + b.height / 2, b.width / 3);
@@ -80,7 +86,7 @@ async function inEditor(name, code) {
   await page.context().close();
   // Reopened in a new browser context, for the see-through scene with something behind it.
   if (name === 'clear') store.json = { ...store.json, generatedCanvases: [...store.json.generatedCanvases, layer('back', FLAT, { zIndex: 9 })] };
-  const again = await editor(store); await row(again).first().waitFor();
+  const again = await editor(store, launched); await row(again).first().waitFor();
   const wait = again.waitForEvent('download', { timeout: 100000 }), begun = Date.now(); await again.getByRole('button', { name: 'Export', exact: true }).click();
   const file = `${out}/${name}.mp4`; await (await wait).saveAs(file); const seconds = (Date.now() - begun) / 1000;
   await again.getByRole('button', { name: 'Close', exact: true }).click();
@@ -122,6 +128,36 @@ const sections = {
   camera: () => inEditor('camera', CAMERA),
   light: () => inEditor('light', LIGHT),
   clear: () => inEditor('clear', CLEAR),
+  animal: () => withCard((own) => inEditor('animal', WALK_LIB, own)),
+  library: () => withCard(async (own) => {
+    const { page, requests } = await sandboxPage(own), files = () => requests.filter((u) => u.includes('/library/')).map((u) => u.split('/').pop().split('.')[0]).sort();
+    assert.equal((await page.evaluate((code) => once(code), CLEAR)).ok, true); assert.deepEqual(files(), [], 'a drawing without LIB loads no library file'); assert.equal(requests.some((u) => /libraryList|libraryWorker/.test(u)), false);
+    // Jumping in time, another sandbox, and the end of a loop.
+    for (const [name, [code]] of Object.entries(PROOF)) {
+      const r = await page.evaluate(async (code) => { const s = new Sandbox(640, 360), l = await s.load(code); if (!l.ok) return l; const at = async (s, t) => { const r = await s.render(t); if (!r.ok) throw new Error(r.error); return read(r.bmp); };
+        const a = await at(s, 0.5), b = await at(s, 2.2), again = await at(s, 0.5), zero = await at(s, 0), end = await at(s, 3); s.dispose(); const o = new Sandbox(640, 360); await o.load(code); const same = diff(a, await at(o, 0.5)); o.dispose(); return { ok: true, moved: diff(a, b), again: diff(a, again), same, loop: diff(zero, end) }; }, code);
+      assert.equal(r.ok, true, r.error); console.log('library', name, r); assert.ok(r.moved > 0.02); assert.equal(r.again, 0); assert.equal(r.same, 0); if (name !== 'animal') assert.ok(r.loop < 0.02, 'the loop closes'); // the animal walks once
+    }
+    const first = files(); assert.equal(new Set(first).size, first.length, 'every file is fetched once'); assert.ok(first.includes('horse') && !first.includes('fish') && !first.includes('night'), 'only what the scenes use');
+    // After a reload of the page everything comes from the browser's store.
+    await page.reload(); await page.evaluate(async () => { const m = await import('/__three/generatedCanvasSandbox.js'); window.Sandbox = m.GeneratedCanvasSandbox; window.read = (bmp) => { const c = new OffscreenCanvas(bmp.width, bmp.height), x = c.getContext('2d'); x.drawImage(bmp, 0, 0); return x.getImageData(0, 0, c.width, c.height); }; window.run = async (code, t = 1) => { const s = new Sandbox(640, 360), l = await s.load(code, true); if (!l.ok) { s.dispose(); return l; } const r = await s.render(t); s.dispose(); if (!r.ok) return r; const d = read(r.bmp).data, seen = new Set(); let sum = 0; for (let i = 0; i < d.length; i += 404) { seen.add(d[i] >> 4 << 8 | d[i + 1] >> 4 << 4 | d[i + 2] >> 4); sum += d[i + 1]; } return { ok: true, colours: seen.size, bright: sum / (d.length / 404) }; }; });
+    const known = await page.evaluate((code) => run(code), WALK_LIB); assert.equal(known.ok, true); assert.deepEqual(files(), first, 'nothing is fetched again');
+    // A short network problem, then files that are really gone: the picture is simpler, the video is not broken.
+    await page.evaluate(() => caches.delete('clipflow-library-v1')); await page.reload(); await page.evaluate(async () => { const m = await import('/__three/generatedCanvasSandbox.js'); window.Sandbox = m.GeneratedCanvasSandbox; window.once = async (code, t = 0) => { const s = new Sandbox(640, 360), l = await s.load(code, true); if (!l.ok) { s.dispose(); return l; } const r = await s.render(t); s.dispose(); return { ok: r.ok, error: r.error }; }; });
+    let tries = 0; await page.route('**/library/horse*', (r) => (tries++ ? r.continue() : r.abort())); await page.route('**/library/{tree,grass,day,rock}*', (r) => r.fulfill({ status: 404, body: '' })); await page.route('**/library/bush*', (r) => r.fulfill({ body: 'broken' }));
+    { const r = await page.evaluate((code) => once(code, 2), WALK_LIB); assert.equal(r.ok, true, r.error); } assert.equal(tries, 2, 'asked once more');
+    for (const code of [PROOF.jungle[0], PROOF.product[0]]) assert.equal((await page.evaluate((code) => once(code), code)).ok, true);
+    const scene = (body, update = '') => `function build(THREE,w,h,LIB){const scene=new THREE.Scene(),camera=new THREE.PerspectiveCamera(50,w/h,0.1,100);camera.position.set(0,1.5,6);${body};return{scene,camera,update(t){${update}}}}`;
+    const odd = await page.evaluate(async (cases) => Object.fromEntries(await Promise.all(Object.entries(cases).map(async ([k, c]) => [k, await once(c, 1)]))), {
+      wrong: scene("LIB.environment(scene,'mars');const m=LIB.model('spaceship');scene.add(m);scene.add(new THREE.Mesh(new THREE.BoxGeometry(),LIB.material('cheese')))", "m.animate('fly',t);m.roll(t)"),
+      short: scene("LIB.environment(scene);const m=LIB.model('person',{height:2});scene.add(m,LIB.copies('car',[[1,2],[3,-4]]),LIB.copies('person',[{x:2,z:0}]))", "m.animate('run',t,3)"),
+      clone: scene("scene.add(new THREE.Mesh(new THREE.BoxGeometry(),LIB.material('wood').clone()))"),
+      three: scene("LIB.environment(scene,'night');for(let i=1;i<3;i++)scene.add(LIB.model(`car_${i}`))"),
+      network: scene("LIB.environment(scene,'day');fetch('/library/x')"), store: scene("LIB.environment(scene,'day');caches.open('x')"),
+    });
+    for (const k of ['wrong', 'short', 'clone', 'three']) assert.equal(odd[k].ok, true, k + ': ' + odd[k].error); assert.match(odd.network.error, /fetch is not/); assert.match(odd.store.error, /undefined/);
+    await page.close();
+  }),
   async sandbox() {
     const { page, requests } = await sandboxPage();
     // 2D first: it must not even ask for Three.js.
