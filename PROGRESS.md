@@ -1,4 +1,42 @@
-## 2027-01-01, second round: the hidden library (branch `feat/3d-library`, the newest). Continue here
+## 2027-01-02: 3D chosen by the AI, 3D that does not fail, a picture while waiting (branch `feat/3d-library`, the newest). Continue here
+
+**Confirmed by the owner with real AI:** the hidden library is a big success. Even a backup AI made a beautiful car in a jungle and a tree with a beehive.
+
+- **The AI chooses the style.** Real things and places become 3D, also when nobody writes "3D". Logos, icons, charts, diagrams, titles and everything called cartoon, drawing,
+  flat or sketch stay flat. The user's words win. "Make it a cartoon" and "make it look real" switch later. Wrong spelling is understood. If the planner forgets the style, the route
+  fills it in (`styleOf`). A browser without 3D gets a flat drawing instead of an error, unless the user wrote "3D".
+- **3D does not fail any more**, in this order:
+  1. The library helpers accept natural mistakes: `copies(...).forEach`, arguments in another order, a light without a scene, other names. What makes no sense does nothing.
+  2. Code that adds to earlier values is played from the beginning in steps of 1/60 second (`pose` in `threeSandbox.ts`). Every moment has one picture in preview, export and after reopening.
+     The film is built again when the time goes back. A repeating movement that was written this way may jump where it starts again.
+  3. A statement with an error is left out, the rest of the scene is shown (`threeSoften.ts`, parser acorn 8.15.0, MIT, in `public/vendor`, fetched only for code with an error). The saved code does not
+     change. One AI call then tries to bring the part back; it is used only if the comparison prefers it.
+  4. Still nothing: a second repair with both errors, then a fresh start with another free model. At most 4 writer calls in a row, no new one with less than 90 seconds left, everything ends after 7 minutes.
+  5. A busy computer: a scene that loads too slowly is tried again instead of staying black. Found by running three browsers at once.
+- **Faster start.** A backup is asked after 15 seconds of silence (before 30 to 60). Busy AIs are remembered for 10 minutes, used-up ones for an hour, also after a reload (`resting.ts`; drawing, planner,
+  AI Director). At most two writers at once while one is silent. "Its drawings can be simpler" is gone.
+- **While the AI works**, soft glowing pixels in 3 to 5 colours that the planner chose move over the preview, get finer and dissolve into the first real picture (`making.ts`, `MakingPicture.tsx`). Plain words, no
+  percentage. 10 pictures a second, 1 to 5 ms each; nothing runs while the page is hidden; one still picture with reduced motion. For a change it lies see-through over the old picture. Only in Simple view.
+- **Look.** Haze starts at 60 m and ends at 500 m (before 31 and 260). The writers are told: clear air, the ground such a place really has, everything the request names near, uncovered and easy to
+  see. Older library drawings get the thinner haze too. New pictures in [docs/library](docs/library/README.md).
+- **Bug at 0:00.** At the end only the clock went back, nothing drew the first picture. Seen every time with the old code in a new test, fixed. Also: Play after a jump from the end goes on from there.
+
+Tests, fake replies only, $0, no live AI call: 356 unit tests, `tsc`; all sections of `simple-view` (new: `making`, `end`), `ai-three` (new: `forgive` with 29 scenes, `steps`), `ai-animate`, `ai-generated-canvas`, `design`, and
+`play, library` of `ai-preview-speed` (27 to 32 pictures per second). They did not all run again after the very last change (loading again on a busy computer): after it ran `sandbox, nowebgl, steps, animal, prompt` of `ai-three`,
+`making, end, busy, titles` of `simple-view`, `video, specks, change` of `ai-animate`, and `errors, stacking, authoring` of `ai-generated-canvas`.
+With two browsers at once, the export in `steps` once took longer than the 100 s the test waits; alone it takes 23 s. `making` now counts whole pictures (before: layers, up to two per picture).
+Two test limits changed: `specks` allows 70 (measured 40 to 57 with the same export code, old encoder settings 87 to 103), and the 3D comparison of preview and export accepts the neighbouring picture,
+because a mouse click on the time bar is not exact. The tests ran on a separate test server with a fake database, because the owner's server was off after a restart of the computer.
+
+**Not tested:** real AI for everything above, `npm run build`, other browsers, phones, `editor-bugs`.
+
+**Next steps:**
+1. With real AI, in Simple view: "a tree with honey bee home and a snake in tree" (must be 3D, the snake easy to see), then "make it a cartoon", then "make it look real". A logo must stay flat.
+2. Watch how often the main AI is left after 15 seconds. If it is usually only a little late: `START_WITHIN_MS` in `animateJob.ts`.
+3. If the style is chosen wrongly: `"dimension"` in `PLANNER_RULES`. If things are hidden or the ground is wrong: `CRAFT_3D` and `libraryPrompt.ts`.
+4. With the dev server stopped: `npm run build`.
+
+## 2027-01-01, second round: the hidden library (branch `feat/3d-library`)
 
 **Confirmed by the owner with real AI** (branch `feat/3d`): the jungle plays at 29 pictures per second (before 9), full-length movement and titles work.
 New problem they found: quality depends on which AI answers. The main AI made a beautiful jungle, a backup a box car in an empty dark forest.

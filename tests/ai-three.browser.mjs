@@ -93,10 +93,11 @@ async function inEditor(name, code, launched = browser) {
   const wait = again.waitForEvent('download', { timeout: 100000 }), begun = Date.now(); await again.getByRole('button', { name: 'Export', exact: true }).click();
   const file = `${out}/${name}.mp4`; await (await wait).saveAs(file); const seconds = (Date.now() - begun) / 1000;
   await again.getByRole('button', { name: 'Close', exact: true }).click();
-  const frames = TIMES.map((t) => exported(file, t)), gaps = [];
+  // A click on the time bar is not exact to the picture, so the neighbours count too.
+  const frames = TIMES.map((t) => exported(file, t)), beside = TIMES.map((t, i) => [frames[i], exported(file, t - 1 / 30), exported(file, t + 1 / 30)]), gaps = [];
   for (const [i, t] of TIMES.entries()) {
     await seek(again, t); let gap;
-    await until(async () => { const now = await small(again); gap = now ? apart(now, frames[i]) : 99; return gap < 2.5 || gap; }, `${name}: preview and export at ${t} s`, 15000);
+    await until(async () => { const now = await small(again); if (again.errors.length) console.log(name, again.errors.splice(0)); gap = now ? Math.min(...beside[i].map((f) => apart(now, f))) : 99; return gap < 2.5 || gap; }, `${name}: preview and export at ${t} s`, 15000);
     gaps.push(+gap.toFixed(2)); if (i === 1) await again.screenshot({ path: `${out}/${name}-editor.png` });
   }
   const moved = apart(frames[0], frames[1]); assert.ok(moved > 2 * Math.max(...gaps), `the video moves (${moved})`);

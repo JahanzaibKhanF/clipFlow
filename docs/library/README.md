@@ -8,6 +8,8 @@ Licenses: [LICENSES.md](LICENSES.md).
 Left with the library, right the same scene without it: same layout, camera and movement. **Written by hand, not by an AI.**
 The right side shows what simple shapes look like; a strong AI can do better than that without the library.
 
+Since 2027-01-02 the haze of an outdoor place is thin by default (from 60 m to 500 m); the jungle picture shows that.
+
 ![A car in a jungle](jungle.jpg)
 ![An animal walking](animal.jpg)
 ![A product on a table](product.jpg)

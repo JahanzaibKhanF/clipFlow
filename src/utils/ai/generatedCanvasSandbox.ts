@@ -361,7 +361,9 @@ export class GeneratedCanvasSandbox {
     if (!this.three) { if (this.iframe) this.removeIframe(); this.three = three; }
     this.threeCode = code; this.crashes = 0; this.soft = undefined;
     const quiet = this.reported; this.reported = true;
-    const first = await this.call({ cmd: "load", code, lib, library, seconds: onceSeconds(code) });
+    let first = await this.call({ cmd: "load", code, lib, library, seconds: onceSeconds(code) });
+    // Too slow once can be a busy computer and not the code: one more try costs less than a repair by the AI.
+    if (!first.ok && first.killed && this.iframe && this.life === life) first = await this.reload();
     if (first.ok || first.killed || first.unavailable || this.life !== life) { this.report("load", first, quiet, life); return first; }
     const guarded = await this.guard(life);
     if (!guarded?.ok) this.report("load", first, quiet, life);

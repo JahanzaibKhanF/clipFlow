@@ -52,6 +52,7 @@ export default function CompositorCanvas({ width, height, onTimeUpdate, onEngine
     loadedCode: string | null;
     loading: boolean;
     three: boolean;
+    /** Times this code was too slow to load. */ slow: number;
   }
   const gcCacheRef = useRef<Map<string, GcEntry>>(new Map());
   const framesRef = useRef<PreviewFrames | null>(null);
@@ -66,10 +67,27 @@ export default function CompositorCanvas({ width, height, onTimeUpdate, onEngine
     return (gc && framesRef.current?.get(frameLayer(gc), timeRef.current, isPlaying())) ?? null;
   };
 
+  /** Loads what the layer has now. Ends only when that is loaded, cannot run, or the layer is gone. */
+  const openCode = (id: string, entry: GcEntry) => {
+    const gc = generatedCanvasesRef.current.find((g) => g.id === id); if (!gc || gcCacheRef.current.get(id) !== entry) { entry.loading = false; return; }
+    entry.loading = true;
+    void entry.sandbox.load(gc.code).then((r) => {
+      if (gcCacheRef.current.get(id) !== entry) return;
+      entry.loading = false; entry.loadedCode = r.ok ? gc.code : null; entry.three = isThreeCode(gc.code);
+      // 3D cannot run in this browser: say so once; the layer keeps its placeholder.
+      if (!r.ok && r.unavailable) toast.error(r.error, { toastId: "no-3d", autoClose: 8000 });
+      // Changed while the old code was loading.
+      if (generatedCanvasesRef.current.find((g) => g.id === id)?.code !== gc.code) { entry.slow = 0; openCode(id, entry); return; }
+      // A very busy computer: try again later instead of staying black until the page is reloaded.
+      if (!r.ok && r.killed && entry.slow++ < 3) { entry.loading = true; setTimeout(() => openCode(id, entry), 2000 * entry.slow); }
+    });
+  };
+
   // Create/dispose one sandbox per generated-canvas layer id as the list changes;
   // reload a sandbox's code if the layer's own `code` field changed (e.g. a refine
   // round applied after the layer was already on the timeline).
   useEffect(() => {
+    generatedCanvasesRef.current = generatedCanvasesDetails; // this effect runs before the one that keeps it current
     const cache = gcCacheRef.current;
     const liveIds = new Set(generatedCanvasesDetails.map(g => g.id));
     for (const [id, entry] of cache) {
@@ -81,18 +99,10 @@ export default function CompositorCanvas({ width, height, onTimeUpdate, onEngine
     for (const gc of generatedCanvasesDetails) {
       let entry = cache.get(gc.id);
       if (!entry) {
-        entry = { sandbox: createLayerSandbox(gc), loadedCode: null, loading: false, three: false };
+        entry = { sandbox: createLayerSandbox(gc), loadedCode: null, loading: false, three: false, slow: 0 };
         cache.set(gc.id, entry);
       }
-      if (entry.loadedCode !== gc.code && !entry.loading) {
-        entry.loading = true;
-        entry.sandbox.load(gc.code).then((r) => {
-          entry!.loading = false;
-          entry!.loadedCode = r.ok ? gc.code : null; entry!.three = isThreeCode(gc.code);
-          // 3D cannot run in this browser: say so once; the layer keeps its placeholder.
-          if (!r.ok && r.unavailable) toast.error(r.error, { toastId: "no-3d", autoClose: 8000 });
-        });
-      }
+      if (entry.loadedCode !== gc.code && !entry.loading) { entry.slow = 0; openCode(gc.id, entry); }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [generatedCanvasesDetails.map(g => `${g.id}:${g.code}:${g.width}:${g.height}`).join("|")]);
