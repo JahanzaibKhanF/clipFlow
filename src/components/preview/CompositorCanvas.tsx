@@ -11,8 +11,9 @@ import { toast } from "react-toastify";
 import { useAppDetailsContext } from "../../context/useAppContext";
 import { CanvasEngine } from "../../utils/CanvasEngine";
 import { compositeFrame } from "../../utils/compositeFrame";
-import { createLayerSandbox, renderLayerFrame, type GeneratedCanvasSandbox } from "../../utils/ai/generatedCanvasSandbox";
-import { GeneratedCanvasBitmapCache } from "../../utils/ai/generatedCanvasBitmapCache";
+import { createLayerSandbox, isThreeCode, type GeneratedCanvasSandbox } from "../../utils/ai/generatedCanvasSandbox";
+import { PreviewFrames, type PreviewLayer } from "../../utils/ai/previewFrames";
+import type { GeneratedCanvasDetails } from "../../types/types";
 import { useKeepProjectPicture } from "../../hooks/useProjectPictures";
 import { loopPhase } from "@/app/experiments/graphics-agent/loop";
 
@@ -44,21 +45,26 @@ export default function CompositorCanvas({ width, height, onTimeUpdate, onEngine
   // compositeFrame() is fully synchronous (same constraint video drawables already
   // have — see getVideoDrawable below), but the sandbox renders a frame
   // asynchronously (it's a postMessage round trip to a Worker inside an opaque-
-  // origin iframe). So — same shape as the video pool — a background loop
-  // (independent of the main rAF-driven draw loop) keeps re-rendering each active
-  // layer's sandbox into a cached ImageBitmap that compositeFrame reads
-  // synchronously; drawFrame() is kicked again once a fresh bitmap lands so the
-  // canvas doesn't wait for the next playhead-driven repaint to pick it up.
+  // origin iframe). So PreviewFrames draws frames ahead and keeps them, and compositeFrame
+  // reads the best one synchronously. Its rules (sizes, memory, pause) are in previewFrames.ts.
   interface GcEntry {
     sandbox: GeneratedCanvasSandbox;
     loadedCode: string | null;
     loading: boolean;
-    rendering: boolean;
+    three: boolean;
   }
   const gcCacheRef = useRef<Map<string, GcEntry>>(new Map());
-  const gcBitmapsRef = useRef(new GeneratedCanvasBitmapCache());
-
-  const getGeneratedFrame = (id: string): ImageBitmap | null => gcBitmapsRef.current.get(id);
+  const framesRef = useRef<PreviewFrames | null>(null);
+  const isPlaying = () => engineRef.current?.getState() === "playing";
+  const frameLayer = (gc: GeneratedCanvasDetails): PreviewLayer => {
+    const entry = gcCacheRef.current.get(gc.id), pass = gc.periodSeconds ?? 3;
+    return { id: gc.id, code: gc.code, width: gc.width, height: gc.height, start: gc.startTime, end: gc.endTime, pass, repeats: true,
+      local: (t) => loopPhase(t * 1000, gc.startTime * 1000, pass), three: !!entry?.three, ready: !!entry && entry.loadedCode === gc.code };
+  };
+  const getGeneratedFrame = (id: string): ImageBitmap | null => {
+    const gc = generatedCanvasesRef.current.find((g) => g.id === id);
+    return (gc && framesRef.current?.get(frameLayer(gc), timeRef.current, isPlaying())) ?? null;
+  };
 
   // Create/dispose one sandbox per generated-canvas layer id as the list changes;
   // reload a sandbox's code if the layer's own `code` field changed (e.g. a refine
@@ -69,21 +75,20 @@ export default function CompositorCanvas({ width, height, onTimeUpdate, onEngine
     for (const [id, entry] of cache) {
       if (!liveIds.has(id)) {
         entry.sandbox.dispose();
-        gcBitmapsRef.current.delete(id);
         cache.delete(id);
       }
     }
     for (const gc of generatedCanvasesDetails) {
       let entry = cache.get(gc.id);
       if (!entry) {
-        entry = { sandbox: createLayerSandbox(gc), loadedCode: null, loading: false, rendering: false };
+        entry = { sandbox: createLayerSandbox(gc), loadedCode: null, loading: false, three: false };
         cache.set(gc.id, entry);
       }
       if (entry.loadedCode !== gc.code && !entry.loading) {
         entry.loading = true;
         entry.sandbox.load(gc.code).then((r) => {
           entry!.loading = false;
-          entry!.loadedCode = r.ok ? gc.code : null;
+          entry!.loadedCode = r.ok ? gc.code : null; entry!.three = isThreeCode(gc.code);
           // 3D cannot run in this browser: say so once; the layer keeps its placeholder.
           if (!r.ok && r.unavailable) toast.error(r.error, { toastId: "no-3d", autoClose: 8000 });
         });
@@ -92,38 +97,29 @@ export default function CompositorCanvas({ width, height, onTimeUpdate, onEngine
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [generatedCanvasesDetails.map(g => `${g.id}:${g.code}:${g.width}:${g.height}`).join("|")]);
 
-  // Dispose every sandbox and close every cached bitmap on unmount — no leaks.
-  useEffect(() => () => {
-    for (const entry of gcCacheRef.current.values()) entry.sandbox.dispose();
-    gcCacheRef.current.clear();
-    gcBitmapsRef.current.disposeAll();
-  }, []);
-
-  // Background render-refresh loop — not tied to the rAF draw loop (that one only
-  // re-fires on a video timeupdate/content change), so this layer's animation keeps
-  // advancing during playback AND while paused/scrubbing, same as a live preview.
+  // Frames are asked for when the last one is done (playing) and by a slow clock (everything else). The clock
+  // does nothing once the picture of this moment is there and enough frames are ready.
   useEffect(() => {
-    const interval = setInterval(() => {
-      for (const gc of generatedCanvasesRef.current) {
-        const entry = gcCacheRef.current.get(gc.id);
-        if (!entry || entry.loadedCode !== gc.code || entry.rendering) continue;
-        const t0 = timeRef.current;
-        if (t0 < gc.startTime || t0 > gc.endTime) continue;
-        entry.rendering = true;
-        const localT = loopPhase(t0 * 1000, gc.startTime * 1000, gc.periodSeconds ?? 3);
-        renderLayerFrame(entry.sandbox, gc, localT).then((r) => {
-          entry.rendering = false;
-          if (r.ok && r.bmp) {
-            gcBitmapsRef.current.set(gc.id, r.bmp);
-            drawFrame();
-          } else if (!r.ok && r.unavailable) { entry.loadedCode = null; toast.error(r.error, { toastId: "no-3d", autoClose: 8000 }); }
-          // On failure/timeout, deliberately keep the last-good bitmap (or the
-          // placeholder, if there never was one) rather than clearing it — a single
-          // bad frame must never blank out an already-visible layer.
-        });
-      }
-    }, 120);
-    return () => clearInterval(interval);
+    let scale = 1, measured = 0;
+    const pump = () => {
+      if (document.hidden || !framesRef.current) return;
+      if (performance.now() - measured > 500) { measured = performance.now(); const shown = canvasRef.current?.getBoundingClientRect().width; if (shown && widthRef.current) scale = (shown * window.devicePixelRatio) / widthRef.current; }
+      framesRef.current.pump(generatedCanvasesRef.current.map(frameLayer), timeRef.current, isPlaying(), scale);
+    };
+    framesRef.current = new PreviewFrames({
+      render: (id, t, width, height) => gcCacheRef.current.get(id)?.sandbox.render(t, width, height) ?? Promise.resolve({ ok: false, error: "" }),
+      // While playing, the engine paints every frame anyway.
+      onPicture: () => { if (!isPlaying()) drawFrame(); },
+      onDone: () => { if (isPlaying()) pump(); },
+      onUnavailable: (id, error) => { const entry = gcCacheRef.current.get(id); if (entry) entry.loadedCode = null; toast.error(error, { toastId: "no-3d", autoClose: 8000 }); },
+    });
+    const clock = setInterval(pump, 33);
+    return () => {
+      clearInterval(clock); framesRef.current?.dispose(); framesRef.current = null;
+      // Dispose every sandbox as well: no leaks.
+      for (const entry of gcCacheRef.current.values()) entry.sandbox.dispose();
+      gcCacheRef.current.clear();
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
