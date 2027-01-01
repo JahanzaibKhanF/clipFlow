@@ -8,7 +8,7 @@ import { ownBgPublicIds } from "@/lib/bgRemovedAssets";
 // paid tier — for now this is just a soft, clearly-explained limit rather
 // than a real billing gate. Also surfaced to the UI via the GET below so the
 // profile menu can show "2 / 3 projects".
-const FREE_PROJECT_LIMIT = 3;
+const FREE_PROJECT_LIMIT = Number(process.env.PROJECT_LIMIT) || 3;
 
 // GET /api/projects — list the current user's saved projects, most
 // recently updated first. Used to populate a "Recent projects" list.
