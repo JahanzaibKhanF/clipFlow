@@ -4,6 +4,7 @@
  * step is passed in, so the rules can be tested with fake replies. Used by app/experiments/graphics-agent.
  */
 import { isFreeGemini } from "./geminiFree";
+import { onceSeconds } from "./generatedCanvasSandbox";
 
 export type Problem = { part: string; wrong: string; fix: string };
 /** `loose`: parts that are detached, floating or in the wrong place. */
@@ -72,8 +73,9 @@ export function readChanges(before: string, count: number): string[] {
   const said = [...before.matchAll(/^\W*CHANGED\s*#?(\d+)\W*[:.)-]\W*(.+)$/gim)];
   return Array.from({ length: count }, (_, i) => text(said.find((m) => Number(m[1]) === i + 1)?.[2], 400));
 }
-/** Times of the frames to look at: evenly over one repeat of the movement (the writer's "// cycle: S"), around mid-loop. */
+/** Times of the frames to look at: evenly over one repeat of the movement (the writer's "// cycle: S"), around mid-loop. A movement that plays once is seen from its first to its last moment. */
 export function cycleTimes(code: string): number[] {
+  const once = onceSeconds(code); if (once) return Array.from({ length: FRAMES_PER_CYCLE }, (_, i) => (i * once) / (FRAMES_PER_CYCLE - 1));
   const said = Number(/\/\/\s*cycle:\s*(\d*\.?\d+)/i.exec(code)?.[1]), cycle = said >= 0.2 && said <= LOOP_SECONDS ? said : LOOP_SECONDS;
   return Array.from({ length: FRAMES_PER_CYCLE }, (_, i) => (LOOP_SECONDS - cycle) / 2 + (i * cycle) / FRAMES_PER_CYCLE);
 }

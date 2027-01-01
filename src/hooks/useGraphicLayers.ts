@@ -5,7 +5,7 @@ import { v4 as uuidv4 } from "uuid";
 import { useAppDetailsContext } from "../context/useAppContext";
 import type { AnimateDrawing } from "../utils/ai/animateJob";
 import { fitToComposition } from "../utils/ai/generatedCanvasHandoff";
-import { AUTHOR_HEIGHT, AUTHOR_WIDTH } from "../utils/ai/generatedCanvasSandbox";
+import { AUTHOR_HEIGHT, AUTHOR_WIDTH, onceSeconds } from "../utils/ai/generatedCanvasSandbox";
 import { LOOP_SECONDS } from "../utils/ai/graphicsLoop";
 import { allLayerZs, frontmostZ } from "../utils/zStack";
 
@@ -22,14 +22,23 @@ export function useGraphicLayers() {
   const add = useCallback((d: Pick<AnimateDrawing, "code" | "prompt" | "seconds">, at: number, zIndex?: number) => {
     const a = latest.current, { width, height } = a.containerDimenions, id = uuidv4(), startTime = Math.max(0, at), endTime = startTime + d.seconds;
     a.setGeneratedCanvasesDetails((prev) => [...prev, {
-      ...fitToComposition({ id, code: d.code, prompt: d.prompt, periodSeconds: LOOP_SECONDS, authorWidth: AUTHOR_WIDTH, authorHeight: AUTHOR_HEIGHT, x: 0, y: 0, width: AUTHOR_WIDTH, height: AUTHOR_HEIGHT, opacity: 1, startTime, endTime, animation: "none" }, width, height),
+      ...fitToComposition({ id, code: d.code, prompt: d.prompt, periodSeconds: onceSeconds(d.code) ?? LOOP_SECONDS, authorWidth: AUTHOR_WIDTH, authorHeight: AUTHOR_HEIGHT, x: 0, y: 0, width: AUTHOR_WIDTH, height: AUTHOR_HEIGHT, opacity: 1, startTime, endTime, animation: "none" }, width, height),
       zIndex: zIndex ?? frontmostZ(allLayerZs(a)),
     }]);
     a.setTotalTime((prev) => Math.max(prev, endTime));
     select(id); return { id, startTime };
   }, [select]);
-  const redraw = useCallback((id: string, code: string, prompt: string) => {
-    latest.current.setGeneratedCanvasesDetails((prev) => prev.map((g) => (g.id === id ? { ...g, code, prompt } : g)));
+  /** `seconds`: also a new length on the timeline. */
+  const redraw = useCallback((id: string, code: string, prompt: string, seconds?: number) => {
+    const a = latest.current, old = a.generatedCanvasesDetails.find((g) => g.id === id), once = onceSeconds(code);
+    a.setGeneratedCanvasesDetails((prev) => prev.map((g) => {
+      if (g.id !== id) return g;
+      const next = { ...g, code, prompt, ...(seconds ? { endTime: g.startTime + seconds } : {}) };
+      // Another length of the movement: nothing is cut off its beginning any more.
+      if (once !== onceSeconds(g.code)) { next.periodSeconds = once ?? LOOP_SECONDS; delete next.movementStart; }
+      return next;
+    }));
+    if (old && seconds) a.setTotalTime((prev) => Math.max(prev, old.startTime + seconds));
     select(id);
   }, [select]);
   /** New timing or size (1 stays as it is, around its own middle). */

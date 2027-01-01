@@ -1,8 +1,8 @@
 import { createProvider, selection, publicError, ProviderError } from '../../../../../src/server/ai/providers';
 import { noteDailyLimit, takeFreeSlot } from '../../../../../src/server/ai/geminiQuota';
 import { FIXES_PER_ROUND, readChanges, readGood, readProblems } from '../../../../../src/utils/ai/graphicsLoop';
-import { isThreeCode } from '../../../../../src/utils/ai/generatedCanvasSandbox';
-import { CODE_FORMAT_3D, CODE_RULES_3D, CRAFT_3D, SIGNATURE_3D, mustBeThree, MAX_CHANGE, MAX_CODE, MAX_IMAGE_B64, HELPERS_DESCRIPTION, CODE_RULES, CODE_FORMAT, MAX_LOOK_IMAGES, WRITER_MAX_CHARS, extractCode, freeOnly, readEffort, withProgress, writerClock, writerSettings, writerTimeout } from '../shared';
+import { isThreeCode, onceSeconds } from '../../../../../src/utils/ai/generatedCanvasSandbox';
+import { markOnce, readOnce, timed, CODE_FORMAT_3D, CODE_RULES_3D, CRAFT_3D, SIGNATURE_3D, mustBeThree, MAX_CHANGE, MAX_CODE, MAX_IMAGE_B64, HELPERS_DESCRIPTION, CODE_RULES, CODE_FORMAT, MAX_LOOK_IMAGES, WRITER_MAX_CHARS, extractCode, freeOnly, readEffort, withProgress, writerClock, writerSettings, writerTimeout } from '../shared';
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
@@ -97,6 +97,8 @@ export const POST = withProgress(async (request, live) => {
     const problems = (readProblems(parsedBody.problems) ?? []).slice(0, FIXES_PER_ROUND), good = readGood(parsedBody.good);
     const change = typeof parsedBody.change === 'string' ? parsedBody.change.trim() : '', textOnly = !!runError || !!change || problems.length > 0;
     const wasThree = typeof parsedBody.code === 'string' && isThreeCode(parsedBody.code), three = wasThree || parsedBody.dimension === '3d';
+    // How long the movement is: as before, unless the request says something else.
+    const wasOnce = typeof parsedBody.code === 'string' ? onceSeconds(parsedBody.code) : undefined, once = (readOnce(parsedBody.once) ?? wasOnce) || undefined;
     if (change.length > MAX_CHANGE) throw new ProviderError('input', `Describe the change in at most ${MAX_CHANGE} characters.`, 400);
     image = parsedBody.image; imageWidth = parsedBody.imageWidth; imageHeight = parsedBody.imageHeight;
     if (typeof prompt !== 'string' || !prompt.trim() || prompt.length > 1000 || typeof model !== 'string' || model.length > 200) throw new ProviderError('input', 'Enter a prompt and select an available model.', 400);
@@ -116,13 +118,13 @@ export const POST = withProgress(async (request, live) => {
     client = createProvider(chosen.provider, signal);
     await client.validate(chosen.model);
 
-    const task = `Original request: ${prompt}\n\nCurrent code:\n${code}\n\n${[change && `Change the user wants now: ${change}`, runError && `The code did not run. Error: ${runError}`, good.length && `GOOD, must stay as it is:\n${good.map((g) => `- ${g}`).join('\n')}`, problems.length && `Problems to solve:\n${problems.map((p, i) => `${i + 1}. ${p.part}: ${p.wrong} Fix: ${p.fix}`).join('\n')}`].filter(Boolean).join('\n\n')}`;
+    const task = `Original request: ${prompt}\n\nCurrent code:\n${markOnce(code)}\n\n${[change && `Change the user wants now: ${change}`, textOnly && once !== wasOnce && (once ? `The movement must now play once from a beginning to an end, over ${once} seconds. The current code ${wasOnce ? `plays once over ${wasOnce} seconds` : 'repeats every 3 seconds'}: plan its movement anew for the new length.` : `The movement must now repeat every 3 seconds without a visible seam. The current code plays once over ${wasOnce} seconds: plan its movement anew.`), runError && `The code did not run. Error: ${runError}`, good.length && `GOOD, must stay as it is:\n${good.map((g) => `- ${g}`).join('\n')}`, problems.length && `Problems to solve:\n${problems.map((p, i) => `${i + 1}. ${p.part}: ${p.wrong} Fix: ${p.fix}`).join('\n')}`].filter(Boolean).join('\n\n')}`;
     const attempt = async () => {
       await takeFreeSlot(chosen.provider, chosen.model, live.signal);
       apiCalls++; clock!.sent();
       const response = client!.generate(textOnly ? {
         model: chosen.model, ...writerSettings(chosen.provider, readEffort(parsedBody.effort)), onProgress: clock!.onProgress,
-        messages: [{ role: 'system', content: change && !runError ? (wasThree ? CHANGE_3D : three ? TO_3D : CHANGE_SYSTEM) : three ? FIX_3D : FIX_SYSTEM }, { role: 'user', content: frames.length ? [{ type: 'text', text: task }, ...frames.map((url) => ({ type: 'image_url' as const, image_url: { url } }))] : task }],
+        messages: [{ role: 'system', content: timed(change && !runError ? (wasThree ? CHANGE_3D : three ? TO_3D : CHANGE_SYSTEM) : three ? FIX_3D : FIX_SYSTEM, once) }, { role: 'user', content: frames.length ? [{ type: 'text', text: task }, ...frames.map((url) => ({ type: 'image_url' as const, image_url: { url } }))] : task }],
       } : {
         model: chosen.model,
         messages: [
@@ -167,7 +169,7 @@ export const POST = withProgress(async (request, live) => {
 
     const debugImage = debugImageInfo(image, imageWidth, imageHeight);
     return Response.json({
-      critique, satisfied, code: nextCode, ...(changes ? { changes } : {}), apiCalls, diagnostics: {
+      critique, satisfied, code: textOnly ? markOnce(nextCode, once) : nextCode, ...(changes ? { changes } : {}), apiCalls, diagnostics: {
         provider: chosen.provider, model: chosen.model, retried,
         promptChars: SYSTEM.length + prompt.length,
         ...result.usage, ...clock.times(), totalMs: performance.now() - started,

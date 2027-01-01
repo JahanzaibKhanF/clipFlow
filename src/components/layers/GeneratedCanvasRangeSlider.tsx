@@ -11,6 +11,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { useAppDetailsContext } from "../../context/useAppContext";
 import { formatVideoDuration } from "../../utils/formatVideoDuration";
 import { computeAdjacentZ } from "../../utils/zStack";
+import { onceSeconds } from "../../utils/ai/generatedCanvasSandbox";
 
 const MIN_WIDTH_PERCENT = 1;
 
@@ -54,9 +55,9 @@ export default function GeneratedCanvasRangeSlider({ onlyIds }: { onlyIds?: stri
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [selectedGcId, localGcs, setGeneratedCanvasesDetails]);
 
-  const updateGcTime = (id: string, newStart: number, newEnd: number, zIndex?: number) => {
+  const updateGcTime = (id: string, newStart: number, newEnd: number, zIndex?: number, movementStart?: number) => {
     const updated = localGcs.map(g => g.id === id
-      ? { ...g, startTime: Math.max(0, Math.min(newStart, totalTime)), endTime: Math.max(0, Math.min(newEnd, totalTime)), ...(zIndex !== undefined ? { zIndex } : {}) }
+      ? { ...g, startTime: Math.max(0, Math.min(newStart, totalTime)), endTime: Math.max(0, Math.min(newEnd, totalTime)), ...(zIndex !== undefined ? { zIndex } : {}), ...(movementStart !== undefined ? { movementStart } : {}) }
       : g);
     setLocalGcs(updated); setGeneratedCanvasesDetails(updated);
   };
@@ -104,7 +105,8 @@ export default function GeneratedCanvasRangeSlider({ onlyIds }: { onlyIds?: stri
       else if (dragType === "resize-left") { s += dt; if (end - s < (MIN_WIDTH_PERCENT / 100) * totalTime) return; }
       else if (dragType === "resize-right") { end += dt; if (end - s < (MIN_WIDTH_PERCENT / 100) * totalTime) return; }
       if (s < 0 || end > totalTime || end <= s) return;
-      updateGcTime(gcId, s, end, curZ);
+      // A movement that plays once is cut at its beginning, like a video; what stays visible does not shift.
+      updateGcTime(gcId, s, end, curZ, dragType === "resize-left" && onceSeconds(orig.code) ? (orig.movementStart ?? 0) + s - orig.startTime : undefined);
     };
     const onMouseUp = () => { document.removeEventListener("pointermove", onMouseMove); document.removeEventListener("pointerup", onMouseUp); };
     document.addEventListener("pointermove", onMouseMove);

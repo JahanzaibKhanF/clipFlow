@@ -114,8 +114,8 @@ function snapshot() {
   });
   return out;
 }
-function checkRepeats() {
-  pose(0.7); const a = snapshot(); pose(1.9); pose(2.6); pose(0.7); const b = snapshot();
+function checkRepeats(k) { // k: 1 for a movement of 3 seconds
+  pose(0.7 * k); const a = snapshot(); pose(1.9 * k); pose(2.6 * k); pose(0.7 * k); const b = snapshot();
   if (a.length !== b.length || a.some((v, i) => Math.abs(v - b[i]) > 1e-4 * Math.max(1, Math.abs(v)))) throw new Error('update(t) must set everything from t alone: calling it again with the same t gave another picture. Do not add to earlier values and do not create or remove objects in update.');
 }
 function free() {
@@ -136,7 +136,7 @@ self.onmessage = (ev) => {
       if (!made || !made.scene || !made.scene.isScene) throw new Error('build must return { scene, camera, update } with a THREE.Scene');
       if (!made.camera || !made.camera.isCamera) throw new Error('build must return a camera (THREE.PerspectiveCamera or THREE.OrthographicCamera)');
       if (typeof made.update !== 'function') throw new Error('build must return update(t)');
-      check(made.scene); checkRepeats(); paint(0, 64, 36);
+      check(made.scene); checkRepeats((m.seconds || 3) / 3); paint(0, 64, 36);
       gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4)); // waits for the GPU, so slow scenes meet the time limit here
       post({ id: m.id, ok: true });
     } catch (e) { free(); fail(m.id, e); }

@@ -1,7 +1,7 @@
 // Shared by both /api/ai/graphics-agent and /api/ai/graphics-agent/refine, so their
 // system prompts and limits stay in sync rather than drifting apart.
 import { ProviderError } from '../../../../src/server/ai/providers';
-import { isThreeCode } from '../../../../src/utils/ai/generatedCanvasSandbox';
+import { isThreeCode, onceLength, markOnce } from '../../../../src/utils/ai/generatedCanvasSandbox';
 import { FREE_WRITERS, isFreeModel } from '../../../../src/utils/ai/graphicsLoop';
 
 export const MAX_CODE = 60000;
@@ -79,6 +79,29 @@ export const NO_BACKGROUND_3D = 'IMPORTANT, this overrides anything above about 
 export const CODE_FORMAT_3D = 'Write as much code as a good scene needs; do not shorten it. Put the complete source in ONE ```js code block with the top-level function build, whose first parameter is named THREE; your own helper functions may stand next to it and get THREE passed in. Its first line must be the comment "// cycle: S", where S is how many seconds one full repeat of the main movement takes (3 if it repeats once per loop, as for a camera that goes around once).';
 
 export const CODE_FORMAT = 'Write as much code as a good drawing needs; do not shorten it. You may define your own helper functions and constants next to draw. Order, because the drawing is previewed while you write: shared constants first; then draw, which paints the background and calls one helper per part; then those helpers as top-level function declarations (never inside draw), in the order in which they paint. Put the complete source in ONE ```js code block. Its first line must be the comment "// cycle: S", where S is how many seconds one full repeat of the subject\'s own main movement takes (3 if it repeats once per loop).';
+
+/**
+ * The instructions above describe a movement that repeats every 3 seconds. For one that plays once, exactly those
+ * sentences are exchanged; everything else stays word for word.
+ */
+const PLAYS_ONCE = (s: number): [string, string][] => [
+  ['looping every 3 seconds (0 <= t < 3)', `from 0 to ${s}: the animation plays ONCE over these ${s} seconds and does not repeat`],
+  ['The scene is shown as a video that loops every 3 seconds.', `The scene is shown as one continuous take of ${s} seconds that plays ONCE and does not repeat.`],
+  [', looping every 3 seconds', `, playing once over ${s} seconds without repeating`],
+  ['8 in time order over one repeat of the movement', '8 in time order from the beginning to the end of the movement'],
+  ['Repeat the cycle a whole number of times per loop.', `The movement as a whole has a beginning, a middle and an end: decide what happens at which second and use all ${s} seconds. Only small movements inside it repeat.`],
+  ['The animation must loop seamlessly: draw(ctx,0,w,h) and draw(ctx,3,w,h) must look identical.', `t = 0 is the beginning and t = ${s} the end. Nothing may jump or start again in between, and the last picture must be one that can stay on the screen.`],
+  ['0 <= t < 3, and only', `0 <= t <= ${s}, and only`],
+  ['- The movement loops seamlessly: update(0) and update(3) must give the same picture. Build every movement from whole repeats of Math.PI * 2 * t / 3.', `- The movement plays once: t = 0 is the beginning, t = ${s} the end, and it does not return to its beginning. Plan it in seconds, use all ${s} of them, and let one part flow into the next without a jump, for example with THREE.MathUtils.smoothstep. Small movements inside it may repeat at their own speed. The last picture must be one that can stay on the screen. What moves through the scene must have scenery around it for the whole way.`],
+  ['it moves on one smooth closed path at an even or gently changing speed', `it makes one smooth journey from a beginning to an end over the ${s} seconds, easing between its parts instead of jumping`],
+  [' (3 if it repeats once per loop, as for a camera that goes around once)', ` (${s} if it happens only once)`],
+  [' (3 if it repeats once per loop)', ` (${s} if it happens only once)`],
+  ['keep a whole number of repeats per loop', `keep the whole movement ${s} seconds long`],
+];
+export const timed = (text: string, once?: number) => (once ? PLAYS_ONCE(once).reduce((all, [from, to]) => all.replaceAll(from, to), text) : text);
+/** `once` of a request: seconds, 0 for "repeat again", or undefined when it says nothing about it. */
+export const readOnce = (v: unknown): number | undefined => (v === 0 ? 0 : onceLength(v));
+export { markOnce };
 
 /** Gemini is approved for its free tier only, so a model that is not on the free list is refused before any call. */
 export function freeOnly(provider: string, model: string, strict = false) {

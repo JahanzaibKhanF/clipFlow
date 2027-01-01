@@ -13,6 +13,7 @@ import { animateJob } from "../utils/ai/animateBrowser";
 import { createAssistant, entriesToSave, readEntries, type Assistant, type StepResult } from "../utils/ai/assistantJob";
 import { MAX_PLAN_LAYERS, instructionFor, type AssistantLayer, type AssistantStep, type LayerKind } from "../utils/ai/assistantPlan";
 import { loadRequests, saveRequests } from "../utils/projectLocalStore";
+import { onceLength, onceSeconds } from "../utils/ai/generatedCanvasSandbox";
 import { dropStart, retypeStart } from "../utils/startDraft";
 import { besideLayer } from "../utils/ai/layerBox";
 import { behindTitlesZ } from "../utils/zStack";
@@ -21,6 +22,11 @@ import { behindTitlesZ } from "../utils/zStack";
 const OWN_UNDO_STEP_MS = 700;
 const short = (s: string) => { const line = s.replace(/\s+/g, " ").trim(); return line.length > 40 ? `${line.slice(0, 39)}…` : line; };
 
+/** What to know when a movement that plays once does not fill its layer exactly. */
+const fits = (code: string, seconds: number, cut = 0) => {
+  const once = onceSeconds(code); if (!once || Math.abs(seconds - (once - cut)) < 0.15) return "";
+  return seconds > once - cut ? `The movement takes ${+(once - cut).toFixed(1)} seconds. After that its last picture stays.` : "The end of the movement is cut off. Ask for a faster movement to see all of it.";
+};
 /** The layers of the project with names a user recognises. */
 function layersOf(app: AppContextType): AssistantLayer[] {
   const rows = (kind: LayerKind, list: { id: string }[], selected: string | null, name: (l: any, n: number) => string, from = "startTime", to = "endTime"): AssistantLayer[] =>
@@ -56,9 +62,10 @@ function useAssistantJob(initialPrompt?: string, initialFiles?: PickedMediaFile[
     }
     const show = (at: number) => { engineRef.current.seekTo(at); engineRef.current.play(); };
     if (step.kind === "adjust") {
-      const id = step.layerId!, change = appRef.current.upcomingChange();
+      const id = step.layerId!, change = appRef.current.upcomingChange(), old = appRef.current.generatedCanvasesDetails.find((g) => g.id === id);
       if (step.doing === "remove") layers.remove(id); else layers.adjust(id, step);
-      return settled({ layers: [id], change });
+      const g = old && step.seconds ? old : undefined;
+      return settled({ layers: [id], change, note: g ? fits(g.code, step.seconds!, g.movementStart) : "" });
     }
     if (animateJob.get().busy) throw new Error("A drawing is already being made. Wait until it is ready, then press Try again.");
     signal.addEventListener("abort", animateJob.cancel, { once: true });
@@ -74,20 +81,23 @@ function useAssistantJob(initialPrompt?: string, initialFiles?: PickedMediaFile[
           show(added.startTime);
         };
         const stop = animateJob.subscribe(() => { if (animateJob.get().busy && animateJob.get().run) add(); });
-        try { await animateJob.make(step.prompt, "fast", step.seconds, step.background, step.dimension); } finally { stop(); }
+        try { await animateJob.make(step.prompt, "fast", step.seconds, step.background, step.dimension, step.movement ? onceLength(step.seconds) : undefined); } finally { stop(); }
         const { error, notice } = animateJob.get(), final = shown(); add();
         if (!added) throw new Error(error || "The drawing was stopped.");
         // Stopped during the repair: the drawing is there, so the step is done.
         if (!signal.aborted && final && final.code !== added.code) appRef.current.mendDrawing(added.id, added.code, final.code);
-        return await settled({ layers: [added.id], note: signal.aborted ? "" : notice, change: added.change });
+        return await settled({ layers: [added.id], note: signal.aborted ? "" : [notice, fits(added.code, step.seconds)].filter(Boolean).join(" "), change: added.change });
       }
       const layer = appRef.current.generatedCanvasesDetails.find((g) => g.id === step.layerId)!;
-      await animateJob.change({ id: layer.id, code: layer.code, prompt: layer.prompt, seconds: layer.endTime - layer.startTime }, step.text, step.kind === "change" ? step.dimension : undefined);
+      const now = onceSeconds(layer.code), moves = step.kind === "change" ? step.movement : undefined, length = layer.endTime - layer.startTime;
+      // Only said when it changes: a movement that plays once keeps its length otherwise.
+      const once = moves === "loop" ? (now ? 0 : undefined) : moves === "once" || (now && step.seconds) ? onceLength(step.seconds ?? now ?? length) : undefined;
+      await animateJob.change({ id: layer.id, code: layer.code, prompt: layer.prompt, seconds: layer.endTime - layer.startTime }, step.text, step.kind === "change" ? step.dimension : undefined, once);
       const { change, error } = animateJob.get();
       if (signal.aborted || !change?.drawing) throw new Error(error || "The drawing was stopped.");
       animateJob.closeChange();
       if (!appRef.current.generatedCanvasesDetails.some((g) => g.id === layer.id)) throw new Error("The drawing was stopped. It is no longer in the video.");
-      const number = appRef.current.upcomingChange(); layers.redraw(layer.id, change.drawing.code, change.drawing.prompt); show(layer.startTime);
+      const number = appRef.current.upcomingChange(); layers.redraw(layer.id, change.drawing.code, change.drawing.prompt, once && step.seconds ? step.seconds : undefined); show(layer.startTime);
       // The check says so when the change is hard to see or when something else changed too.
       return await settled({ layers: [layer.id], change: number, note: change.verdict?.startsWith("The change is visible and the rest is the same") ? "" : change.verdict });
     } finally { signal.removeEventListener("abort", animateJob.cancel); }

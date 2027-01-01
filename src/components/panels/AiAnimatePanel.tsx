@@ -9,7 +9,7 @@ import type { AnimateBackground, AnimateDetail, AnimateDrawing, AnimateMode, Ani
 import { useRoomForWork } from "../../hooks/useProjectRoom";
 import { roughCode } from "../../utils/ai/roughCode";
 import { LOOP_SECONDS } from "../../utils/ai/graphicsLoop";
-import { AUTHOR_HEIGHT, AUTHOR_WIDTH, GeneratedCanvasSandbox } from "../../utils/ai/generatedCanvasSandbox";
+import { AUTHOR_HEIGHT, AUTHOR_WIDTH, GeneratedCanvasSandbox, onceLength, onceSeconds } from "../../utils/ai/generatedCanvasSandbox";
 import { useGraphicLayers } from "../../hooks/useGraphicLayers";
 import { PanelShell, PanelHeader, PanelBody } from "../ui/Panel";
 import Segmented from "../ui/Segmented";
@@ -22,6 +22,9 @@ const field = "w-full rounded-lg border border-studio-border bg-studio-raised px
 const Hint = ({ children }: { children: React.ReactNode }) => <p className="text-mini leading-snug text-ink-muted">{children}</p>;
 const clock = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 
+/** The moment to show. A movement that plays once rests a second on its last picture and begins again. */
+const moment = (once: number | undefined, start: number) => { const s = (performance.now() - start) / 1000; return once ? Math.min(once, s % (once + 1)) : s % LOOP_SECONDS; };
+
 /** Plays a drawing in its own sandbox. */
 function Preview({ code, label }: { code: string; label: string }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -32,7 +35,7 @@ function Preview({ code, label }: { code: string; label: string }) {
     void (async () => {
       let r = await sandbox.load(code); const start = performance.now();
       while (alive && r.ok) {
-        r = await sandbox.render(((performance.now() - start) / 1000) % LOOP_SECONDS);
+        r = await sandbox.render(moment(onceSeconds(code), start));
         const ctx = canvasRef.current?.getContext("2d");
         if (r.ok && r.bmp) { if (alive && ctx) { ctx.clearRect(0, 0, AUTHOR_WIDTH, AUTHOR_HEIGHT); ctx.drawImage(r.bmp, 0, 0); } r.bmp.close(); }
         await new Promise(requestAnimationFrame);
@@ -68,7 +71,7 @@ function RoughPreview({ reply, label }: { reply: string; label: string }) {
           }
         }
         if (running) {
-          const r = await sandbox.render(((performance.now() - start) / 1000) % LOOP_SECONDS), ctx = canvasRef.current?.getContext("2d");
+          const r = await sandbox.render(moment(animateJob.get().once, start)), ctx = canvasRef.current?.getContext("2d");
           if (r.ok && r.bmp) { if (alive && ctx) { ctx.clearRect(0, 0, AUTHOR_WIDTH, AUTHOR_HEIGHT); ctx.drawImage(r.bmp, 0, 0, AUTHOR_WIDTH, AUTHOR_HEIGHT); setVisible(true); } r.bmp.close(); } else running = false;
         }
         await new Promise((done) => setTimeout(done, running ? 33 : 200));
@@ -132,7 +135,7 @@ let draft = "";
 export default function AiAnimatePanel() {
   const app = useAppDetailsContext(), layers = useGraphicLayers();
   const job = useSyncExternalStore(animateJob.subscribe, animateJob.get, animateJob.get);
-  const [prompt, setPrompt] = useState(draft), [mode, setMode] = useState<AnimateMode>("fast"), [background, setBackground] = useState<AnimateBackground>("scene"), [seconds, setSeconds] = useState(6), [text, setText] = useState("");
+  const [prompt, setPrompt] = useState(draft), [mode, setMode] = useState<AnimateMode>("fast"), [background, setBackground] = useState<AnimateBackground>("scene"), [seconds, setSeconds] = useState(6), [once, setOnce] = useState(false), [text, setText] = useState("");
   const [now, setNow] = useState(() => Date.now()), [added, setAdded] = useState(""), [comparing, setComparing] = useState(false);
   useEffect(() => { draft = prompt; }, [prompt]);
   useEffect(() => {
@@ -172,13 +175,20 @@ export default function AiAnimatePanel() {
           <Hint>The graphic stays as it is until you accept the new version.</Hint>
         </form>}
 
-        {!change && <form className="space-y-2.5" onSubmit={(e) => { e.preventDefault(); if (prompt.trim() && !job.busy) { setAdded(""); void room().then((go) => { if (go) void animateJob.make(prompt.trim(), mode, seconds, background); }); } }}>
+        {!change && <form className="space-y-2.5" onSubmit={(e) => { e.preventDefault(); if (prompt.trim() && !job.busy) { setAdded(""); void room().then((go) => { if (go) void animateJob.make(prompt.trim(), mode, seconds, background, undefined, once ? onceLength(seconds) : undefined); }); } }}>
           <label htmlFor="animate-prompt" className="text-xs font-semibold text-ink-primary">What should be animated?</label>
           <textarea id="animate-prompt" className={`${field} min-h-[84px] resize-y`} maxLength={1000} disabled={job.busy} value={prompt} onChange={(e) => setPrompt(e.target.value)} placeholder="Describe the subject and how it moves" />
           <div className="flex items-center justify-between gap-2">
             <label htmlFor="animate-seconds" className="text-meta font-semibold text-ink-muted">Duration</label>
             <select id="animate-seconds" className="rounded-lg border border-studio-border bg-studio-raised px-2 py-1 text-xs text-ink-primary" disabled={job.busy} value={seconds} onChange={(e) => setSeconds(Number(e.target.value))}>
               {DURATIONS.map((s) => <option key={s} value={s}>{s} seconds</option>)}
+            </select>
+          </div>
+          <div className="flex items-center justify-between gap-2">
+            <label htmlFor="animate-movement" className="text-meta font-semibold text-ink-muted">Movement</label>
+            <select id="animate-movement" className="min-w-0 rounded-lg border border-studio-border bg-studio-raised px-2 py-1 text-xs text-ink-primary" disabled={job.busy} value={once ? "once" : "loop"} onChange={(e) => setOnce(e.target.value === "once")}>
+              <option value="loop">Repeats</option>
+              <option value="once">Plays once</option>
             </select>
           </div>
           <div className="flex items-center justify-between gap-2">
@@ -189,7 +199,7 @@ export default function AiAnimatePanel() {
             </select>
           </div>
           <Segmented<AnimateMode> value={mode} onChange={(m) => { if (!job.busy) setMode(m); }} options={[{ value: "fast", label: "Fast" }, { value: "best", label: "Best" }]} />
-          <Hint>{mode === "fast" ? `One drawing, ${animateJob.usual()}.` : `Three drawings at the same time, ${animateJob.usual()}. You choose; the AI goes on improving its favourite until you press Cancel.`} The movement repeats every {LOOP_SECONDS} seconds.</Hint>
+          <Hint>{mode === "fast" ? `One drawing, ${animateJob.usual()}.` : `Three drawings at the same time, ${animateJob.usual()}. You choose; the AI goes on improving its favourite until you press Cancel.`} {once ? `One movement from beginning to end, over ${seconds} seconds.` : `The movement repeats every ${LOOP_SECONDS} seconds.`}</Hint>
           {!job.busy && <Button type="submit" variant="primary" className="w-full" icon={<Sparkles size={14} />} disabled={!prompt.trim()}>Create animation</Button>}
         </form>}
 

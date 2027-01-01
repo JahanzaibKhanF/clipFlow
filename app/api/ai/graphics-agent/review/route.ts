@@ -1,7 +1,7 @@
 import { createProvider, selection, publicError, ProviderError } from '../../../../../src/server/ai/providers';
 import { noteDailyLimit, takeFreeSlot } from '../../../../../src/server/ai/geminiQuota';
 import { FIXES_PER_ROUND, readBlind, readGood, readProblems, readRanking } from '../../../../../src/utils/ai/graphicsLoop';
-import { MAX_CHANGE, MAX_IMAGE_B64, MAX_LOOK_IMAGES, freeOnly, localOnly, parseJsonObject } from '../shared';
+import { MAX_CHANGE, MAX_IMAGE_B64, MAX_LOOK_IMAGES, freeOnly, localOnly, parseJsonObject, readOnce } from '../shared';
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
@@ -9,6 +9,7 @@ export const dynamic = 'force-dynamic';
 // writes code. One provider call per request, no retry here (the loop owns the call budget).
 // GENERAL guidance only: no subject-specific content.
 const LOOK = 'A drawing is shown as 9 images: 8 frames in time order, evenly spaced over ONE repeat of its own movement, then one full-size frame. It is a short looping animation; the subject may also travel, which looks small within one repeat. Compare neighbouring frames to understand how each part moves.';
+const LOOK_ONCE = (s: number) => `A drawing is shown as 9 images: 8 frames in time order, evenly spread from the beginning to the end of a movement that plays ONCE for ${s} seconds, then one full-size frame from the middle. About ${Math.round(s / 0.7) / 10} seconds lie between two frames, so things may move or look very different from one to the next, and the last frame does not have to look like the first: neither is a fault. Compare neighbouring frames to understand what happens.`;
 const ONLY_JSON = 'Return ONLY compact JSON, no other text:';
 const PROMPTS = {
   // Never told what was requested, so a drawing cannot pass just because the answer is known.
@@ -29,7 +30,7 @@ export async function POST(request: Request) {
   try {
     const body = await request.text();
     if (body.length > 12_000_000) throw new ProviderError('input', 'Request too large.', 413);
-    const { mode, reviewer, sets, prompt, blind, tried, change, background, dimension } = JSON.parse(body) as { mode: keyof typeof PROMPTS; reviewer: unknown; sets: string[][]; prompt?: unknown; blind?: Record<string, unknown>; tried?: unknown; change?: unknown; background?: unknown; dimension?: unknown };
+    const { mode, reviewer, sets, prompt, blind, tried, change, background, dimension, once: length } = JSON.parse(body) as { once?: unknown; mode: keyof typeof PROMPTS; reviewer: unknown; sets: string[][]; prompt?: unknown; blind?: Record<string, unknown>; tried?: unknown; change?: unknown; background?: unknown; dimension?: unknown };
     if (!Object.prototype.hasOwnProperty.call(PROMPTS, mode)) throw new ProviderError('input', 'Unknown review mode.', 400);
     const chosen = selection(typeof reviewer === 'string' ? reviewer : '');
     freeOnly(chosen.provider, chosen.model, true); picked = chosen;
@@ -37,12 +38,13 @@ export async function POST(request: Request) {
     if (mode !== 'blind' && (typeof prompt !== 'string' || !prompt.trim() || prompt.length > 1000)) throw new ProviderError('input', 'Missing the original request.', 400);
     if (mode === 'change' && (typeof change !== 'string' || !change.trim() || change.length > MAX_CHANGE)) throw new ProviderError('input', 'Missing the requested change.', 400);
 
+    const once = readOnce(length), asked = once ? PROMPTS[mode].replace(LOOK, LOOK_ONCE(once)) : PROMPTS[mode];
     client = createProvider(chosen.provider, AbortSignal.any([request.signal, AbortSignal.timeout(180000 + 61000)]));
     await client.validate(chosen.model);
     const seen = mode === 'review' ? readBlind(blind ?? {}) : null, skip = mode === 'review' ? readProblems(tried) ?? [] : [];
     const parts: ({ type: 'text'; text: string } | { type: 'image_url'; image_url: { url: string } })[] = [
       // A blind check never carries the request, even if a caller sends it.
-      { type: 'text', text: PROMPTS[mode] + (background === 'none' ? '\n\nThe drawing is made to lie over a video, so it has no background on purpose. The plain grey behind it is not part of it; never count a missing background, ground or shadow as a problem.' : '') + (dimension === '3d' ? THREE_NOTE : '') + (mode === 'blind' ? '' : `\n\nRequest: ${prompt}`)
+      { type: 'text', text: asked + (background === 'none' ? '\n\nThe drawing is made to lie over a video, so it has no background on purpose. The plain grey behind it is not part of it; never count a missing background, ground or shadow as a problem.' : '') + (dimension === '3d' ? THREE_NOTE : '') + (mode === 'blind' ? '' : `\n\nRequest: ${prompt}`)
         + (mode === 'change' ? `\n\nChange the user asked for: ${change}` : '')
         + (seen ? `\n\nBefore knowing the request, you described the same drawing as: ${JSON.stringify(seen)}` : '')
         + (skip.length ? `\n\nThese repairs were tried and did not make it better. Do not list them again; choose different problems:\n${skip.map((p) => `- ${p.part}: ${p.wrong}`).join('\n')}` : '') },

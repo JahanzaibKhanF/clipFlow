@@ -11,11 +11,10 @@ import { toast } from "react-toastify";
 import { useAppDetailsContext } from "../../context/useAppContext";
 import { CanvasEngine } from "../../utils/CanvasEngine";
 import { compositeFrame } from "../../utils/compositeFrame";
-import { createLayerSandbox, isThreeCode, type GeneratedCanvasSandbox } from "../../utils/ai/generatedCanvasSandbox";
+import { createLayerSandbox, isThreeCode, layerTime, onceSeconds, passSeconds, type GeneratedCanvasSandbox } from "../../utils/ai/generatedCanvasSandbox";
 import { PreviewFrames, type PreviewLayer } from "../../utils/ai/previewFrames";
 import type { GeneratedCanvasDetails } from "../../types/types";
 import { useKeepProjectPicture } from "../../hooks/useProjectPictures";
-import { loopPhase } from "@/app/experiments/graphics-agent/loop";
 
 interface Props {
   width: number;
@@ -57,9 +56,9 @@ export default function CompositorCanvas({ width, height, onTimeUpdate, onEngine
   const framesRef = useRef<PreviewFrames | null>(null);
   const isPlaying = () => engineRef.current?.getState() === "playing";
   const frameLayer = (gc: GeneratedCanvasDetails): PreviewLayer => {
-    const entry = gcCacheRef.current.get(gc.id), pass = gc.periodSeconds ?? 3;
-    return { id: gc.id, code: gc.code, width: gc.width, height: gc.height, start: gc.startTime, end: gc.endTime, pass, repeats: true,
-      local: (t) => loopPhase(t * 1000, gc.startTime * 1000, pass), three: !!entry?.three, ready: !!entry && entry.loadedCode === gc.code };
+    const entry = gcCacheRef.current.get(gc.id);
+    return { id: gc.id, code: gc.code, width: gc.width, height: gc.height, start: gc.startTime, end: gc.endTime, pass: passSeconds(gc), repeats: !onceSeconds(gc.code),
+      local: (t) => layerTime(gc, t), three: !!entry?.three, ready: !!entry && entry.loadedCode === gc.code };
   };
   const getGeneratedFrame = (id: string): ImageBitmap | null => {
     const gc = generatedCanvasesRef.current.find((g) => g.id === id);

@@ -87,6 +87,36 @@ try {
     const page = await open({ host: base.replace('localhost', 'clipflow.test') }); await page.getByTitle('Shapes', { exact: true }).waitFor();
     assert.equal(await page.getByRole('button', { name: 'Simple', exact: true }).count(), 0); assert.equal(await box(page).count(), 0);
     await page.goto(base.replace('localhost', 'clipflow.test') + '/editor'); await page.getByText('Empty project').waitFor(); await sleep(500); assert.equal(await page.getByLabel('Describe your video').count(), 0, 'no prompt box on the start page');
+  }), section('once', async () => {
+    // A movement with a beginning and an end. Red says how far it is: 20 at the beginning, 220 at the end.
+    const page = await open(), { ai, store } = page, trip = (once) => `${once ? `// once: ${once}\n` : ''}function draw(ctx,t,w,h){ctx.fillStyle='rgb('+Math.round(20+200*t/${once || 3})+',60,90)';ctx.fillRect(0,0,w,h);}`;
+    const red = async () => +(await colour(page) ?? '-1').split(',')[0], sees = (want, what) => until(async () => { const r = await red(); return Math.abs(r - want) < 8 || r; }, what);
+    const seek = async (part) => { const b = await page.getByTitle('Seek', { exact: true }).boundingBox(); await page.mouse.click(b.x + b.width * part, b.y + b.height / 2); };
+    ai.drawing = (path, body) => (path === '' ? { json: { code: trip(body.once), apiCalls: 1 } } : path === '/refine' ? { json: { code: trip(body.once ?? 8), changes: ['x'], apiCalls: 1 } } : undefined);
+    ai.plan = () => ({ steps: [{ kind: 'draw', what: 'the trip', text: 'a camera that flies in and then turns', movement: 'once', seconds: 8 }] });
+    await say(page, 'a camera that flies in and then turns'); await page.getByText('Drew the trip').waitFor(); assert.deepEqual(ai.calls.map((c) => c.body.once), [8, 8], 'writer and reviewer know the length');
+    await until(() => graphics(page).length === 1 || graphics(page), 'saved'); const g = graphics(page)[0]; assert.deepEqual([g.startTime, g.endTime, g.periodSeconds], [0, 8, 8]);
+    for (const part of [0.25, 0.5, 0.9]) { await seek(part); await sees(20 + 200 * part, `at ${part} of the trip`); }
+    // The exported video shows the same one movement.
+    const wait = page.waitForEvent('download', { timeout: 90000 }); await page.getByRole('button', { name: 'Export', exact: true }).click(); await (await wait).saveAs(`${out}/once.mp4`); await page.getByRole('button', { name: 'Close' }).click();
+    const px = (t) => execFileSync('ffmpeg', ['-v', 'error', '-ss', String(t), '-i', `${out}/once.mp4`, '-frames:v', '1', '-vf', 'scale=1:1', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'])[0];
+    for (const t of [0.5, 2, 4, 5, 7.5]) assert.ok(Math.abs(px(t) - (20 + 200 * t / 8)) < 12, `export at ${t}: ${px(t)}`);
+    // Shorter at the left cuts the beginning; at the right the end. The rest stays where it was.
+    await to(page, 'Advanced'); const row = page.locator('.video-generated-canvas'); await row.waitFor(); await sleep(500);
+    const pull = async (side, by) => { const b = await row.boundingBox(), x = side === 'left' ? b.x + 3 : b.x + b.width - 3; await page.mouse.move(x, b.y + b.height / 2); await page.mouse.down(); await page.mouse.move(x + by * b.width, b.y + b.height / 2, { steps: 6 }); await page.mouse.up(); };
+    await pull('left', 0.25); await until(() => Math.abs((graphics(page)[0].movementStart ?? 0) - 2) < 0.2 || graphics(page)[0], 'the beginning is cut');
+    const cut = graphics(page)[0]; assert.ok(Math.abs(cut.startTime - cut.movementStart) < 0.01); assert.equal(cut.endTime, 8);
+    await pull('right', -1 / 6); await until(() => Math.abs(graphics(page)[0].endTime - 7) < 0.2 || graphics(page)[0], 'the end is cut'); assert.equal(graphics(page)[0].movementStart, cut.movementStart);
+    await to(page, 'Simple'); await box(page).waitFor(); await seek(4 / graphics(page)[0].endTime); await sees(120, 'the middle has not shifted');
+    // A change keeps the length; "longer" holds the last picture and says so; "repeat" makes it a loop again.
+    const plan = (step) => { ai.plan = (b) => ({ steps: [{ what: 'the trip', text: 'do it', layer: b.layers[0].ref, ...step }] }); }; ai.calls.length = 0;
+    plan({ kind: 'change', doing: 'change' }); await say(page, 'bluer'); await page.getByText('Changed the trip').first().waitFor(); assert.ok(ai.calls[0].path === '/refine' && !('once' in ai.calls[0].body)); await until(() => Math.abs(graphics(page)[0].movementStart - cut.movementStart) < 0.01 || graphics(page)[0], 'the cut stays');
+    plan({ kind: 'edit', doing: 'move', seconds: 12 }); await say(page, '12 seconds long'); await page.getByText('After that its last picture stays.', { exact: false }).waitFor();
+    await until(() => graphics(page)[0].endTime > 13 || graphics(page)[0], 'longer'); await seek(0.95); await sees(220, 'the last picture stays');
+    plan({ kind: 'change', doing: 'change', movement: 'loop' }); ai.drawing = (path) => (path === '/refine' ? { json: { code: trip(), changes: ['x'], apiCalls: 1 } } : undefined); ai.calls.length = 0;
+    await say(page, 'let it repeat'); await until(() => (graphics(page)[0].periodSeconds === 3 && !('movementStart' in graphics(page)[0])) || graphics(page)[0], 'a loop again'); assert.equal(ai.calls[0].body.once, 0);
+    await to(page, 'Undo'); await until(() => graphics(page)[0].code.startsWith('// once: 8') || graphics(page)[0].code, 'one undo brings the trip back'); assert.ok(Math.abs(graphics(page)[0].movementStart - cut.movementStart) < 0.01);
+    await page.reload(); await box(page).waitFor(); await seek(0.95); await sees(220, 'the same after a reload'); assert.deepEqual(page.errors, []);
   }), section('phone', async () => {
     const page = await open({ device: devices['Pixel 7'] }); await box(page).waitFor(); const { width, height } = page.viewportSize();
     for (const what of [box(page), create(page), ...['Play', 'Undo', 'Export', 'Advanced'].map((name) => page.getByRole('button', { name, exact: true }))]) { const b = await what.boundingBox(); assert.ok(b.x >= 0 && b.x + b.width <= width && b.y >= 0 && b.y + b.height <= height, 'everything fits on the screen'); }
@@ -218,7 +248,7 @@ try {
     ai.plan = () => ({ steps: [{ kind: 'draw', what: 'the dot', text: 'a dot', background: 'none' }] }); await say(page, 'a dot'); await page.getByText('Drew the dot').waitFor(); ai.plan = plan('drawing'); const dot = await put('a box behind the dot', 2), d = graphics(page)[0];
     // Painted: x 240 to 400 and y 170 to 270 of 640x360, twice as large here.
     assert.ok(dot.x < 482 && dot.x > 420 && dot.x + dot.width > 798 && dot.x + dot.width < 860 && dot.y < 342 && dot.y > 280 && dot.y + dot.height > 538 && dot.y + dot.height < 600, JSON.stringify(dot)); assert.ok(dot.zIndex > d.zIndex); assert.ok(dot.zIndex > texts(page)[0].zIndex);
-    await shows(page, BOX, 'y 40 is not the box').then(() => assert.fail('the box does not cover the top'), () => {}); assert.ok(near(await colour(page, Math.round(dot.x + 6), Math.round(dot.y + 6)), BOX), 'the box is seen around the dot'); await until(async () => near(await colour(page, 640, 440), RED) || colour(page, 640, 440), 'the dot is in front of the box'); await page.screenshot({ path: `${out}/beside.png` });
+    await shows(page, BOX, 'y 40 is not the box').then(() => assert.fail('the box does not cover the top'), () => {}); await until(async () => { const c = await colour(page, Math.round(dot.x + 6), Math.round(dot.y + 6)); return near(c, BOX) || c; }, 'the box is seen around the dot'); await until(async () => near(await colour(page, 640, 440), RED) || colour(page, 640, 440), 'the dot is in front of the box'); await page.screenshot({ path: `${out}/beside.png` });
     // Behind and in front of a picture, and one Undo each.
     await pick(page, [await media('pic.png', '-f', 'lavfi', '-i', 'color=c=0x20a040:s=300x200', '-frames:v', '1')]); await until(() => store.json.images.length === 1 || store.json.images.length, 'picture'); const i = store.json.images[0], left = Math.round(i.imageX), top = Math.round(i.imageY), w = i.width * i.scaleX;
     ai.plan = plan('image'); const frame = await put('a box behind the picture', 3); assert.ok(frame.zIndex > i.zIndex && frame.zIndex < d.zIndex, 'between the picture and what was behind it'); await until(async () => near(await colour(page, left - 6, top + 40), BOX) || colour(page, left - 6, top + 40), 'a border around the picture'); assert.ok(near(await colour(page, left + 20, top + 20), '32,160,64'));

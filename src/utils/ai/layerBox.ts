@@ -1,7 +1,7 @@
 /** Where a layer can really be seen, in canvas pixels. A drawing or a cut-out picture is often much smaller than its frame. */
 import type { AppContextType } from "../../types/types";
 import { measureTextBlock, measureTextInk } from "../measureText";
-import { AUTHOR_HEIGHT, AUTHOR_WIDTH, GeneratedCanvasSandbox } from "./generatedCanvasSandbox";
+import { AUTHOR_HEIGHT, AUTHOR_WIDTH, GeneratedCanvasSandbox, onceSeconds } from "./generatedCanvasSandbox";
 import { LOOP_SECONDS } from "./graphicsLoop";
 import { COVERED, coversAll, type Beside, type Rect } from "./placeBeside";
 
@@ -21,11 +21,11 @@ const small = () => Object.assign(document.createElement("canvas"), { width: W, 
 
 /** Everything the drawing touches while it moves. */
 async function drawnPart(code: string, width: number, height: number, frame: Rect, signal: AbortSignal) {
-  const sandbox = new GeneratedCanvasSandbox(width, height), seen = nothing(), ctx = small();
+  const sandbox = new GeneratedCanvasSandbox(width, height), seen = nothing(), ctx = small(), once = onceSeconds(code);
   try {
     if (!(await sandbox.load(code)).ok) return { box: frame, full: false };
     for (let i = 0; i < FRAMES && !signal.aborted; i++) {
-      const r = await sandbox.render((i * LOOP_SECONDS) / FRAMES, W, H);
+      const r = await sandbox.render(once ? (i * once) / (FRAMES - 1) : (i * LOOP_SECONDS) / FRAMES, W, H);
       if (!r.ok || !r.bmp) return { box: frame, full: false };
       ctx.clearRect(0, 0, W, H); ctx.drawImage(r.bmp, 0, 0, W, H); r.bmp.close(); painted(ctx, seen);
     }

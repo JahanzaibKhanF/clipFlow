@@ -1,5 +1,5 @@
 /** The browser side of an AI Animate job: requests, pictures from the sandbox, and drawings that survive a reload. */
-import { AUTHOR_HEIGHT, AUTHOR_WIDTH, GeneratedCanvasSandbox } from "./generatedCanvasSandbox";
+import { AUTHOR_HEIGHT, AUTHOR_WIDTH, GeneratedCanvasSandbox, onceSeconds } from "./generatedCanvasSandbox";
 import { createAnimateJob, type AnimateFrames } from "./animateJob";
 import { loadDrawings, removeDrawing, saveDrawing } from "./animateStore";
 import { LOOP_SECONDS, cycleTimes } from "./graphicsLoop";
@@ -11,8 +11,8 @@ async function render(code: string): Promise<{ frames: AnimateFrames } | { error
   try {
     const loaded = await sandbox.load(code);
     if (!loaded.ok) return { error: loaded.error, unavailable: loaded.unavailable };
-    const look: string[] = []; let thumb = "", filled = true;
-    for (const [t, scale] of [...cycleTimes(code).map((time) => [time, 1]), [LOOP_SECONDS / 2, 2]]) {
+    const look: string[] = [], once = onceSeconds(code); let thumb = "", filled = true;
+    for (const [t, scale] of [...cycleTimes(code).map((time) => [time, 1]), [(once ?? LOOP_SECONDS) / 2, 2]]) {
       const canvas = Object.assign(document.createElement("canvas"), { width: AUTHOR_WIDTH * scale, height: AUTHOR_HEIGHT * scale }), ctx = canvas.getContext("2d")!;
       const r = await sandbox.render(t, canvas.width, canvas.height);
       if (!r.ok) return { error: r.error, unavailable: r.unavailable };
@@ -32,7 +32,7 @@ async function render(code: string): Promise<{ frames: AnimateFrames } | { error
         small.getContext("2d")!.drawImage(canvas, 0, 0, 240, 135); thumb = small.toDataURL("image/jpeg", 0.8);
       }
     }
-    return { frames: { look, thumb, filled } };
+    return { frames: { look, thumb, filled, ...(once ? { once } : {}) } };
   } finally { sandbox.dispose(); }
 }
 

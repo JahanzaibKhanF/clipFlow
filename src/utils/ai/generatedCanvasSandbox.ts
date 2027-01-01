@@ -34,6 +34,35 @@ export const AUTHOR_HEIGHT = 360;
 /** True for a 3D drawing. Comments are ignored; the code itself is the only mark, so saved layers need no new field. */
 export const isThreeCode = (code: string) => /\bfunction\s+build\s*\(\s*THREE\b/.test(code.replace(/\/\*[\s\S]*?\*\/|^\s*\/\/.*$/gm, ""));
 
+/**
+ * How long a movement takes. Most drawings repeat every 3 seconds (`periodSeconds` of the layer). One that has a
+ * beginning and an end plays once, and its first line says for how many seconds: "// once: 8". The server writes that
+ * line (`markOnce`), never the AI, so sandbox, review, preview, export and a later change all read the same length.
+ */
+export const ONCE = { min: 3, max: 12, usual: 8 };
+export function onceSeconds(code: string): number | undefined {
+  const said = Number(/^\s*\/\/ once: (\d+(?:\.\d+)?)[ \t]*(?:\r?\n|$)/.exec(code)?.[1]);
+  return said >= ONCE.min && said <= ONCE.max ? said : undefined;
+}
+/** A length this can have, or undefined when it is no number. */
+export const onceLength = (v: unknown): number | undefined => (typeof v === "number" && Number.isFinite(v) ? Math.round(Math.min(ONCE.max, Math.max(ONCE.min, v)) * 10) / 10 : undefined);
+/** The code with its mark, or without any. */
+export const markOnce = (code: string, seconds?: number): string => (seconds ? `// once: ${seconds}\n` : "") + code.replace(/^(?:\s*\/\/ once:[^\n]*(?:\n|$))+/, "");
+
+type Timed = Pick<GeneratedCanvasDetails, "code" | "startTime" | "periodSeconds" | "movementStart">;
+/** Seconds until the movement repeats or ends. */
+export const passSeconds = (gc: Timed) => onceSeconds(gc.code) ?? gc.periodSeconds ?? 3;
+/**
+ * The drawing's own time at a moment of the video, for preview and export. A movement that plays once is cut like a
+ * video when its layer is made shorter; before its beginning and after its end the first and the last picture stay.
+ */
+export function layerTime(gc: Timed, t: number): number {
+  const elapsed = (t * 1000 - gc.startTime * 1000) / 1000, once = onceSeconds(gc.code);
+  if (once) return Math.min(once, Math.max(0, elapsed + (gc.movementStart ?? 0)));
+  const period = gc.periodSeconds ?? 3, phase = elapsed % period;
+  return phase < 0 ? phase + period : phase;
+}
+
 export const HELPERS_SRC = `
 function phase(t, period) { period = period || 1; var p = t % period; if (p < 0) p += period; return p / period; }
 function fillEllipse(ctx, cx, cy, rx, ry, rotation) {
@@ -190,7 +219,7 @@ export function buildIframeSrcDoc(width: number, height: number, three?: { worke
       // 3D code gets a new worker each time: nothing of the last scene stays in memory.
       if (m.lib && used) sb.kill('Replaced by newer code');
       used = true;
-      sb.call({ cmd: 'load', code: m.code, lib: m.lib, w: W, h: H }).then(function (r) {
+      sb.call({ cmd: 'load', code: m.code, lib: m.lib, seconds: m.seconds, w: W, h: H }).then(function (r) {
         window.parent.postMessage({ rid: m.rid, ok: r.ok, error: r.error, killed: !!r.killed, unavailable: !!r.unavailable }, '*');
       });
     } else if (m.cmd === 'render') {
@@ -211,7 +240,7 @@ export function buildIframeSrcDoc(width: number, height: number, three?: { worke
 
 export type SandboxResult = { ok: true; bmp?: ImageBitmap } | { ok: false; error: string; killed: boolean; /** 3D cannot run here at all; the code is not to blame. */ unavailable?: boolean };
 
-type SandboxCommand = { cmd: "load"; code: string; lib?: string } | { cmd: "render"; t: number; ow?: number; oh?: number };
+type SandboxCommand = { cmd: "load"; code: string; lib?: string; /** 3D: length of the movement. */ seconds?: number } | { cmd: "render"; t: number; ow?: number; oh?: number };
 
 // Longest output edge the worker will rasterize; a larger layer is upscaled from this.
 const MAX_OUTPUT_EDGE = 4096;
@@ -322,7 +351,7 @@ export class GeneratedCanvasSandbox {
     if (this.life !== life) return { ok: false, error: "Sandbox disposed", killed: true };
     if (!this.three) { if (this.iframe) this.removeIframe(); this.three = three; }
     this.threeCode = code; this.crashes = 0;
-    return this.call({ cmd: "load", code, lib });
+    return this.call({ cmd: "load", code, lib, seconds: onceSeconds(code) });
   }
   /** Renders one frame (authoring w, h), rasterized at outWidth x outHeight. */
   async render(t: number, outWidth = this.width, outHeight = this.height): Promise<SandboxResult> {
@@ -338,7 +367,7 @@ export class GeneratedCanvasSandbox {
     if (first.ok) { this.crashes = 0; return first; }
     if (!(first.killed || first.unavailable) || this.life !== life) return first;
     this.crashes++; this.slow = !first.unavailable;
-    const again = await this.call({ cmd: "load", code: this.threeCode, lib: await three.threeSource() });
+    const again = await this.call({ cmd: "load", code: this.threeCode, lib: await three.threeSource(), seconds: onceSeconds(this.threeCode) });
     if (!again.ok) return again;
     const second = await this.call(frame);
     if (second.ok) this.crashes = 0; else if (this.life === life) { this.crashes++; this.slow = !second.unavailable; }

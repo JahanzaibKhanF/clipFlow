@@ -269,6 +269,8 @@ export interface GeneratedCanvasDetails {
   code: string;
   prompt?: string;
   periodSeconds?: number;
+  /** Only for a movement that plays once ("// once: 8" in `code`): how many seconds of it are cut off at the beginning. Negative: its first picture is held that long. */
+  movementStart?: number;
   /** Canvas size `code` was written for and is always called with, whatever size the
    *  layer is drawn at. Absent on older layers: 640x360 (see generatedCanvasSandbox.ts). */
   authorWidth?: number;

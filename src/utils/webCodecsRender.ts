@@ -36,9 +36,8 @@ import {
 import { pickVideoEncoderConfig, pickAudioEncoderConfig, PickedVideoConfig, PickedAudioConfig } from "./videoCodecSelect";
 import { mapOutputElapsedToSourceTime, totalSourceConsumed } from "./speedRamp";
 import { Input, ALL_FORMATS, BlobSource, CanvasSink } from "mediabunny";
-import { createLayerSandbox, renderLayerFrame, type GeneratedCanvasSandbox } from "./ai/generatedCanvasSandbox";
+import { layerTime, createLayerSandbox, renderLayerFrame, type GeneratedCanvasSandbox } from "./ai/generatedCanvasSandbox";
 import { GeneratedCanvasBitmapCache } from "./ai/generatedCanvasBitmapCache";
-import { loopPhase } from "@/app/experiments/graphics-agent/loop";
 
 export interface WebCodecsRenderParams {
   clips: ClipDetails[];
@@ -396,7 +395,7 @@ export async function renderWithWebCodecs(params: WebCodecsRenderParams): Promis
         .map(async (gc) => {
           const sandbox = gcSandboxes.get(gc.id);
           if (!sandbox) return;
-          const localT = loopPhase(t * 1000, gc.startTime * 1000, gc.periodSeconds ?? 3);
+          const localT = layerTime(gc, t);
           try {
             const r = await renderLayerFrame(sandbox, gc, localT);
             if (r.ok && r.bmp) gcBitmaps.set(gc.id, r.bmp);

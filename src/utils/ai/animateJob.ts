@@ -3,12 +3,12 @@
  * lives outside React, so it goes on while the user edits or opens another panel. No network or
  * DOM code here: both are passed in, so the rules can be tested with fake replies.
  */
-import { isThreeCode } from "./generatedCanvasSandbox";
+import { isThreeCode, onceSeconds } from "./generatedCanvasSandbox";
 import { sayLeft, sayUsual, secondsLeft, usual, type Effort, type WriteProgress, type WriteTime } from "./animateTimes";
 import { FREE_REVIEWERS, FREE_WRITERS, isFreeModel, runGraphicsLoop, type Blind, type Drawing, type LoopResult, type Problem, type Reply } from "./graphicsLoop";
 
 /** `look`: 8 frames over one repeat of the movement plus one full-size frame. `thumb`: one small picture. `filled`: nothing around the subject is transparent. */
-export type AnimateFrames = { look: string[]; thumb: string; filled?: boolean };
+export type AnimateFrames = { look: string[]; thumb: string; filled?: boolean; /** Length of a movement that plays once. */ once?: number };
 /** `none`: only the subject, to lie over the user's own video. */
 export type AnimateBackground = "scene" | "none";
 export type AnimateDrawing = { id: string; name: string; prompt: string; code: string; thumb: string; seconds: number; said?: string; createdAt?: number; /** Drawings of one "Best" run belong together. */ run?: string };
@@ -21,6 +21,7 @@ export type AnimateChange = { layerId: string; oldCode: string; oldThumb: string
 export type AnimateState = {
   busy: boolean; kind: "make" | "change"; mode?: AnimateMode; step: AnimateStep; label: string; startedAt: number; seconds: number;
   /** `best`: what the AI suggests. The choice is the user's: `picked`. `run`: the drawings of the latest run. */
+  /** The drawing being made plays once, for so many seconds. */ once?: number;
   drawings: AnimateDrawing[]; best?: string; picked?: string; run?: string; change?: AnimateChange; notice: string; error: string;
   /** Drawings being written right now, and what was asked of which model. */
   writing: WriteProgress[]; details: AnimateDetail[]; deleted?: AnimateDrawing;
@@ -164,7 +165,7 @@ export function createAnimateJob(ports: AnimatePorts) {
         return { ok: false, error: data.error ?? ERRORS[why], calls, stop: why === "daily" || why === "key", busy: why === "busy", slow: why === "slow" };
       }
     };
-    set({ busy: true, kind, step: "draw", label: "Planning…", startedAt, seconds: 0, notice: "", error: "", writing: [], details: [], deleted: undefined, change: undefined, ...(kind === "make" ? { best: undefined, picked: undefined, run: undefined } : {}) });
+    set({ busy: true, kind, step: "draw", label: "Planning…", startedAt, seconds: 0, notice: "", error: "", writing: [], details: [], deleted: undefined, change: undefined, once: undefined, ...(kind === "make" ? { best: undefined, picked: undefined, run: undefined } : {}) });
     try {
       const models = (await ports.models()).filter(isFreeModel);
       if (!FREE_WRITERS.some((m) => models.includes(m))) { set({ error: ERRORS.key }); return; }
@@ -214,13 +215,13 @@ export function createAnimateJob(ports: AnimatePorts) {
     usual: () => `${times.some((t) => t.effort === "medium") ? "usually" : "about"} ${sayUsual(usual("medium", times).seconds)}, longer when the free AI is busy`,
     left: (p: WriteProgress, at: number) => sayLeft(secondsLeft(p, times, at), p.stage),
 
-    make: (prompt: string, mode: AnimateMode, seconds: number, background: AnimateBackground = "scene", dimension?: "3d") => run("make", async ({ models, signal, ask, trouble }) => {
-      const kind = dimension ? { dimension } : {}, missing = dimension && await until(signal, ports.no3d?.() ?? Promise.resolve(""));
+    make: (prompt: string, mode: AnimateMode, seconds: number, background: AnimateBackground = "scene", dimension?: "3d", /** Plays once, over so many seconds, instead of repeating. */ once?: number) => run("make", async ({ models, signal, ask, trouble }) => {
+      const kind = { ...(dimension ? { dimension } : {}), ...(once ? { once } : {}) }, missing = dimension && await until(signal, ports.no3d?.() ?? Promise.resolve(""));
       if (missing) { set({ error: missing }); return; }
       if (signal.aborted) return;
       const id = `${now()}-${++runs}`, takes = mode === "best" ? 3 : 1, setup = options(models, signal), last = setup.writers[setup.writers.length - 1];
       const as = (name = "") => ({ name: name.replace("first", "Drawing").replace("fix", "Fix"), last, hurry: mode === "fast" });
-      chosen = false; set({ mode, run: id });
+      chosen = false; set({ mode, run: id, once });
       // A drawing that paints a backdrop although none was asked for gets one repair; after that it is kept as it is.
       const sentBack = new Set<string>(), stillFilled = new Set<string>();
       const renderFor = async (source: string, name: string) => {
@@ -262,8 +263,9 @@ export function createAnimateJob(ports: AnimatePorts) {
       else if (mode === "fast" && !result.final.blind) set({ notice: "The AI could not check this drawing. Look at it yourself." });
     }),
 
-    change: (layer: { id: string; code: string; prompt?: string; seconds: number }, text: string, dimension?: "3d") => run("change", async ({ models, signal, ask, trouble }) => {
-      const prompt = layer.prompt?.trim() || "an animation", kind = dimension || isThreeCode(layer.code) ? { dimension: "3d" as const } : {}, old = await until(signal, ports.render(layer.code));
+    change: (layer: { id: string; code: string; prompt?: string; seconds: number }, text: string, dimension?: "3d", /** A new length for a movement that plays once; 0: it shall repeat. */ once?: number) => run("change", async ({ models, signal, ask, trouble }) => {
+      const prompt = layer.prompt?.trim() || "an animation", kind = dimension || isThreeCode(layer.code) ? { dimension: "3d" as const } : {}, length = once === undefined ? {} : { once }, old = await until(signal, ports.render(layer.code));
+      set({ once: (once ?? onceSeconds(layer.code)) || undefined });
       if (!old || signal.aborted) return;
       if ("error" in old) { set({ error: old.unavailable ? old.error : "This graphic does not run, so it cannot be changed." }); return; }
       const missing = kind.dimension && !isThreeCode(layer.code) && await until(signal, ports.no3d?.() ?? Promise.resolve(""));
@@ -275,12 +277,12 @@ export function createAnimateJob(ports: AnimatePorts) {
       const result = await until(signal, runGraphicsLoop<AnimateFrames>({
         write: ({ runError, code: broken }, model) => {
           set({ step: "fix", label: runError ? "Repairing the code…" : "Changing the drawing…" });
-          return ask("/refine", model, runError ? { prompt: `${prompt}. ${text}`.slice(0, 1000), code: broken, runError, ...kind } : { prompt, code: layer.code, change: text, images: old.frames.look, ...kind }, code, job);
+          return ask("/refine", model, runError ? { prompt: `${prompt}. ${text}`.slice(0, 1000), code: broken, runError, ...kind } : { prompt, code: layer.code, change: text, images: old.frames.look, ...kind, ...length }, code, job);
         },
         render,
         blind: (f, model) => {
           set({ step: "look", label: "Checking the change…" });
-          return ask("/review", model, { mode: "change", prompt, change: text, ...kind, sets: [old.frames.look, f.look] }, (d) => {
+          return ask("/review", model, { mode: "change", prompt, change: text, ...kind, ...(f.once ? { once: f.once } : {}), sets: [old.frames.look, f.look] }, (d) => {
             verdict = `${d.change.done ? (d.change.kept ? "The change is visible and the rest is the same." : "The change is visible, but something else changed too.") : "The change is hard to see."} ${d.change.why}`;
             return { subject: verdict, motion: "", unclear: "" };
           }, { ...job, name: "AI check" });
