@@ -32,7 +32,7 @@ prompt-specific rules.
 - Push or merge ONLY when the owner asks. New work stays on separate branches, not main.
 - Do not stop the owner's dev server (port 3000). Never run `npm run build` while it runs.
 
-## Branch map (checked 2026-12-31)
+## Branch map (checked 2027-01-01)
 | Branch | Commit | State | Reusable |
 | --- | --- | --- | --- |
 | `main` | 1a55d67 | Same as the live site. A push to main deploys it | Editor, AI Director, providers |
@@ -79,12 +79,17 @@ Sandbox
 - `src/utils/ai/generatedCanvasSandbox.ts`: Worker in an opaque-origin iframe, no network or DOM, 1.5 s per frame, code written for 640x360
 - `src/utils/ai/threeSandbox.ts`: the 3D worker, its limits and sentences. 3D code is `build(THREE, w, h)`, known by `isThreeCode`. Three.js is the
   committed file in `public/vendor`, made by `scripts/build-three-sandbox.mjs`; the app never imports `three`
-- `src/utils/ai/generatedCanvasBitmapCache.ts`: the one place that closes frame bitmaps
+- A movement that plays once has `// once: 8` as the first line of its code (`onceSeconds`, `markOnce`, `layerTime` in `generatedCanvasSandbox.ts`). Only the server
+  writes that line. Every place that shows a drawing asks `layerTime`; never calculate the time with `% 3` yourself. `movementStart` of the layer: seconds cut at the beginning
+- `src/utils/ai/previewFrames.ts`: frames of the live preview: drawn ahead, kept within 128 MB, 3D smaller while playing, exact when paused; it closes its own bitmaps
+- `src/utils/ai/generatedCanvasBitmapCache.ts`: closes the frame bitmaps of the export
 
 Simple view and the one prompt box
 - `src/components/editor/EditorShell.tsx`: picks Simple, desktop or phone; `src/utils/editorView.ts` remembers the choice
 - `src/context/useAssistant.tsx`, `src/utils/ai/assistantJob.ts`, `assistantPlan.ts`: plan a request, run its steps
 - `src/utils/ai/busyRetry.ts`: a busy planner or AI Director step: wait, once more, then free OpenRouter backups, never the big Gemini models
+- `src/utils/ai/localDirector.ts`: a refused edit gets one correction, then (prompt box only) one clean start; nothing is applied before all checks pass. `tidyText` in
+  `editorProtocol.ts` tidies only slips without doubt
 - `src/utils/ai/titleStyle.ts`: the look of titles made by the prompt box; it fills only what the user and the AI left open
 - `src/utils/ai/placeBeside.ts`, `layerBox.ts`: something new behind or in front of a layer; `src/utils/startDraft.ts`: words of the start page
 - `app/api/ai/assistant/route.ts`: the planner call (small free model); `src/context/useDirector.tsx`: AI Director job
@@ -105,7 +110,7 @@ Timeline layer
 
 Saving and storage
 - `src/utils/projectSaver.ts`: when and how a project is saved (no React); `useProjectAutosave.ts` connects it
-- `src/utils/projectRoom.ts` (`useProjectRoom.ts`, `ProjectLimitDialog.tsx`): all projects of the account are used: asked before AI work and when
+- `src/utils/projectRoom.ts` (`useProjectRoom.ts`, `ProjectLimitDialog.tsx`): all projects of the account are used (`PROJECT_LIMIT`, default 3): asked before AI work and when
   saving is refused. Every new way to start AI work must call `useRoomForWork` first. Never delete a project the user did not pick and confirm
 - `src/utils/recentVideosStore.ts`: exported videos in the browser, at most 5; never remove one the user was not told about
 - `src/utils/projectLocalStore.ts`: requests and small pictures per account and project, only in this browser, latest 20;
@@ -139,7 +144,7 @@ Providers
 - Plan live calls and count them, failed ones too. The free tiers stop with HTTP 429.
 - Export: drawings use two temporal layers and frequent keyframes (`drawn` in `videoCodecSelect.ts`), because the
   software H.264 encoder leaves specks. Footage-only exports are unchanged. See `docs/ai-audit/ai-animate/README.md`.
-- With real AI the owner confirmed: flat drawings, titles, changes, a box behind a title, a 3D planet. Not tested: see the top of PROGRESS.md.
+- With real AI the owner confirmed: flat drawings, titles, changes, a box behind a title, a 3D planet, a change of it, a 3D trip with a moving camera. Not tested: see the top of PROGRESS.md.
 - Valid code or JSON is not a good picture. Look at the rendered frames before judging.
 
 ## Tests
@@ -157,9 +162,10 @@ BASE_URL=http://localhost:3000 node tests/ai-generated-canvas.browser.mjs
 ```
 - `ONLY=core,portrait,errors,stacking,authoring` picks sections. All five pass. Run at most two suites side by side: under more load they time out.
 - `tests/ai-animate.browser.mjs`: `ONLY=flow,change,errors,mobile,transparent,live,video,specks`. Fake replies.
-- `simple-view.browser.mjs` (`ONLY=switch,box,ask,trouble,busy,lost,room,titles,beside,kept,loose,files,pictures,live,phone`) and `design.browser.mjs` (`ONLY=desktop,phone,light,phone-light`,
+- `simple-view.browser.mjs` (`ONLY=switch,box,ask,once,again,screens,trouble,busy,lost,room,titles,beside,kept,loose,files,pictures,live,phone`) and `design.browser.mjs` (`ONLY=desktop,phone,light,phone-light`,
   `OUT_DIR=docs/design/simple-view` renews the pictures): fake replies only.
 - `ai-three.browser.mjs` (`ONLY=sandbox,nowebgl,prompt,camera,light,clear`): 3D; run `camera` and `light` one after the other. The scenes in `three-scenes.mjs` exist only for tests.
+- `ai-preview-speed.browser.mjs` (`ONLY=sandbox,play`, `MIN_FPS=24`): pictures per second on the real graphics card; run it alone.
 - `editor-bugs.browser.mjs`: accounts, saving, media, export, storage on a fake database. Its header says how to start it.
   Never point it, or any sign-up, at the owner's server: that one uses the real database.
 - `ai-live.mjs`, `ai-real-video.browser.mjs`, `ai-inference-bench.mjs` and `scripts/ai-*benchmark.mjs`

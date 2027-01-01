@@ -1,6 +1,6 @@
 # ClipFlow: project handover
 
-Last updated: **2026-12-31**. Start here, then read [CLAUDE.md](CLAUDE.md) (rules and key files) and the
+Last updated: **2027-01-01**. Start here, then read [CLAUDE.md](CLAUDE.md) (rules and key files) and the
 newest entry of [PROGRESS.md](PROGRESS.md). **A new session starts on the branch `feat/3d`, the newest one**; it contains `feat/simple-view`,
 `fix/editor-bugs`, `feat/ai-animate`, `feat/graphics-agent-loop` and all work so far. "Current state" below is up to date. The numbered sections after
 it were written on 2026-12-04 and still describe the editor and the AI Director correctly; where they differ
@@ -15,10 +15,15 @@ renders it in a sandbox, looks at the frames, fixes what is wrong, and hands ove
 It creates by code, not by generating pixels. No clipart, no fixed subjects, no prompt-specific rules.
 
 ## What works
-- **With real AI, confirmed by the owner:** flat drawings, titles, changes of a drawing, a box behind a title, a 3D planet with a moving camera.
-- **Not tested:** `npm run build` on `feat/3d`; with real AI: "make it 3D", changes of a 3D drawing, backups of a busy AI, repair of loose parts; real phones, Firefox, Safari.
+- **With real AI, confirmed by the owner:** flat drawings, titles, changes of a drawing, a box behind a title, a 3D planet with a moving camera, its rings changed to gold, and a
+  car driving through a 3D jungle with a camera that follows and then moves to the front.
+- **Smooth preview** (`previewFrames.ts`): 30 pictures per second on the home laptop, before about 8. Export is untouched. Measure with `tests/ai-preview-speed.browser.mjs`.
+- **Movements that play once** (`// once: 8` as first line of the code, 3 to 12 seconds): chosen by the planner; everything else repeats every 3 seconds. Fake replies only so far.
+- **Small screens**: the request list stands beside the preview on wide screens (`beside:` in `tailwind.config.cjs`).
+- **Refused edits** (`localDirector.ts`): one correction, then one clean start for the prompt box, all before anything is applied and inside 180 s.
+- **Not tested:** `npm run build` on `feat/3d`; with real AI: movements that play once, the new 3D advice, the clean start, "make it 3D", backups of a busy AI, repair of loose parts; real phones, Firefox, Safari.
 - **Titles** (`titleStyle.ts`): titles of the prompt box get a good default look and know style words such as "neon" and "typewriter". Tested with fake replies only.
-- **Project limit** (`projectRoom.ts`, `ProjectLimitDialog.tsx`): with all 3 projects used, the user is asked before AI work starts, and again if saving is refused: delete a chosen project or go on without saving.
+- **Project limit** (`projectRoom.ts`, `ProjectLimitDialog.tsx`): with all projects used (`PROJECT_LIMIT`, default 3), the user is asked before AI work starts, and again if saving is refused: delete a chosen project or go on without saving.
 - **Graphics loop** (`src/utils/ai/graphicsLoop.ts`): three different first drawings, a blind check of each
   (the reviewer is not told the request), a ranking in random order, then at most three small fixes. A fix is
   kept only if a comparison finds it clearly better twice, with the order swapped.

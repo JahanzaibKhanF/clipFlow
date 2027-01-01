@@ -1,4 +1,47 @@
-## 2026-12-31, fifth round: better titles (branch `feat/3d`, the newest). Continue here
+## 2027-01-01: smooth preview, full-length movement, small screens, titles, 3D advice (branch `feat/3d`, the newest). Continue here
+
+Made on the owner's home laptop (4 cores, 7 GB, Intel HD 520). **Confirmed by the owner with real AI:** a 3D planet, its rings changed to gold, and "a red
+car driving through a jungle in 3D, the camera follows from behind and then moves around to the front".
+
+- **Project limit** comes from `PROJECT_LIMIT` in the environment, default 3 (the owner's change, now tested).
+- **Smooth preview** (`previewFrames.ts`). A 120 ms timer held every drawing, flat ones too, at about 8 pictures per second; drawing a frame was never the
+  limit. Now frames are made ahead at up to 30 per second, repeats are kept (at most 128 MB), 3D is smaller only while it plays, and a paused frame is exact
+  and full size. Nothing is drawn while paused. Export is unchanged. Measured in Simple view at 1366x600 with `ai-preview-speed.browser.mjs`:
+
+  | Pictures per second | Before | After | After, with the larger preview |
+  | --- | --- | --- | --- |
+  | Forest with a camera trip, 3D | 8.6 | 30 | 30 |
+  | Camera around three shapes, 3D | 8.6 | 30 | 30 |
+  | Flat drawing | 8.2 | 28 to 29 | 30 |
+
+- **Full-length movement.** What has a beginning and an end plays once, over 3 to 12 seconds (usually 8); everything else repeats every 3 seconds as before.
+  The planner decides (`movement: "once"`). The first line of the code, `// once: 8`, is the only mark; the server writes it (`markOnce`), and everything reads
+  it from there. Shorter layer: the movement is cut, like a video. Longer layer: the last picture stays, and the list says so. "Let it repeat" makes a loop
+  again. AI Animate has a choice "Movement". Old drawings have no mark and are unchanged.
+- **Small screens:** on wide screens the list and the prompt box stand beside the preview. 1366x600: 818x460 (was 416x234). 1440x900: 1050x590 (778x438).
+  1920x1080: 1280x720 (1023x575). Phone held sideways: 392x220 (74x42). Phone held upright: unchanged, 396x222.
+- **Titles that failed.** Likely cause: the instructions listed a movement time for every title, so a still title came with `duration: 0` and was refused; the
+  correction was told the wrong place and failed too. Found by trying plausible answers; the real refused ones were not kept. Now: right instructions, right place
+  in the error, slips without doubt are tidied (`tidyText`), an answer without the title is corrected too, and after two refusals one clean start follows,
+  inside the same 180 s and before anything is applied. Unknown, missing or contradictory values are still refused. The AI Director panel gets no clean start.
+- **3D advice** (`CRAFT_3D`): dark reflective glass, materials told apart by lightness and gloss, no washed-out surfaces. Checked on a hand-written test scene.
+
+Tests, fake replies only, $0, no live AI call: 336 unit tests, `tsc`; all sections of `simple-view` (new: `once`, `again`,
+`screens`), `ai-three`, `ai-generated-canvas` and `design`, and of `ai-animate` `flow, change, errors, mobile, transparent`. They did not all run after the very last change:
+after part 2 (movement) `ai-three` ran `sandbox, prompt, camera, light` and `ai-generated-canvas` ran `core, portrait`. `beside` failed once next to other suites and then passed nine
+times; its check waits now. Messages covered the prompt box in the new layout; they appear over the corner of the preview now (`globals.css`). ffmpeg, ffprobe and
+Playwright are not installed on the home laptop; for these tests they were put outside the repository. The `pictures` section expected a black title to be invisible; since titles have a light shadow it is not, so the test was corrected.
+
+**Not tested:** real AI for anything above made on this day, `npm run build`, real phones, Firefox, Safari, `editor-bugs`.
+
+**Next steps:**
+1. With real AI: "a camera flies through a forest and then turns to a lake, in 3D" (must play once, about 8 seconds), then "make it 12 seconds slower and longer", then
+   "a windmill turning" (must repeat). If the planner chooses wrongly: `movement` in `PLANNER_RULES` (`assistantPlan.ts`).
+2. "add the title ... at the bottom" a few times. If it is ever refused, the browser console shows the raw answer: keep it, it says what to fix.
+3. A 3D scene with windows and metal: compare with the earlier car.
+4. With the dev server stopped: `npm run build`. Then the older steps below.
+
+## 2026-12-31, fifth round: better titles (branch `feat/3d`)
 
 New titles of the prompt box no longer look plain. `src/utils/ai/titleStyle.ts` fills in only what the user and the AI left open:
 - **Default:** Space Grotesk bold, about 10% of the shorter side (smaller, or on more lines, if it does not fit), 8% distance from the edges, a soft
