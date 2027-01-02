@@ -172,9 +172,11 @@ test('the job passes 3D to every step, checks the browser before it spends a cal
 });
 
 test('the writer, "change it" and the review know the library; flat drawings do not', async () => {
-  const { LIBRARY_FILES } = await import(await mod('src/utils/ai/libraryList.ts')), { ABOUT, LIBRARY_3D } = await import(await mod('src/utils/ai/libraryPrompt.ts'));
-  for (const [name, f] of Object.entries(LIBRARY_FILES)) { assert.match(LIBRARY_3D, new RegExp(`\\b${name}\\b`), name); if (f.kind === 'model') assert.ok(ABOUT[name], name + ' needs a description'); }
-  assert.match(LIBRARY_3D, /ONLY when the request asks for fog/); assert.ok(LIBRARY_3D.length < 3400, 'short: ' + LIBRARY_3D.length); assert.match(LIBRARY_3D, /never show one of its models in place of a different thing/);
+  const { LIBRARY_FILES } = await import(await mod('src/utils/ai/libraryList.ts')), { ABOUT, LIBRARY_3D, SHOWN } = await import(await mod('src/utils/ai/libraryPrompt.ts'));
+  for (const [name, f] of Object.entries(LIBRARY_FILES)) { assert.match(LIBRARY_3D, new RegExp(`\\b${SHOWN[name] ?? name}\\b`), name); if (f.kind === 'model') assert.ok(name in ABOUT, name + ' needs a description, or an empty one if the name says it all'); }
+  // Names that can be misread stand there under their clear name, with what they are for.
+  assert.match(LIBRARY_3D, /fallen_leaves \(brown, lying on the ground ONLY, never on a plant\)/); assert.doesNotMatch(LIBRARY_3D, /(?<![_\w])(leaves|person) \(|, leaves,/); for (const said of [/LIB\.copies\("foliage"/, /never a solid, lumpy shape as a crown/, /tree\.hang\(thing, 0\)/, /water \(one large flat plane/]) assert.match(LIBRARY_3D, said);
+  assert.match(LIBRARY_3D, /ONLY when the request asks for fog/); assert.ok(LIBRARY_3D.length < 4000, 'short: ' + LIBRARY_3D.length); assert.match(LIBRARY_3D, /never show one of its models in place of a different thing/);
   const said = [
     await told('', { prompt: 'x', model: FREE, dimension: '3d' }, fenced(SOLID)),
     await told('/refine', { prompt: 'x', code: SOLID, change: 'bluer', model: FREE }, fenced(SOLID)),

@@ -160,17 +160,25 @@ function shared(tri, verts) { // one normal per point over all materials, then o
     for (const [i, j] of map) { P.set(verts[i].p, j * 3); N.set(nor[i].toArray(), j * 3); const top = [...verts[i].w].sort((x, y) => y[1] - x[1]).slice(0, 4), s = top.reduce((v, x) => v + x[1], 0) || 1; top.forEach(([b, x], k) => { I[j * 4 + k] = b; W[j * 4 + k] = x / s; }); }
     g.setAttribute("position", new T.BufferAttribute(P, 3)); g.setAttribute("normal", new T.BufferAttribute(N, 3)); g.setAttribute("skinIndex", new T.BufferAttribute(I, 4)); g.setAttribute("skinWeight", new T.BufferAttribute(W, 4)); g.setIndex(idx); return [tag, g]; });
 }
-/** An animal from FBX. */
-export async function animal({ file, length, turn, mats, names, take, feet, speed, round = 1 }) {
-  const o = await new FBXLoader().loadAsync(file); o.updateMatrixWorld(true); let m; o.traverse((x) => { if (x.isSkinnedMesh) m = x; });
+/** FBX or glTF, with its movements in `animations`. */
+async function load(file) { if (/fbx$/i.test(file)) return new FBXLoader().loadAsync(file); const g = await new GLTFLoader().loadAsync(file); g.scene.animations = g.animations; return g.scene; }
+/** Fewer triangles for shared points: the points themselves stay, and with them their bones. */
+async function fewer(tri, verts, most) {
+  await MeshoptSimplifier.ready; const pos = new Float32Array(verts.flatMap((v) => v.p)), sets = {}; for (const t of tri) (sets[t[3]] ??= []).push(t[0], t[1], t[2]);
+  return Object.entries(sets).flatMap(([tag, ids]) => { const want = Math.max(12, Math.round(ids.length / 3 * most / tri.length)) * 3, [i] = ids.length <= want ? [ids] : MeshoptSimplifier.simplify(new Uint32Array(ids), pos, 3, want, 1, ["LockBorder"]), out = []; for (let k = 0; k < i.length; k += 3) out.push([i[k], i[k + 1], i[k + 2], tag]); return out; });
+}
+/** An animal, or a person who is already dressed. `names`: our name for each material of the original. */
+export async function animal({ file, length, height, turn, mats, names, take, feet, speed, round = 1, most, main: first }) {
+  const o = await load(file); o.updateMatrixWorld(true); const all = []; o.traverse((x) => { if (x.isSkinnedMesh) all.push(x); }); const m = all[0];
   // Measured in the first picture of its main movement: the pose of the file can be another size.
-  const main = o.animations.find((a) => a.name.endsWith("|" + Object.values(take)[0])), mixer = new T.AnimationMixer(o); m.skeleton.pose(); o.updateMatrixWorld(true);
+  const is = (a, n) => a.name === n || a.name.endsWith("|" + n), main = o.animations.find((a) => is(a, first ?? Object.values(take)[0])), mixer = new T.AnimationMixer(o); m.skeleton.pose(); o.updateMatrixWorld(true);
   const bones = m.skeleton.bones, bind = m.skeleton.boneInverses.map((i) => new T.Matrix4().multiplyMatrices(m.matrixWorld, new T.Matrix4().multiplyMatrices(m.bindMatrixInverse, i.clone().invert())));
-  mixer.clipAction(main).play(); mixer.setTime(0.001); o.updateMatrixWorld(true); m.skeleton.update(); const box = new T.Box3(), v = new T.Vector3(); for (let i = 0; i < m.geometry.attributes.position.count; i++) box.expandByPoint(m.getVertexPosition(i, v).applyMatrix4(m.matrixWorld));
-  const s = box.getSize(new T.Vector3()), c = box.getCenter(new T.Vector3()), k = length / s.z, place = new T.Matrix4().makeRotationY(turn ? Math.PI : 0).multiply(new T.Matrix4().makeScale(k, k, k)).multiply(new T.Matrix4().makeTranslation(-c.x, -box.min.y, -c.z)), w = writer();
-  const g = read(m, new T.Matrix4().multiplyMatrices(place, m.matrixWorld)), groups = byMaterial(m.geometry.index ? read(m, place) : m.geometry, m); let [tri, verts] = welded(Object.entries(groups).map(([n, r]) => ({ tag: names[n], g: pick(g, r) })), (i) => i); for (let i = 0; i < round; i++) [tri, verts] = rounder(tri, verts);
+  mixer.clipAction(main).play(); mixer.setTime(0.001); o.updateMatrixWorld(true); const box = new T.Box3(), v = new T.Vector3(), yaw = new T.Matrix4().makeRotationY(turn === true || turn === 1 ? Math.PI : (turn ?? 0) * Math.PI / 180); for (const x of all) { x.skeleton.update(); for (let i = 0; i < x.geometry.attributes.position.count; i++) box.expandByPoint(x.getVertexPosition(i, v).applyMatrix4(x.matrixWorld).applyMatrix4(yaw)); }
+  const s = box.getSize(new T.Vector3()), c = box.getCenter(new T.Vector3()), k = height ? height / s.y : length / s.z, place = new T.Matrix4().makeScale(k, k, k).multiply(new T.Matrix4().makeTranslation(-c.x, -box.min.y, -c.z)).multiply(yaw), w = writer();
+  const list = all.flatMap((x) => { const g = read(x, new T.Matrix4().multiplyMatrices(place, x.matrixWorld)), groups = byMaterial(x.geometry.index ? read(x, place) : x.geometry, x), I = g.attributes.skinIndex.array, own = x.skeleton.bones.map((b) => bones.findIndex((q) => q.name === b.name)); if (x !== m) for (let i = 0; i < I.length; i++) I[i] = own[I[i]]; return Object.entries(groups).filter(([n]) => names[n]).map(([n, r]) => ({ tag: names[n], g: pick(g, r) })); });
+  let [tri, verts] = welded(list, (i) => i); if (most) tri = await fewer(tri, verts, most); for (let i = 0; i < round; i++) [tri, verts] = rounder(tri, verts);
   w.json.mats = mats; for (const [tag, q] of shared(tri, verts)) w.part(q, tag);
-  rest(w, bind.map((b) => ({ matrixWorld: b })), place); const at = Object.fromEntries(Object.entries(take).map(([n, a]) => [n, { clip: o.animations.find((x) => x.name.endsWith("|" + a)), feet: feet && n !== "idle" ? bones.map((b, i) => [b.name, i]).filter(([b]) => feet.test(b)).map(([, i]) => i) : undefined, speed: speed?.[n] }]));
+  rest(w, bind.map((b) => ({ matrixWorld: b })), place); const at = Object.fromEntries(Object.entries(take).map(([n, a]) => [n, { clip: o.animations.find((x) => is(x, a)), feet: feet && n !== "idle" ? bones.map((b, i) => [b.name, i]).filter(([b]) => feet.test(b)).map(([, i]) => i) : undefined, speed: speed?.[n] }]));
   const info = clips(w, o, o, bones, place, at); return w.done({ size: s.multiplyScalar(k).toArray().map((x) => +x.toFixed(2)), color: look(w.json), moves: info, bonesNamed: bones.map((b) => b.name).join(" ") });
 }
 /** The person: a base body that is dressed here, because the free model only wears underwear. Same skeleton as the animations. */
@@ -193,4 +201,55 @@ export async function person({ file, moves, dir, take, height }) {
   const at = (b) => ({ matrixWorld: b }); rest(w, sk.bones.map((b) => at(b.matrixWorld)), place);
   const feet = ["ball_l", "ball_r"].map((n) => sk.bones.findIndex((b) => b.name === n)); rig.updateMatrixWorld(true); const info = clips(w, rig, rig, bones, place, Object.fromEntries(Object.entries(take).map(([n, a]) => [n, { clip: lib.animations.find((x) => x.name === a), feet: /walk|run/.test(n) ? feet : undefined }]))); Object.assign(face, { neck, hip, wrist, foot });
   return w.done({ size: [0.55, height, 0.35], color: "#3f6f9f", moves: info });
+}
+
+// ---- Things that stand still, or whose wheels and propeller turn
+/** `mats`: our surface for each material of the original (a colour, a picture of the original, or a material of the library); null leaves it out. */
+export async function thing({ file, dir, length, height, width, stretch = 1, turn = 0, mats, only, parts = {}, wheel, spin, triangles, far, crease = 0.6, color, moves, needs, spots }) {
+  await MeshoptSimplifier.ready; const o = await load(file); o.updateMatrixWorld(true); const meshes = []; o.traverse((m) => { if (m.isMesh && (!only || only.includes(m.name))) meshes.push(m); });
+  const yaw = new T.Matrix4().makeRotationY(turn * Math.PI / 180), box = new T.Box3(); for (const m of meshes) box.union(new T.Box3().setFromBufferAttribute(read(m, yaw.clone().multiply(m.matrixWorld)).attributes.position));
+  const s = box.getSize(new T.Vector3()), c = box.getCenter(new T.Vector3()), k = height ? height / s.y : width ? width / s.x : length / s.z, place = new T.Matrix4().makeScale(k * stretch, k, k).multiply(new T.Matrix4().makeTranslation(-c.x, -box.min.y, -c.z)).multiply(yaw), w = writer(), sets = {}, total = meshes.reduce((n, m) => n + (m.geometry.index ?? m.geometry.attributes.position).count / 3, 0);
+  for (const [n, m] of Object.entries(mats)) { if (!m) continue; const { map, normal, flip, ...more } = m; w.json.mats[n] = { rough: 0.6, metal: 0, ...more };
+    if (map) { const p = await picture(w.pack, dir + map, m.px ?? 512, 0.8, { alpha: !!m.shape }); Object.assign(w.json.mats[n], { map: p.at, mean: p.mean, ...(m.shape ? { shape: p.shape } : {}) }); } if (normal) w.json.mats[n].normal = (await picture(w.pack, dir + normal, 512, 0.75)).at; delete w.json.mats[n].px; }
+  for (const m of meshes) { const g = read(m, place.clone().multiply(m.matrixWorld)), groups = byMaterial(m.geometry.index ? read(m, place) : m.geometry, m), node = parts[m.name] ?? "body";
+    for (const [n, ranges] of Object.entries(groups)) { if (mats[n] === undefined) throw new Error("no surface for " + n); if (!mats[n]) continue; const q = pick(g, ranges); if (!q.attributes.uv) q.setAttribute("uv", new T.BufferAttribute(new Float32Array(q.attributes.position.count * 2), 2)); keep(q, ["position", "normal", "uv"]); if (mats[n].map && !/fbx$/i.test(file)) for (let i = 1; i < q.attributes.uv.array.length; i += 2) q.attributes.uv.array[i] = 1 - q.attributes.uv.array[i]; ((sets[node] ??= {})[n] ??= []).push(q); } }
+  const join = (list) => { const out = new T.BufferGeometry(); for (const a of ["position", "normal", "uv"]) { const n = list[0].attributes[a].itemSize, arr = new Float32Array(list.reduce((v, g) => v + g.attributes[a].array.length, 0)); let at = 0; for (const g of list) { arr.set(g.attributes[a].array, at); at += g.attributes[a].array.length; } out.setAttribute(a, new T.BufferAttribute(arr, n)); } return out; };
+  for (const [node, all] of Object.entries(sets)) { const joined = Object.entries(all).map(([n, list]) => [n, join(list)]); let at = [0, 0, 0];
+    if (node !== "body") { const b = new T.Box3(); for (const [, g] of joined) b.union(new T.Box3().setFromBufferAttribute(g.attributes.position)); at = b.getCenter(new T.Vector3()).toArray(); if (wheel) w.json.wheel = +((b.max.y - b.min.y) / 2).toFixed(3); for (const [, g] of joined) g.translate(...at.map((v) => -v)); }
+    w.json.nodes[node] = at.map((v) => +v.toFixed(4));
+    for (const [n, g] of joined) { const count = g.attributes.position.count / 3, less = (to, flag) => { const q = simplify(g, Math.max(8, Math.round(count * to / total))); return w.part(mats[n].map ? q : keep(toCreasedNormals(q, crease), ["position", "normal"]), n, { node, ...flag }); };
+      if (triangles && triangles < total) less(triangles); else { const q = g.clone(); w.part(mats[n].map ? (crease ? keep(toCreasedNormals(q, crease), ["position", "normal", "uv"]) : q) : keep(toCreasedNormals(q, crease), ["position", "normal"]), n, { node }); } if (far) { if (mats[n].shape) w.part(thin(g, far / total, 1.5), n, { node, far: 1 }); else less(far, { far: 1 }); } } }
+  if (spin) w.json.spin = spin; const f = w.json.parts.filter((p) => p.far).reduce((n, p) => n + p.idx[1] / 3, 0);
+  return w.done({ size: sizeOf(w.json), color: color ?? look(w.json) ?? "#8a8a86", ...(f ? { far: f } : {}), ...(moves ? { moves } : {}), ...(needs ? { needs } : {}), ...(spots ? { spots } : {}) });
+}
+
+// ---- Made from a file of the library itself
+async function reopen(file) {
+  const data = await new Response((await fetch(file)).body.pipeThrough(new DecompressionStream("gzip"))).arrayBuffer(), head = new Uint32Array(data, 0, 1)[0], json = JSON.parse(new TextDecoder().decode(new Uint8Array(data, 4, head))), at = 4 + head;
+  const part = (p) => { const q = new Uint16Array(data, at + p.pos, p.n * 3), idx = new Uint16Array(data, at + p.idx[0], p.idx[1]), uv = p.uv && new Uint16Array(data, at + p.uv[0], p.n * 2), g = new T.BufferGeometry(); g.setAttribute("position", new T.BufferAttribute(Float32Array.from(q, (v, i) => p.lo[i % 3] + v / 65535 * (p.hi[i % 3] - p.lo[i % 3])), 3)); if (uv) g.setAttribute("uv", new T.BufferAttribute(Float32Array.from(uv, (v) => p.uv[1] + v / 65535 * (p.uv[2] - p.uv[1])), 2)); g.setIndex([...idx]); return g; };
+  return { json, part, bytes: ([a, n]) => new Uint8Array(data, at + a, n).slice() };
+}
+/** Green leaves of a tree of the library as a loose ball, one metre wide, with its middle at 0. Its points look outwards, so it is lit like one round crown. */
+export async function foliage({ from, leaves, far, grow, tint }) {
+  const src = await reopen(from), name = Object.keys(src.json.mats).find((n) => src.json.mats[n].shape), m = src.json.mats[name], g = src.part(src.json.parts.find((p) => p.mat === name && !p.far)).toNonIndexed(), w = writer(), p = g.attributes.position.array, uv = g.attributes.uv.array, n = p.length / 9;
+  const root = Array.from({ length: n }, (_, i) => i), find = (i) => { while (root[i] !== i) i = root[i] = root[root[i]]; return i; }, seen = new Map(); for (let i = 0; i < n * 3; i++) { const k = [0, 1, 2].map((a) => Math.round(p[i * 3 + a] * 1000)).join(), t = (i / 3) | 0; if (seen.has(k)) root[find(t)] = find(seen.get(k)); else seen.set(k, t); }
+  const sets = {}; for (let i = 0; i < n; i++) (sets[find(i)] ??= []).push(i); const cards = Object.values(sets); console.log("leaf cards", cards.length, "triangles", n);
+  w.json.mats.leaves = { map: w.pack.add(src.bytes(m.map)), mean: m.mean, shape: w.pack.add(src.bytes(m.shape)), double: 1, main: 1, rough: 0.92, metal: 0, ...(tint ? { color: tint } : {}) };
+  const ball = (count, size, flag) => { const P = [], N = [], U = []; for (let i = 0; i < count; i++) { const card = cards[(i * 7) % cards.length], y = 1 - 2 * (i + 0.5) / count, a = i * 2.39996, r = Math.sqrt(1 - y * y), out = new T.Vector3(Math.cos(a) * r, y, Math.sin(a) * r), deep = [0.36, 0.3, 0.2][i % 3], at = out.clone().multiplyScalar(deep), c = new T.Vector3(), v = new T.Vector3(); let wide = 0;
+      for (const t of card) for (let k = 0; k < 3; k++) c.add(v.fromArray(p, t * 9 + k * 3)); c.divideScalar(card.length * 3); for (const t of card) for (let k = 0; k < 3; k++) wide = Math.max(wide, v.fromArray(p, t * 9 + k * 3).distanceTo(c)); const q = new T.Quaternion().setFromEuler(new T.Euler(i * 1.3, i * 2.1, i * 0.7));
+      for (const t of card) for (let k = 0; k < 3; k++) { v.fromArray(p, t * 9 + k * 3).sub(c).multiplyScalar(size / wide).applyQuaternion(q).add(at); P.push(...v.toArray()); N.push(...v.clone().normalize().lerp(out, 0.5).normalize().toArray()); U.push(uv[t * 6 + k * 2], uv[t * 6 + k * 2 + 1]); } }
+    const q = new T.BufferGeometry(); q.setAttribute("position", new T.BufferAttribute(new Float32Array(P), 3)); q.setAttribute("normal", new T.BufferAttribute(new Float32Array(N), 3)); q.setAttribute("uv", new T.BufferAttribute(new Float32Array(U), 2)); w.part(q, "leaves", flag); };
+  ball(leaves, 0.21); ball(far, 0.21 * grow, { far: 1 }); const f = w.json.parts[1].idx[1] / 3; return w.done({ size: [1, 1, 1], color: tint ?? "#" + new T.Color(...m.mean).getHexString(), far: f });
+}
+/** Places on the branches of a tree: [x, y of the upper side, z, thickness, direction outwards]. First those that are easy to see from the front. */
+export async function spots({ from, most = 8, low = 0.25, high = 0.8 }) {
+  const src = await reopen(from), leaf = (p) => !!src.json.mats[p.mat].shape, near = src.json.parts.filter((p) => !p.far), mesh = (p) => new T.Mesh(src.part(p), new T.MeshBasicMaterial({ side: T.DoubleSide })), bark = near.filter((p) => !leaf(p)).map(mesh), leaves = near.filter(leaf).map(mesh), ray = new T.Raycaster(), hits = (o, d, far, set) => { ray.set(o, d); ray.near = 0; ray.far = far; return ray.intersectObjects(set, false); };
+  const h = Math.max(...near.map((p) => p.hi[1])), down = new T.Vector3(0, -1, 0), found = [], wide = h * 0.55;
+  for (let x = -wide; x <= wide; x += h / 110) for (let z = -wide; z <= wide; z += h / 110) { const hit = hits(new T.Vector3(x, h * 1.1, z), down, h * 1.1, bark); for (let i = 0; i + 1 < hit.length; i++) { const y = hit[i].point.y, thick = y - hit[i + 1].point.y; if (y < h * low || y > h * high || thick < h * 0.006 || thick > h * 0.06 || Math.hypot(x, z) < h * 0.07) continue; const free = hits(new T.Vector3(x, y - thick - 0.02, z), down, h * 0.15, [...bark, ...leaves]).length; found.push({ x, y, z, thick, hidden: 0, free: free ? 1 : 0 }); } }
+  // The lower edge of the crown: what hangs there is seen although its twig is hidden.
+  const edge = []; for (let x = -wide; x <= wide; x += h / 40) for (let z = -wide; z <= wide; z += h / 40) { if (Math.hypot(x, z) < h * 0.1) continue; const up = hits(new T.Vector3(x, h * low, z), new T.Vector3(0, 1, 0), h, leaves); if (up.length > 3 && up[3].point.y - up[0].point.y < h * 0.12) edge.push({ x, y: up[3].point.y, z, thick: 0.02, hidden: 0, free: 0, edge: 1 }); }
+  // How many leaves stand in front of it, seen from the front half.
+  for (const f of [...found, ...edge]) for (const a of [-0.7, -0.35, 0, 0.35, 0.7]) for (const dy of f.edge ? [-0.03, -0.06] : [0.02, -0.04]) { const o = new T.Vector3(f.x, f.y + h * dy, f.z), d = new T.Vector3(Math.sin(a), 0.02, Math.cos(a)).normalize(); f.hidden += Math.min(2, hits(o.addScaledVector(d, h * 0.01), d, h, [...leaves, ...bark]).length); }
+  found.sort((a, b) => a.hidden + a.free * 3 - b.hidden - b.free * 3 || b.thick - a.thick); const chosen = []; for (const f of found) if (chosen.length < most && (f.hidden < 15 || !edge.length) && chosen.every((c) => Math.hypot(c.x - f.x, c.y - f.y, c.z - f.z) > h * 0.1)) chosen.push(f); if (chosen.length < 4) { edge.sort((a, b) => a.hidden - b.hidden || a.y - b.y); for (const f of edge) if (chosen.length < most && chosen.every((c) => Math.hypot(c.x - f.x, c.y - f.y, c.z - f.z) > h * 0.12)) chosen.push(f); } console.log("places", found.length, JSON.stringify(chosen.map((c) => [c.hidden, c.free])));
+  return chosen.map((c) => [c.x, c.y, c.z, c.thick, Math.atan2(c.x, c.z)].map((v) => +v.toFixed(2)));
 }

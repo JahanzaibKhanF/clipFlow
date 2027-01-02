@@ -9,7 +9,18 @@
  */
 /** Other words for the four lights. "day" is used for everything else. */
 export const LIGHT_WORDS: Record<string, string> = { sunset: "sunset|dusk|dawn|evening|golden|sunrise", night: "night|moon|midnight", studio: "studio|product|indoor|showroom" };
+/**
+ * Clear names for items whose own name can be misread (saved drawings use the old one, which stays), and the words that
+ * people naturally use for an item.
+ */
+export const OTHER_NAMES: Record<string, string> = {
+  fallen_leaves: "leaves", leaf_litter: "leaves", man: "person", boy: "person", girl: "woman", conifer: "tree_2", pine: "tree_2", boulder: "rock_1", kitten: "cat", puppy: "dog", eagle: "bird",
+  airplane: "plane", aeroplane: "plane", bike: "bicycle", boat: "sailboat", ship: "sailboat", cottage: "house", building: "tower", skyscraper: "tower", apartment: "tower", lamp_post: "street_lamp", streetlight: "street_lamp", street_light: "street_lamp", flower: "flowers", palm_tree: "palm",
+};
+/** A surface asked for under these words means green leaves, never the fallen brown ones. It is the grass picture in green. */
+export const GREEN_WORDS = "foliage|green_?leaves|leafy|hedge|canopy|tree_?top|ivy";
 export const LIBRARY_WORKER = String.raw`
+const OTHER_NAMES = ${JSON.stringify(OTHER_NAMES)}, GREEN = new RegExp('^(${GREEN_WORDS})'), WATER = /^(water|sea|ocean|lake|river|pond|waves?)($|_)/, clock = { value: 0 };
 const LIGHT_WORDS = ${JSON.stringify(LIGHT_WORDS)};
 const items = input.items, seconds = input.seconds, loops = input.loops, W = input.w, H = input.h;
 const names = Object.keys(items), made = new Set(), frames = [], notes = new Set(), lights = [], groups = [], players = [], skies = new Map(), warm = { on: false }, geometries = new Map(), textures = new Map();
@@ -33,8 +44,9 @@ function sort(args) {
 }
 // "Bark", "bark" and "tree" (for tree_1) all find something.
 function find(name, kind) {
-  const want = String(name).toLowerCase().trim(), fit = names.filter((n) => items[n].info.kind === kind);
-  const hit = fit.find((n) => n === want) || fit.find((n) => n.startsWith(want)) || fit.find((n) => want.startsWith(n.split('_')[0]));
+  const said = String(name).toLowerCase().trim().replace(/[\s-]+/g, '_'), want = OTHER_NAMES[said] || said, fit = names.filter((n) => items[n].info.kind === kind);
+  // A short name inside a longer word is usually another thing ("carpet", "catapult").
+  const hit = fit.find((n) => n === want) || fit.find((n) => n.startsWith(want)) || fit.find((n) => { const base = n.split('_')[0]; return want.startsWith(base) && (base.length > 3 || /^(s|es)?($|[_\d])/.test(want.slice(base.length))); });
   if (!hit && kind === 'model') notes.add('LIB has no model called "' + String(name).slice(0, 40) + '": take a name of the list or build this thing yourself');
   return hit ? { name: hit, ...items[hit] } : { name: want, unknown: true, info: { kind, size: kind === 'model' ? [1, 1, 1] : 1, color: SIMPLE[kind] } };
 }
@@ -59,6 +71,7 @@ const over = (color, mean) => { const c = new T.Color(color); return c.setRGB(c.
 const MORE = ['metalness', 'side', 'transparent', 'opacity', 'emissiveIntensity', 'flatShading', 'envMapIntensity', 'wireframe', 'depthWrite', 'alphaTest', 'visible'];
 function material(...args) {
   const a = sort(args), o = a.o; let name = a.name; if (a.numbers.length && o.color === undefined) o.color = a.numbers[0]; if (name && name[0] === '#') { if (o.color === undefined) o.color = name; name = 'plain'; }
+  const word = String(name).toLowerCase().trim().replace(/[\s-]+/g, '_'); if (WATER.test(word)) return water(o); if (GREEN.test(word)) { if (o.color === undefined) o.color = '#3f6b22'; name = 'grass'; }
   const it = find(name, 'material'), mean = it.info.mean, metal = name === 'metal' || it.name === 'metal';
   const m = new T.MeshStandardMaterial({ roughness: num(o.roughness, 1), metalness: metal ? 0.9 : 0 });
   for (const k of MORE) if (typeof o[k] === (['side', 'opacity', 'emissiveIntensity', 'metalness', 'envMapIntensity', 'alphaTest'].includes(k) ? 'number' : 'boolean')) m[k] = o[k]; if (o.emissive !== undefined && o.emissive !== null) m.emissive.set(o.emissive); if (m.opacity < 1) m.transparent = true;
@@ -83,6 +96,22 @@ function material(...args) {
   };
   m.customProgramCacheKey = () => 'lib-' + metal;
   m.clone = () => { const c = material(name, o); c.color.copy(m.color); c.emissive.copy(m.emissive); for (const k of ['roughness', ...MORE]) c[k] = m[k]; return c; };
+  return m;
+}
+
+/** Water: many small waves that run over the surface by themselves. In a repeating drawing each wave comes round exactly, so the loop closes. */
+function water(o) {
+  const m = new T.MeshStandardMaterial({ color: o.color === undefined ? '#1d4f5c' : o.color, roughness: num(o.roughness, 0.07), metalness: 0 }), size = above(o.size, 1), list = []; if (o.opacity < 1) { m.transparent = true; m.opacity = o.opacity; }
+  for (let i = 0; i < 9; i++) { const k = 2 * Math.PI / (size * 0.22 * 1.5 ** i), a = i * 2.39996 + 0.4, turns = Math.sqrt(9.81 * k) / (2 * Math.PI), w = loops ? Math.max(1, Math.round(turns * seconds)) / seconds : turns; list.push(new T.Vector4(Math.cos(a) * k, Math.sin(a) * k, w * 2 * Math.PI, 0.05 + 0.004 * i)); }
+  m.onBeforeCompile = (s) => {
+    s.uniforms.libWaves = { value: list }; s.uniforms.libTime = clock;
+    s.vertexShader = 'varying vec2 vLibW;\n' + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvec4 libAt = vec4(transformed, 1.0);\n#ifdef USE_INSTANCING\nlibAt = instanceMatrix * libAt;\n#endif\nvLibW = (modelMatrix * libAt).xz;');
+    s.fragmentShader = 'varying vec2 vLibW; uniform vec4 libWaves[9]; uniform float libTime;\n' + s.fragmentShader
+      // Waves smaller than a pixel would flicker: far away they become roughness instead.
+      .replace('#include <roughnessmap_fragment>', 'float libLost = 0.0; vec2 libS = vec2(0.0); for (int i = 0; i < 9; i++) { vec4 q = libWaves[i]; float p = dot(q.xy, vLibW), see = 1.0 - smoothstep(0.6, 2.4, length(vec2(dFdx(p), dFdy(p)))); libS += normalize(q.xy) * cos(p - q.z * libTime + float(i) * 1.7 + 1.3 * sin(0.37 * dot(vec2(-q.y, q.x), vLibW))) * q.w * see; libLost += q.w * (1.0 - see); }\nfloat roughnessFactor = min(1.0, roughness + libLost * 0.5);')
+      .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nnormal = normalize(normal - (viewMatrix * vec4(libS.x, 0.0, libS.y, 0.0)).xyz);');
+  };
+  m.customProgramCacheKey = () => 'lib-water'; m.clone = () => { const c = water(o); c.color.copy(m.color); for (const k of ['roughness', ...MORE]) c[k] = m[k]; return c; };
   return m;
 }
 
@@ -146,9 +175,24 @@ function surface(it, s, o) {
 function simple(it, o) { // the file is missing
   if (it.unknown) return new T.Group(); // a grey shape would only disturb
   const g = new T.Group(), [w, h, d] = it.info.size, m = new T.MeshStandardMaterial({ color: o.color || it.info.color, roughness: 0.7 }), add = (geometry, mat, y, sx, sy, sz) => { const x = new T.Mesh(geometry, mat); x.position.y = y; x.scale.set(sx, sy, sz); x.castShadow = x.receiveShadow = true; g.add(x); };
-  if (it.info.far && h > 3) { add(new T.CylinderGeometry(0.35, 0.5, 1, 10), new T.MeshStandardMaterial({ color: '#5b4632', roughness: 0.9 }), h * 0.3, h * 0.06, h * 0.6, h * 0.06); add(new T.IcosahedronGeometry(0.5, 2), m, h * 0.68, w * 0.9, h * 0.64, d * 0.9); }
-  else if (it.info.far) add(new T.SphereGeometry(0.5, 16, 10), m, h * 0.4, w, h, d); else add(new T.CapsuleGeometry(0.3, 0.4, 6, 16), m, h / 2, w / 0.6, h, d / 0.6);
+  if (it.info.plant && h > 3) { add(new T.CylinderGeometry(0.35, 0.5, 1, 10), new T.MeshStandardMaterial({ color: '#5b4632', roughness: 0.9 }), h * 0.3, h * 0.06, h * 0.6, h * 0.06); add(new T.IcosahedronGeometry(0.5, 2), m, h * 0.68, w * 0.9, h * 0.64, d * 0.9); }
+  else if (it.info.plant) add(new T.SphereGeometry(0.5, 16, 10), m, h * 0.4, w, h, d); else add(new T.CapsuleGeometry(0.3, 0.4, 6, 16), m, h / 2, w / 0.6, h, d / 0.6);
   return g;
+}
+/**
+ * Places for other things. g.branches: real branches of a tree, those easy to see from its front first. g.hang(thing, 0) puts
+ * a thing under a place, g.sit(thing, 0) on top of it; for other models on top of the whole thing. z: the size of a copy.
+ */
+const boxes = new WeakMap();
+function places(g, it, size, z) {
+  const V = (x, y, q) => new T.Vector3(x, y, q), [w, h, l] = it.info.size.map((v) => v * size), list = (it.info.spots || []).map(([x, y, q, thick, turn]) => ({ position: V(x * size, y * size, q * size), under: V(x * size, (y - thick) * size, q * size), thickness: thick * size, turn }));
+  g.branches = it.info.plant ? list : [];
+  const set = (below) => (...args) => {
+    const a = sort(args), thing = a.parent; if (!thing || thing === g) return g; const n = list.length, i = Math.floor(num(a.numbers[0], 0)), at = a.o.position && a.o.under ? a.o : n ? list[((i % n) + n) % n] : it.info.plant && h > 3 ? { position: V(w * 0.12, h * 0.74, l * 0.12), under: V(w * 0.12, h * 0.72, l * 0.12), thickness: 0 } : { position: V(0, h, 0), under: V(0, h * 0.5, l / 2), thickness: 0 };
+    let b = boxes.get(thing); if (!b) { thing.removeFromParent(); thing.position.set(0, 0, 0); if (z && z !== 1) thing.scale.multiplyScalar(1 / z); thing.updateMatrixWorld(true); b = new T.Box3().setFromObject(thing); if (b.isEmpty()) b.set(V(0, 0, 0), V(0, 0, 0)); boxes.set(thing, b); }
+    const p = below ? at.under : at.position, deep = Math.min((b.max.y - b.min.y) * 0.06, at.thickness * 0.35 + 0.02); thing.position.set(p.x - (b.min.x + b.max.x) / 2, below ? p.y - b.max.y + deep : p.y - b.min.y - deep, p.z - (b.min.z + b.max.z) / 2); g.add(thing); return thing;
+  };
+  g.hang = set(true); g.sit = set(false); return g;
 }
 /** Position and turn that the code gave as options. */
 function put(g, o) {
@@ -167,7 +211,7 @@ function model(...args) {
 }
 function make(name, o) {
   const it = find(name, 'model'), g = it.json ? new T.Group() : simple(it, o), s = it.info.size; g.name = it.name;
-  const sc = three(o.scale), size = num(o.height, 0) > 0 ? o.height / s[1] : above(o.size, num(o.length, 0) > 0 ? o.length / s[2] : num(o.width, 0) > 0 ? o.width / s[0] : above(sc ? sc[0] : o.scale, 1)); g.size = { width: s[0] * size, height: s[1] * size, length: s[2] * size }; g.speeds = Object.assign({}, it.info.moves); for (const k in g.speeds) g.speeds[k] *= size; g.animate = () => g; g.roll = () => g;
+  const sc = three(o.scale), size = num(o.height, 0) > 0 ? o.height / s[1] : above(o.size, num(o.length, 0) > 0 ? o.length / s[2] : num(o.width, 0) > 0 ? o.width / s[0] : above(sc ? sc[0] : o.scale, 1)); g.size = { width: s[0] * size, height: s[1] * size, length: s[2] * size }; g.speeds = Object.assign({}, it.info.moves); for (const k in g.speeds) g.speeds[k] *= size; g.animate = () => g; g.roll = () => g; places(g, it, size);
   if (size !== 1) { const inner = new T.Group(); while (g.children.length) inner.add(g.children[0]); g.add(inner); inner.scale.setScalar(size); g.inner = inner; } const to = g.inner || g;
   if (!it.json) return g;
   const j = it.json, mats = {}, nodes = {}; for (const n in j.mats) mats[n] = surface(it, j.mats[n], o);
@@ -175,6 +219,7 @@ function make(name, o) {
   for (const n in j.nodes) { const x = nodes[n] = new T.Group(); x.position.fromArray(j.nodes[n]); x.rotation.order = 'YXZ'; to.add(x); }
   j.parts.forEach((p, i) => { if (p.far) return; const x = skeleton ? new T.SkinnedMesh(shape(it, p, i), mats[p.mat]) : new T.Mesh(shape(it, p, i), mats[p.mat]); if (skeleton) { x.bind(skeleton, new T.Matrix4()); x.frustumCulled = false; } x.castShadow = x.receiveShadow = true; (nodes[p.node] || to).add(x); });
   if (j.wheel) g.roll = (metres, steer) => { metres = num(metres, 0); steer = num(steer, 0); for (const n in nodes) if (n !== 'body') { nodes[n].rotation.x = (metres || 0) / (j.wheel * size) % (Math.PI * 2); if (n !== 'back') nodes[n].rotation.y = steer || 0; } return g; };
+  if (j.spin) g.animate = (move, t) => { for (const n in nodes) if (n !== 'body') nodes[n].rotation.z = (t || 0) * j.spin % 1 * Math.PI * 2; return g; };
   if (j.clips) { const a = new T.Quaternion(), b = new T.Quaternion();
     g.animate = (move, t, speed) => {
       const c = j.clips[move] || j.clips[Object.keys(j.clips).find((n) => String(move).toLowerCase().includes(n))] || j.clips[Object.keys(j.clips)[0]]; let long = c.seconds; const k = speed > 0 && c.speed ? speed / (c.speed * size) : 1; long /= k; if (loops) long = seconds / Math.max(1, Math.round(seconds / long)); // a loop ends where it began
@@ -215,7 +260,7 @@ function copies(...args) {
   const near = [], far = []; j.parts.forEach((p, i) => (p.far ? far : near).push(mesh(p, i)));
   const base = new T.Color(o.color || it.info.color), all = many.map((p, i) => { const size = p.size || 1, m = new T.Matrix4().compose(new T.Vector3(p.x || 0, p.y || 0, p.z || 0), new T.Quaternion().setFromAxisAngle(new T.Vector3(0, 1, 0), p.turn === undefined ? i * 2.4 : p.turn), new T.Vector3(size, size, size)), r = Math.sin(size * 57.3 + (p.turn === undefined ? i + 1 : p.turn) * 127.1) * 43758.5453, c = new T.Color(1, 1, 1);
     if (p.color) { const q = new T.Color(p.color); c.setRGB(q.r / Math.max(0.01, base.r), q.g / Math.max(0.01, base.g), q.b / Math.max(0.01, base.b)); } else if (hasFar) { const v = r - Math.floor(r); c.setRGB(0.8 + v * 0.35, 0.86 + v * 0.22, 0.8 + v * 0.2); } return { m, c, at: new T.Vector3(p.x || 0, (p.y || 0) + sy * size / 2, p.z || 0), r: radius * size, d: 0 }; });
-  const spots = entry.spots; like(many.length, (i) => { if (!spots[i]) { const s = spots[i] = new T.Object3D(), z = many[i].size; all[i].m.decompose(s.position, s.quaternion, s.scale); s.rotation.set(0, many[i].turn === undefined ? i * 2.4 : many[i].turn, 0); s.size = { width: sx * z, height: sy * z, length: sz * z }; s.animate = s.play = s.roll = () => s; } return spots[i]; });
+  const spots = entry.spots; like(many.length, (i) => { if (!spots[i]) { const s = spots[i] = new T.Object3D(), z = many[i].size; all[i].m.decompose(s.position, s.quaternion, s.scale); s.rotation.set(0, many[i].turn === undefined ? i * 2.4 : many[i].turn, 0); s.size = { width: sx * z, height: sy * z, length: sz * z }; s.animate = s.play = s.roll = () => s; places(s, it, 1, z); } return spots[i]; });
   const follow = () => spots.forEach((s, i) => { const c = all[i], z = Math.max(Math.abs(s.scale.x), Math.abs(s.scale.y), Math.abs(s.scale.z)); s.updateMatrix(); c.m.copy(s.matrix); c.at.copy(s.position); c.at.y += sy * z / 2; c.r = radius * z; c.off = !s.visible || !(z > 0); if (s.children.length && s.parent !== group) group.add(s); });
   const view = new T.Matrix4(), frustum = new T.Frustum(), eye = new T.Vector3(), ball = new T.Sphere(), M = new T.Matrix4(), most = hasFar ? Math.max(4, Math.floor(45000 / it.info.triangles)) : Infinity;
   const fill = (meshes, chosen) => { for (const x of meshes) { const a = x.instanceMatrix.array; a.fill(0); chosen.forEach((c, i) => { M.multiplyMatrices(c.m, x.node); M.toArray(a, i * 16); if (x.main) c.c.toArray(x.instanceColor.array, i * 3); }); x.count = chosen.length; x.visible = chosen.length > 0; x.instanceMatrix.needsUpdate = true; if (x.main) x.instanceColor.needsUpdate = true; } };
@@ -228,10 +273,10 @@ function copies(...args) {
   return group;
 }
 // Other names for the four helpers, and a name of the list used as a helper. Anything unknown gives an empty group.
-const tools = { material, environment, model, copies, names }, ALSO = { material: /^(mat|materials?|getmaterial|creatematerial|surface|texture|pbr)$/, environment: /^(env|getenvironment|createenvironment|setenvironment|light|lights|lighting|sky|hdri)$/, model: /^(models|getmodel|loadmodel|createmodel|load|get|mesh|object|add)$/, copies: /^(copy|scatter|instances?|instanced|many|forest|clones?|repeat)$/ };
+const tools = { material, environment, model, copies, names, water: (...a) => material('water', ...a) }, ALSO = { material: /^(mat|materials?|getmaterial|creatematerial|surface|texture|pbr)$/, environment: /^(env|getenvironment|createenvironment|setenvironment|light|lights|lighting|sky|hdri)$/, model: /^(models|getmodel|loadmodel|createmodel|load|get|mesh|object|add)$/, copies: /^(copy|scatter|instances?|instanced|many|forest|clones?|repeat)$/ };
 const LIB = new Proxy(tools, { get(all, k) {
   if (k in all) return all[k]; if (typeof k !== 'string' || k === 'then') return undefined;
-  const low = k.toLowerCase(); if (all[low]) return all[low]; const also = Object.keys(ALSO).find((n) => ALSO[n].test(low)); if (also) return all[also]; if (items[low]) return (...a) => all[items[low].info.kind](low, ...a);
+  const low = k.toLowerCase(); if (all[low]) return all[low]; const also = Object.keys(ALSO).find((n) => ALSO[n].test(low)); if (also) return all[also]; const known = items[low] ? low : OTHER_NAMES[low]; if (items[known]) return (...a) => all[items[known].info.kind](known, ...a);
   notes.add('LIB has no helper called "' + k.slice(0, 40) + '"'); return () => new T.Group();
 } });
 return {
@@ -246,7 +291,7 @@ return {
   },
   /** Before the same scene is built again. Files, shapes and skies stay. The answer gives the old scene's memory back. */
   reset() { const old = mine; mine = []; for (const x of [frames, lights, groups, players]) x.length = 0; now = 0; return () => { for (const x of old) x.dispose(); }; },
-  frame(camera) { for (const p of players) p(); camera.updateWorldMatrix(true, false); camera.matrixWorldInverse.copy(camera.matrixWorld).invert(); for (const f of frames) f(camera); },
+  frame(camera) { clock.value = now; for (const p of players) p(); camera.updateWorldMatrix(true, false); camera.matrixWorldInverse.copy(camera.matrixWorld).invert(); for (const f of frames) f(camera); },
   /** One small picture with everything in it, so that nothing has to be prepared while the film plays. */
   async warm(renderer, scene, paint) {
     warm.on = true; const hidden = []; scene.traverse((o) => { if (o.isMesh && o.frustumCulled) { o.frustumCulled = false; hidden.push(o); } });

@@ -37,10 +37,21 @@ test('every item is named in the license list with its source and CC0', async ()
 test('the library has what was asked for', () => {
   const of = (kind) => Object.entries(LIBRARY_FILES).filter(([, f]) => f.kind === kind);
   assert.equal(of('material').length, 12); assert.deepEqual(of('environment').map(([n]) => n), ['day', 'sunset', 'night', 'studio']);
-  const moving = of('model').filter(([, f]) => f.moves); assert.equal(moving.length, 3); for (const [n, f] of moving) assert.ok(f.moves.walk > 0 || f.moves.swim > 0, n);
+  const moving = of('model').filter(([, f]) => f.moves).map(([n]) => n); assert.deepEqual(moving, ['person', 'horse', 'fish', 'cat', 'dog', 'cow', 'deer', 'fox', 'bird', 'snake', 'woman', 'plane']);
+  for (const n of moving) { const m = LIBRARY_FILES[n].moves; assert.ok((m.walk || m.swim || m.fly || m.crawl) > 0.2, n); if (m.run) assert.ok(m.run > m.walk, n); }
+  for (const n of ['house', 'tower', 'street_lamp', 'sailboat', 'plane', 'bicycle', 'bus', 'table', 'chair', 'flowers', 'palm', 'foliage']) assert.equal(LIBRARY_FILES[n]?.kind, 'model', n);
+  for (const n of ['tree_1', 'tree_2', 'tree_3']) { const [w, h, l] = LIBRARY_FILES[n].size, at = LIBRARY_FILES[n].spots; assert.ok(at.length >= 4, n); for (const [x, y, z] of at) assert.ok(Math.abs(x) <= w && Math.abs(z) <= l && y > h * 0.2 && y < h * 0.85, n); }
+  for (const [n, f] of Object.entries(LIBRARY_FILES)) for (const other of f.needs ?? []) assert.equal(LIBRARY_FILES[other]?.kind, 'material', n);
   for (const [n, f] of of('model')) { assert.equal(f.size.length, 3, n); assert.match(f.color, /^#[0-9a-f]{6}$/, n); }
 });
 
+test('every name of the first library still means the same, and misleading names have a clear one', async () => {
+  const first = ['grass', 'soil', 'sand', 'rock', 'bark', 'leaves', 'wood', 'metal', 'concrete', 'asphalt', 'brick', 'fabric', 'day', 'sunset', 'night', 'studio', 'car_1', 'car_2', 'tree_1', 'tree_2', 'tree_3', 'bush', 'fern', 'grass_tuft', 'rock_1', 'person', 'horse', 'fish'];
+  assert.deepEqual(Object.keys(LIBRARY_FILES).slice(0, 28), first, 'saved drawings use these'); const { OTHER_NAMES } = await import(url(await js('libraryWorker'))), { libraryNames } = await names();
+  for (const [other, n] of Object.entries(OTHER_NAMES)) { assert.ok(LIBRARY_FILES[n], other); assert.ok(!LIBRARY_FILES[other], other); assert.ok(libraryNames(`LIB.model('${other}')`).includes(n), other); }
+  assert.deepEqual(libraryNames("LIB.material('fallen_leaves')"), ['leaves']); assert.deepEqual(libraryNames("LIB.material('Fallen Leaves')"), ['leaves']); assert.deepEqual(libraryNames("LIB.material('water'); LIB.water()"), [], 'made by the helper itself');
+  assert.deepEqual(libraryNames("LIB.copies('foliage', p)"), ['foliage']); assert.deepEqual(libraryNames("LIB.material('foliage')"), ['grass', 'foliage']); assert.deepEqual(libraryNames("LIB.model('tower')"), ['brick', 'tower']);
+});
 const names = async () => import(url((await js('library')).replace(/"\.\/libraryList"/, JSON.stringify(url(await js('libraryList')))).replace(/"\.\/libraryWorker"/, JSON.stringify(url(await js('libraryWorker')))).replace(/"\.\/generatedCanvasSandbox"/, JSON.stringify(url(await js('generatedCanvasSandbox'))))));
 test('only files of the list are loaded, and only for code that uses LIB', async () => {
   const { libraryNames, libraryFor, usesLibrary } = await names();

@@ -3,7 +3,7 @@
  * network, so the page hands the files in. Only names of the generated list can be loaded, whatever the code says.
  */
 import { LIBRARY_FILES, type LibraryItem } from "./libraryList";
-import { LIBRARY_WORKER, LIGHT_WORDS } from "./libraryWorker";
+import { GREEN_WORDS, LIBRARY_WORKER, LIGHT_WORDS, OTHER_NAMES } from "./libraryWorker";
 import { usesLibrary } from "./generatedCanvasSandbox";
 
 export { usesLibrary };
@@ -13,12 +13,14 @@ export function libraryNames(code: string): string[] {
   if (!usesLibrary(code)) return [];
   const all = Object.keys(LIBRARY_FILES), found = new Set<string>();
   for (const m of code.matchAll(/(["'`])([A-Za-z][\w ]{2,24})(?=\1|\$\{)/g)) {
-    const text = m[2].toLowerCase().trim();
+    const said = m[2].toLowerCase().trim().replace(/\s+/g, "_"), text = OTHER_NAMES[said] ?? said;
     if (LIBRARY_FILES[text]) found.add(text); else for (const n of all) if (n.startsWith(text)) found.add(n);
   }
-  for (const m of code.matchAll(/\bLIB\s*\.\s*(\w+)/g)) if (LIBRARY_FILES[m[1].toLowerCase()]) found.add(m[1].toLowerCase()); // LIB.name()
+  for (const m of code.matchAll(/\bLIB\s*\.\s*(\w+)/g)) { const n = m[1].toLowerCase(), known = LIBRARY_FILES[n] ? n : OTHER_NAMES[n]; if (known) found.add(known); } // LIB.name()
+  if (new RegExp(`material\\s*\\(\\s*["'\`](${GREEN_WORDS.replace(/_\?/g, "[ _-]?")})`, "i").test(code)) found.add("grass"); // the green surface
   for (const n in LIGHT_WORDS) if (new RegExp(`(["'\`])[\\w ]*(${LIGHT_WORDS[n]})[\\w ]*\\1`, "i").test(code)) found.add(n); // another word for a light
   // Some models wear a material of the library.
+  for (const n of [...found]) for (const other of LIBRARY_FILES[n].needs ?? []) found.add(other);
   if (all.some((n) => n.startsWith("rock_") && found.has(n))) found.add("rock");
   // Light is always there, also for LIB.environment(scene) without a name.
   if (/\benvironment|\bLIB\s*\.\s*(env|light|sky)/i.test(code) && ![...found].some((n) => LIBRARY_FILES[n].kind === "environment")) found.add("day");
