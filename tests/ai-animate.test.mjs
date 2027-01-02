@@ -91,6 +91,8 @@ test('a loose part: the first drawing is there at once, one repair, used only if
   let r = await run(pick('c2')); assert.deepEqual(r.steps(), ['write', 'blind', 'refine', 'compare', 'compare', 'blind']); assert.deepEqual(r.seen[0], ['Putting a loose part in its place…', 'c1'], 'shown while the repair runs');
   assert.equal(r.state.drawings.find((d) => d.id === r.state.picked).code, 'c2'); assert.match(r.state.notice, /was repaired/); assert.deepEqual(r.calls[2].body.problems, loose); assert.equal(r.calls[2].body.code, 'c1');
   r = await run(pick('c1')); assert.equal(r.state.drawings.length, 1, 'a worse repair is never shown'); assert.equal(r.state.drawings[0].code, 'c1'); assert.match(r.state.notice, /did not make it better, so the first drawing is kept/);
+  // Something that does not look like what it is: the same single repair, so the same number of calls.
+  loose[0] = { part: 'top', wrong: 'looks like stone', fix: 'soft and green', look: true }; r = await run(pick('c2')); assert.deepEqual(r.steps(), ['write', 'blind', 'refine', 'compare', 'compare', 'blind']); assert.equal(r.seen[0][0], 'Making everything look right…'); assert.match(r.state.notice, /did not look right, and it was repaired/);
   r = await run(() => BUSY); assert.equal(r.state.drawings.find((d) => d.id === r.state.picked).code, 'c1'); assert.match(r.state.notice, /could not be repaired just now/); assert.equal(r.state.error, '');
 });
 
@@ -236,6 +238,9 @@ test('routes: a change request reaches the model with the code; the check gets b
     // The general check for loose parts: asked for without the request, at most two come back, none is no entry.
     const L = (part) => ({ part, wrong: 'floats', fix: 'join it' }); text = JSON.stringify({ subject: 'a cup', motion: '', unclear: '', loose: [L('a'), L('b'), L('c')] });
     const found = (await call(review, { mode: 'blind', reviewer: R1, prompt: 'SECRET WISH', sets: [SET] })).out.blind; assert.deepEqual(found.loose, [L('a'), L('b')]); assert.match(sent[2], /detached from the thing it belongs to/); assert.ok(!sent[2].includes('SECRET WISH'));
+    // Does every main thing look like what it is? Asked in the same call; the answer comes first in the list of repairs.
+    assert.match(sent[2], /does it look like what it is, in shape, in colour and in surface/); assert.match(sent[2], /unlike/); const U = { part: 'top', wrong: 'looks like stone', fix: 'soft and green' }; text = JSON.stringify({ subject: 'a cup', loose: [L('a'), L('b')], unlike: [U] });
+    assert.deepEqual((await call(review, { mode: 'blind', reviewer: R1, sets: [SET] })).out.blind.loose, [{ ...U, look: true }, L('a')]);
     for (const loose of [[], undefined, 'x', [{}]]) { text = JSON.stringify({ subject: 'a cup', loose }); assert.equal('loose' in (await call(review, { mode: 'blind', reviewer: R1, sets: [SET] })).out.blind, false); }
   } finally { globalThis.fetch = realFetch; for (const k in old) { if (old[k] === undefined) delete process.env[k]; else process.env[k] = old[k]; } }
 });

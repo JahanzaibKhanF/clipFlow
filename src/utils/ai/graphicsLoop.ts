@@ -6,8 +6,8 @@
 import { isFreeGemini } from "./geminiFree";
 import { onceSeconds } from "./generatedCanvasSandbox";
 
-export type Problem = { part: string; wrong: string; fix: string };
-/** `loose`: parts that are detached, floating or in the wrong place. */
+export type Problem = { part: string; wrong: string; fix: string; /** The whole thing does not look like what it is. */ look?: boolean };
+/** `loose`: what the blind check wants repaired. First things that do not look like what they are (`look`), then parts that are detached or in the wrong place. */
 export type Blind = { subject: string; sure?: number; motion: string; unclear: string; loose?: Problem[] };
 export type Drawing<F> = { name: string; code: string; by: string; frames?: F; error?: string; /** Small parts that were left out because their code has a mistake. */ missing?: string[]; blind?: Blind; notes: string[] };
 /** `not reviewed` means the reviewer failed: such a round never counts and never replaces anything. */
@@ -63,7 +63,7 @@ export function readProblems(v: unknown): Problem[] | null {
 }
 export const readGood = (v: unknown) => (Array.isArray(v) ? v.map((g) => text(g, 200)).filter(Boolean).slice(0, 6) : []);
 export function readBlind(v: Record<string, unknown>): Blind | null {
-  const subject = text(v.subject, 300), loose = readProblems(v.loose)?.slice(0, FIXES_PER_ROUND) ?? [];
+  const subject = text(v.subject, 300), loose = [...(readProblems(v.unlike) ?? []).map((p) => ({ ...p, look: true })), ...(readProblems(v.loose) ?? [])].slice(0, FIXES_PER_ROUND);
   return subject ? { subject, ...(typeof v.sure === "number" && v.sure >= 0 && v.sure <= 100 ? { sure: Math.round(v.sure) } : {}), motion: text(v.motion, 300), unclear: text(v.unclear, 400), ...(loose.length ? { loose } : {}) } : null;
 }
 /** Letters, best first, to positions. Every drawing must appear exactly once. */

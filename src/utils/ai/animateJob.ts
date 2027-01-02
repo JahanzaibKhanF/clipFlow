@@ -247,7 +247,7 @@ export function createAnimateJob(ports: AnimatePorts) {
       };
       const result = await until(signal, runGraphicsLoop<AnimateFrames>({
         write: ({ name, take, problems, runError, ...rest }, model, last) => {
-          set(take ? { step: "draw", label: takes > 1 ? "Drawing three versions…" : "Drawing…" } : { step: "fix", label: runError ? "Repairing the code…" : mode === "fast" ? (problems?.[0]?.part.startsWith("a part whose code") ? "Adding a missing part…" : "Putting a loose part in its place…") : "Fixing what looked wrong…" });
+          set(take ? { step: "draw", label: takes > 1 ? "Drawing three versions…" : "Drawing…" } : { step: "fix", label: runError ? "Repairing the code…" : mode === "fast" ? (problems?.[0]?.part.startsWith("a part whose code") ? "Adding a missing part…" : problems?.[0]?.look ? "Making everything look right…" : "Putting a loose part in its place…") : "Fixing what looked wrong…" });
           return take ? ask("", model, { prompt, take, background, ...kind }, code, { ...as(name, last), timed: true }) : ask("/refine", model, { prompt, code: rest.code, good: rest.good, problems, runError, images: rest.frames?.look, ...kind }, code, as(name, last));
         },
         render: renderFor,
@@ -258,11 +258,11 @@ export function createAnimateJob(ports: AnimatePorts) {
       }, { ...setup, takes, parallel: true, persist: mode === "fast", timeLeft, maxRounds: mode === "best" ? undefined : 0, onUpdate: show }));
       if (!result || signal.aborted) return;
       show(result);
-      const mended = mode === "fast" ? result.rounds[0] : undefined;
+      const mended = mode === "fast" ? result.rounds[0] : undefined, look = mended?.problems[0]?.look;
       if (!result.final) set({ error: result.firsts.length ? ERRORS.code : ERRORS[trouble()] });
       else if (mended?.missing) set({ notice: mended.result === "accepted" ? "" : "One small part could not be drawn. If you miss something, ask for it." });
-      else if (mended) set({ notice: mended.result === "accepted" ? "The check found a part in the wrong place, and it was repaired."
-        : `The check found a part that may be in the wrong place. ${mended.result === "rejected" || mended.result === "broken" ? "A repair did not make it better" : "It could not be repaired just now"}, so the first drawing is kept.` });
+      else if (mended) set({ notice: mended.result === "accepted" ? look ? "The check found something that did not look right, and it was repaired." : "The check found a part in the wrong place, and it was repaired."
+        : `The check found ${look ? "something that may not look right" : "a part that may be in the wrong place"}. ${mended.result === "rejected" || mended.result === "broken" ? "A repair did not make it better" : "It could not be repaired just now"}, so the first drawing is kept.` });
       else if (result.stopped) set({ notice: `Stopped early, your drawings are kept. ${ERRORS[trouble()]}` });
       else if (stillFilled.has(result.final.name)) set({ notice: "The AI drew a background although none was asked for. Try again if you need it transparent." });
       else if (mode === "fast" && !result.final.blind) set({ notice: "The AI could not check this drawing. Look at it yourself." });
