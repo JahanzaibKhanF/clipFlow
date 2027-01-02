@@ -5,7 +5,7 @@
 // prompt: the prompt box with a fake planner and fake writers: a 3D drawing, a change of it, undo
 // Run camera and light one after the other, not side by side: both are heavy for the processor.
 // library: LIB in the sandbox: same pictures, browser store, missing files, wrong names, no network
-// models: every model of the library is seen, its movement moves and closes its loop; water; things on branches, tables and copies
+// models: every model of the library is seen, its movement moves and closes its loop; plants in the wind; water; things on branches, tables and copies
 // film: light and air of the finished picture: plain backgrounds keep their colour, graphics over a video stay clear, the export has full effects, a failure gives the normal picture
 // forgive: code with the usual mistakes still gives a picture, always the same one
 // steps: a scene that adds to earlier values in the real editor, like camera
@@ -185,14 +185,14 @@ const sections = {
     await page.close();
   }),
   models: () => withCard(async (own) => {
-    const { page } = await sandboxPage(own), bad = [], list = await page.evaluate(async () => Object.entries((await import('/__three/libraryList.js')).LIBRARY_FILES).filter(([, f]) => f.kind === 'model').map(([n, f]) => [n, f.size, Object.keys(f.moves ?? {})]));
+    const windy = /^(tree_|bush|fern|grass_tuft|flowers|palm|foliage)/, { page } = await sandboxPage(own), bad = [], list = await page.evaluate(async () => Object.entries((await import('/__three/libraryList.js')).LIBRARY_FILES).filter(([, f]) => f.kind === 'model').map(([n, f]) => [n, f.size, Object.keys(f.moves ?? {})]));
     // Pictures at some times, from two sandboxes: how much of the picture is not the plain background, and how much it changes.
     await page.evaluate(() => { window.film = async (code, times) => { const s = new Sandbox(640, 360), l = await s.load(code); if (!l.ok) { s.dispose(); return { error: l.error }; } const all = []; for (const t of times) { const r = await s.render(t, 320, 180); if (!r.ok) { s.dispose(); return { error: r.error }; } all.push(read(r.bmp)); } s.dispose(); const d = all[0].data, pink = (a) => { let n = 0; for (let i = 0; i < a.data.length; i += 4) if (a.data[i] > 200 && a.data[i + 1] < 90 && a.data[i + 2] > 200) n++; return n; }; let on = 0; for (let i = 0; i < d.length; i += 4) if (Math.abs(d[i] - d[0]) + Math.abs(d[i + 1] - d[1]) + Math.abs(d[i + 2] - d[2]) > 24) on++; return { on: on / (d.length / 4), diffs: all.map((a) => diff(all[0], a)), pink: pink(all[0]), notes: l.notes }; }; });
     const scene = (body, update, from, to) => `// cycle: 3\nfunction build(THREE,w,h,LIB){const scene=new THREE.Scene(),camera=new THREE.PerspectiveCamera(35,w/h,0.05,800);${body};camera.position.set(${from});camera.lookAt(${to});return{scene,camera,update(t){${update}}}}`, studio = "LIB.environment(scene,'studio',{shadows:false});scene.background=new THREE.Color('#00c0ff')";
     for (let i = 0; i < list.length; i += 4) await Promise.all(list.slice(i, i + 4).map(async ([n, [w, h, l], moves]) => { const far = Math.hypot(w, h, l) * 1.7, y = n === 'foliage' ? 0 : h / 2;
       for (const move of moves.length ? moves : ['']) { const r = await page.evaluate(([c, t]) => film(c, t), [scene(`${studio};const m=LIB.model('${n}');scene.add(m)`, move ? `m.animate('${move}',t)` : '', [far * 0.6, y + far * 0.25, far * 0.75], [0, y, 0]), [0.4, 1.13, 3.4]]);
-        // Something of a good size in its own colours; its movement moves, and after 3 seconds it is where it began. Without a movement it stands still.
-        if (r.error || r.notes || !(r.on > 0.012) || (move ? !(r.diffs[1] > 0.0004) : r.diffs[1] !== 0) || r.diffs[2] > 0.0015) bad.push([n, move, r]); } }));
+        // Something of a good size in its own colours; its movement moves, and after 3 seconds it is where it began. Without a movement it stands still, only leaves and grass move in the wind.
+        if (r.error || r.notes || !(r.on > 0.012) || (move ? !(r.diffs[1] > 0.0004) : windy.test(n) ? !(r.diffs[1] > 0.0001) : r.diffs[1] !== 0) || r.diffs[2] > 0.0015) bad.push([n, move, r]); } }));
     assert.deepEqual(bad, []);
     const ball = "const ball=new THREE.Mesh(new THREE.SphereGeometry(0.3,24,16),new THREE.MeshBasicMaterial({color:'#ff00ff'}))", see = async (name, body, from, to, want) => { const r = await page.evaluate(([c, t]) => film(c, t), [scene(`${studio};${ball};${body}`, '', from, to), [0]]); console.log('models', name, JSON.stringify(r)); if (r.error || r.notes || !want(r.pink)) bad.push([name, r]); };
     for (const t of ['tree_1', 'tree_2', 'tree_3']) for (const how of ['hang', 'sit']) await see(`${how} ${t}`, `const t=LIB.model('${t}');scene.add(t);t.${how}(ball,0)`, [0, 4, 17], [0, 4.5, 0], (n) => n > 12);

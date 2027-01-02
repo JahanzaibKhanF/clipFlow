@@ -68,33 +68,38 @@ function texture(it, v, color) {
 const over = (color, mean) => { const c = new T.Color(color); return c.setRGB(c.r / Math.max(0.004, mean[0]), c.g / Math.max(0.004, mean[1]), c.b / Math.max(0.004, mean[2]), T.LinearSRGBColorSpace); };
 
 // ---- Materials: laid on any shape from three sides, in metres, so no shape needs uv coordinates
+// Surfaces without a made pattern (no boards, bricks or threads) are laid in shifted patches, so nothing is seen twice. The patches repeat after 8 sizes too.
+const NATURAL = { grass: 1, soil: 1, sand: 1, rock: 1, leaves: 1, concrete: 1 };
+const PATCHES = 'float libH(vec2 v) { return fract(sin(dot(mod(v, 8.0), vec2(12.71, 31.17))) * 437.585); }\nfloat libPatch(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(libH(i), libH(i + vec2(1.0, 0.0)), f.x), mix(libH(i + vec2(0.0, 1.0)), libH(i + 1.0), f.x), f.y); }\n' +
+  'vec4 libTwo(sampler2D m, vec2 q, vec2 a, vec2 b, vec3 k) { vec4 x = textureGrad(m, q + sin(vec2(3.0, 7.0) * k.x), a, b); return k.y < 0.002 ? x : k.y > 0.998 ? textureGrad(m, q + sin(vec2(3.0, 7.0) * (k.x + 1.0)), a, b) : mix(x, textureGrad(m, q + sin(vec2(3.0, 7.0) * (k.x + 1.0)), a, b), k.y); }\n';
 const MORE = ['metalness', 'side', 'transparent', 'opacity', 'emissiveIntensity', 'flatShading', 'envMapIntensity', 'wireframe', 'depthWrite', 'alphaTest', 'visible'];
 function material(...args) {
   const a = sort(args), o = a.o; let name = a.name; if (a.numbers.length && o.color === undefined) o.color = a.numbers[0]; if (name && name[0] === '#') { if (o.color === undefined) o.color = name; name = 'plain'; }
   const word = String(name).toLowerCase().trim().replace(/[\s-]+/g, '_'); if (WATER.test(word)) return water(o); if (GREEN.test(word)) { if (o.color === undefined) o.color = '#3f6b22'; name = 'grass'; }
-  const it = find(name, 'material'), mean = it.info.mean, metal = name === 'metal' || it.name === 'metal';
+  const it = find(name, 'material'), mean = it.info.mean, metal = name === 'metal' || it.name === 'metal', natural = !!NATURAL[it.name];
   const m = new T.MeshStandardMaterial({ roughness: num(o.roughness, 1), metalness: metal ? 0.9 : 0 });
   for (const k of MORE) if (typeof o[k] === (['side', 'opacity', 'emissiveIntensity', 'metalness', 'envMapIntensity', 'alphaTest'].includes(k) ? 'number' : 'boolean')) m[k] = o[k]; if (o.emissive !== undefined && o.emissive !== null) m.emissive.set(o.emissive); if (m.opacity < 1) m.transparent = true;
   if (o.color !== undefined) m.color.set(o.color); else if (mean) m.color.setRGB(mean[0], mean[1], mean[2], T.LinearSRGBColorSpace); else m.color.set(it.info.color);
   if (!it.json) { m.roughness = num(o.roughness, it.info.rough || 0.8); return m; }
   const u = { libMap: { value: texture(it, it.json.color, true) }, libNormal: { value: texture(it, it.json.normal) }, libRough: { value: texture(it, it.json.rough) }, libSize: { value: above(o.size, it.json.size) }, libMean: { value: new T.Vector3(...mean) } };
+  const take = (t) => (natural ? 'libTwo(' + t + ', q, a, b, k)' : 'textureGrad(' + t + ', q, a, b)');
   m.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, u);
     s.vertexShader = 'varying vec3 vLibP; varying vec3 vLibN; flat varying mat3 vLibM;\n' + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n' +
       'mat3 libO = mat3(modelMatrix), libR = normalMatrix;\n#ifdef USE_INSTANCING\nlibO = libO * mat3(instanceMatrix); libR = libR * mat3(instanceMatrix);\n#endif\n' +
       'vLibP = position * vec3(length(libO[0]), length(libO[1]), length(libO[2])); vLibN = normal; vLibM = mat3(normalize(libR[0]), normalize(libR[1]), normalize(libR[2]));');
-    s.fragmentShader = 'varying vec3 vLibP; varying vec3 vLibN; flat varying mat3 vLibM; uniform sampler2D libMap, libNormal, libRough; uniform float libSize; uniform vec3 libMean;\n' + s.fragmentShader
+    s.fragmentShader = 'varying vec3 vLibP; varying vec3 vLibN; flat varying mat3 vLibM; uniform sampler2D libMap, libNormal, libRough; uniform float libSize; uniform vec3 libMean;\n' + (natural ? PATCHES : '') + s.fragmentShader
       .replace('#include <map_fragment>',
         'vec3 libW = pow(abs(normalize(vLibN)), vec3(5.0)); libW /= libW.x + libW.y + libW.z; vec3 libP = vLibP / libSize, libX = dFdx(libP), libY = dFdy(libP), libC = vec3(0.0), libD = vec3(0.0), libF = vec3(0.0); float libG = 0.0;\n' +
         // A second, much larger view of the same picture hides the repeating pattern. Everything repeats after 8 sizes, so a loop can close.
-        '#define LIB(w, s, e) if (w > 0.03) { vec2 q = libP.s, a = libX.s, b = libY.s; libC += w * textureGrad(libMap, q, a, b).rgb; libF += w * textureGrad(libMap, q * 0.125 + 0.37, a * 0.125, b * 0.125).rgb; libG += w * textureGrad(libRough, q, a, b).g; vec2 d = textureGrad(libNormal, q, a, b).xy * 2.0 - 1.0; libD += w * (e); }\n' +
+        '#define LIB(w, s, e) if (w > 0.03) { vec2 q = libP.s, a = libX.s, b = libY.s; ' + (natural ? 'float n = libPatch(q) * 5.0; vec3 k = vec3(floor(n), smoothstep(0.3, 0.7, fract(n)), 0.0); ' : '') + 'libC += w * ' + take('libMap') + '.rgb; libF += w * textureGrad(libMap, q * 0.125 + 0.37, a * 0.125, b * 0.125).rgb; libG += w * ' + take('libRough') + '.g; vec2 d = ' + take('libNormal') + '.xy * 2.0 - 1.0; libD += w * (e); }\n' +
         'LIB(libW.x, zy, vec3(0.0, d.y, d.x)) LIB(libW.y, xz, vec3(d.x, 0.0, d.y)) LIB(libW.z, xy, vec3(d.x, d.y, 0.0))\n' +
-        'float libV = clamp(dot(libF, vec3(0.3, 0.6, 0.1)) / dot(libMean, vec3(0.3, 0.6, 0.1)), 0.5, 1.6), libA = smoothstep(0.004, 0.03, max(length(libX), length(libY))) * 0.75;\n' +
-        'diffuseColor.rgb *= min(mix(libC * mix(1.0, libV, 0.45), libF, libA) / libMean, vec3(6.0));')
+        'float libV = clamp(dot(libF, vec3(0.3, 0.6, 0.1)) / dot(libMean, vec3(0.3, 0.6, 0.1)), 0.5, 1.6), libA = smoothstep(0.004, 0.03, max(length(libX), length(libY))) * ' + (natural ? '0.15' : '0.75') + ';\n' +
+        'diffuseColor.rgb *= min(mix(libC * mix(1.0, libV, ' + (natural ? '0.6' : '0.45') + '), libF, libA) / libMean, vec3(6.0));')
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = ' + (metal ? 'roughness * libG' : 'roughness * mix(libG, 1.0, 0.45)') + ';')
       .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nnormal = normalize(normal + vLibM * libD * faceDirection);');
   };
-  m.customProgramCacheKey = () => 'lib-' + metal;
+  m.customProgramCacheKey = () => 'lib-' + metal + natural;
   m.clone = () => { const c = material(name, o); c.color.copy(m.color); c.emissive.copy(m.emissive); for (const k of ['roughness', ...MORE]) c[k] = m[k]; return c; };
   return m;
 }
@@ -175,13 +180,23 @@ function shape(it, p, i) {
   if (p.bone !== undefined) { g.setAttribute('skinIndex', new T.BufferAttribute(new Uint8Array(it.data, at + p.bone, p.n * 4), 4)); g.setAttribute('skinWeight', new T.BufferAttribute(new Uint8Array(it.data, at + p.weight, p.n * 4), 4, true)); }
   geometries.set(key, g); return g;
 }
+// A gentle wind in leaves and grass: slow bending, each plant in its own time (the time follows from its size and turn, so a landscape that repeats can loop), and small quick movements of single leaves. In a repeating drawing both come round
+// exactly. Trunks and branches stand still, so things on them stay in place. High plants move less than their height suggests.
+function windy(m, tall) {
+  const turns = (every) => (loops ? Math.max(1, Math.round(seconds / every)) / seconds : 1 / every) * 2 * Math.PI, wind = new T.Vector4(turns(3), turns(1.3), tall > 2 ? 0.05 : tall * 0.09, Math.min(0.03, tall * 0.02));
+  m.onBeforeCompile = (s) => { s.uniforms.libTime = clock; s.uniforms.libWind = { value: wind };
+    s.vertexShader = 'uniform float libTime; uniform vec4 libWind;\n' + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvec3 libAt = transformed; float libOwn = 0.0;\n#ifdef USE_INSTANCING\nlibAt = mat3(instanceMatrix) * libAt; libOwn = dot(instanceMatrix[0].xyz, vec3(5.1, 3.3, 4.3));\n#endif\n' +
+      'float libUp = clamp(position.y / ' + tall.toFixed(2) + ', 0.0, 1.0), libSlow = sin(libOwn + dot(libAt.xz, vec2(0.45, 0.28)) - libWind.x * libTime) + 0.5 * sin(libOwn * 1.7 + dot(libAt.xz, vec2(-0.9, 1.3)) - libWind.y * libTime);\n' +
+      'transformed += vec3(libSlow, 0.0, libSlow * 0.5) * libWind.z * libUp * libUp + vec3(1.0, 0.6, 0.8) * sin(libOwn + dot(libAt, vec3(3.1, 2.3, 3.7)) + libWind.y * libTime) * libWind.w * libUp;'); };
+  m.customProgramCacheKey = () => 'lib-wind' + tall.toFixed(2); return m;
+}
 function surface(it, s, o) {
   const color = s.main === 2 ? o.color2 : s.main ? o.color : undefined;
   if (s.library) return material(s.library, { color: color || s.color });
   const m = new (s.coat ? T.MeshPhysicalMaterial : T.MeshStandardMaterial)({ roughness: s.rough, metalness: s.metal || 0 }); if (s.coat) { m.clearcoat = s.coat; m.clearcoatRoughness = 0.06; }
   if (s.map) { m.map = texture(it, s.map, true); if (color || s.color) m.color.copy(over(color || s.color, s.mean)); } else { m.color.set(color || s.color); if (s.dim) m.color.multiplyScalar(s.dim); }
   if (s.normal) m.normalMap = texture(it, s.normal); if (s.shape) { m.alphaMap = texture(it, s.shape); m.alphaTest = 0.42; } if (s.double) m.side = T.DoubleSide; if (s.glow) { m.emissive.set(s.glow); m.emissiveIntensity = s.power; } if (s.glass) m.envMapIntensity = 1.3;
-  return m;
+  return s.shape && it.info.plant ? windy(m, it.info.size[1]) : m;
 }
 function simple(it, o) { // the file is missing
   if (it.unknown) return new T.Group(); // a grey shape would only disturb
@@ -269,8 +284,10 @@ function copies(...args) {
   if (!it.json || it.json.bones) { const all = many.slice(0, it.json ? 20 : 300).map((p) => { const m = model(name, Object.assign({}, o, p.color ? { color: p.color } : {}, { size: p.size })); m.position.set(p.x, p.y, p.z); m.rotation.y = p.turn || 0; group.add(m); return m; }); group.animate = (...b) => { const s = sort(b), t = s.numbers.length ? s.numbers[0] : now; all.forEach((m, i) => m.animate(s.texts[0], t + i * 0.37, s.numbers[1])); return group; }; group.play = (...b) => { all.forEach((m) => m.play(...b)); return group; }; group.update = () => group.play(); return like(all.length, (i) => all[i]); }
   const j = it.json, mats = {}, [sx, sy, sz] = it.info.size, radius = Math.hypot(sx, sy, sz) / 2, hasFar = !!it.info.far, mesh = (p, i) => { const x = new T.InstancedMesh(shape(it, p, i), mats[p.mat] || (mats[p.mat] = surface(it, j.mats[p.mat], o)), many.length); x.frustumCulled = false; x.castShadow = sy > 0.6; x.receiveShadow = true; x.node = new T.Matrix4().setPosition(...(j.nodes[p.node] || [0, 0, 0])); x.main = j.mats[p.mat].main; x.count = 0; if (x.main) x.setColorAt(0, new T.Color(1, 1, 1)); group.add(x); return x; };
   const near = [], far = []; j.parts.forEach((p, i) => (p.far ? far : near).push(mesh(p, i)));
-  const base = new T.Color(o.color || it.info.color), all = many.map((p, i) => { const size = p.size || 1, m = new T.Matrix4().compose(new T.Vector3(p.x || 0, p.y || 0, p.z || 0), new T.Quaternion().setFromAxisAngle(new T.Vector3(0, 1, 0), p.turn === undefined ? i * 2.4 : p.turn), new T.Vector3(size, size, size)), r = Math.sin(size * 57.3 + (p.turn === undefined ? i + 1 : p.turn) * 127.1) * 43758.5453, c = new T.Color(1, 1, 1);
-    if (p.color) { const q = new T.Color(p.color); c.setRGB(q.r / Math.max(0.01, base.r), q.g / Math.max(0.01, base.g), q.b / Math.max(0.01, base.b)); } else if (hasFar) { const v = r - Math.floor(r); c.setRGB(0.8 + v * 0.35, 0.86 + v * 0.22, 0.8 + v * 0.2); } return { m, c, at: new T.Vector3(p.x || 0, (p.y || 0) + sy * size / 2, p.z || 0), r: radius * size, d: 0 }; });
+  const base = new T.Color(o.color || it.info.color), all = many.map((p, i) => { const size = p.size || 1, r = Math.sin(size * 57.3 + (p.turn === undefined ? i + 1 : p.turn) * 127.1) * 43758.5453, c = new T.Color(1, 1, 1), part = (k) => { const q = Math.sin(r * k) * 1000; return q - Math.floor(q); }, grows = !!it.info.plant, turn = new T.Quaternion().setFromAxisAngle(new T.Vector3(0, 1, 0), p.turn === undefined ? i * 2.4 : p.turn);
+    // No two plants are quite the same: a little taller or lower, leaning a little, greener or drier.
+    if (grows) turn.premultiply(new T.Quaternion().setFromEuler(new T.Euler((part(1.3) - 0.5) * (sy > 2 ? 0.07 : 0.24), 0, (part(1.7) - 0.5) * (sy > 2 ? 0.07 : 0.24)))); const m = new T.Matrix4().compose(new T.Vector3(p.x || 0, p.y || 0, p.z || 0), turn, new T.Vector3(size, size * (grows ? 0.92 + part(2.1) * 0.16 : 1), size));
+    if (p.color) { const q = new T.Color(p.color); c.setRGB(q.r / Math.max(0.01, base.r), q.g / Math.max(0.01, base.g), q.b / Math.max(0.01, base.b)); } else if (hasFar || grows) { const v = r - Math.floor(r), dry = part(2.9); c.setRGB(0.74 + v * 0.3 + dry * 0.22, 0.84 + v * 0.26, 0.78 + v * 0.22 - dry * 0.12); } return { m, c, at: new T.Vector3(p.x || 0, (p.y || 0) + sy * size / 2, p.z || 0), r: radius * size, d: 0 }; });
   const spots = entry.spots; like(many.length, (i) => { if (!spots[i]) { const s = spots[i] = new T.Object3D(), z = many[i].size; all[i].m.decompose(s.position, s.quaternion, s.scale); s.rotation.set(0, many[i].turn === undefined ? i * 2.4 : many[i].turn, 0); s.size = { width: sx * z, height: sy * z, length: sz * z }; s.animate = s.play = s.roll = () => s; places(s, it, 1, z); } return spots[i]; });
   const follow = () => spots.forEach((s, i) => { const c = all[i], z = Math.max(Math.abs(s.scale.x), Math.abs(s.scale.y), Math.abs(s.scale.z)); s.updateMatrix(); c.m.copy(s.matrix); c.at.copy(s.position); c.at.y += sy * z / 2; c.r = radius * z; c.off = !s.visible || !(z > 0); if (s.children.length && s.parent !== group) group.add(s); });
   const view = new T.Matrix4(), frustum = new T.Frustum(), eye = new T.Vector3(), ball = new T.Sphere(), M = new T.Matrix4(), most = hasFar ? Math.max(4, Math.floor(45000 / it.info.triangles)) : Infinity;
