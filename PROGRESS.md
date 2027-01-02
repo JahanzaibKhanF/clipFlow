@@ -1,4 +1,21 @@
-## 2027-01-02, second round: bigger library, real trees with places, a stricter check (branch `feat/3d-library`, the newest). Continue here
+## 2027-01-02, third round: faster and smarter (branch `feat/3d-library`)
+
+**Confirmed by the owner with real AI:** a sailboat at sunset with eagles and a woman walking her dog on a street, both 9 of 10. First pictures after 160 and 224 seconds, then 1 to 2 minutes of check and repair.
+
+- **The first picture ends the waiting.** From then on the user can play, export, save and write the next request. Check and repair go on quietly (`behind` in `animateJob.ts`, `checkQuietly` in `useAssistant.tsx`).
+  A better repair takes the place of the first picture only if the user has not changed, removed or exported the drawing meanwhile. If the first picture is kept, nothing is said. The old picture goes on moving until
+  the new one is loaded. The number of AI calls is the same; a check that no longer matters is stopped.
+- **Where the time goes**, measured with fake replies that answer at once (home laptop, first request): jungle 8.4 s before and 5.7 s now, animal 8.0 s before and 4.6 s now. That was all our own work: ten large
+  pictures for the check before anything was shown, and the scene built twice. Now only nine tiny ones are tried, and the preview takes over the scene that was tried (`keepTried`). Everything else is the AI
+  thinking and writing; that cannot be measured with fake replies.
+- **Instructions for 3D**: about a fifth shorter. The planner names the library items that could matter; only those are described, the others stand there by name, so nothing is lost. The writer is asked for compact code and no second
+  draft. Flat drawings are only asked for no comments and no repeated lines: "compact" gave poor drawings there once.
+- **Titles** (`calmPlace.ts`, `calmLook.ts`): without a wished place they go where the picture is calm, top or bottom first, never over the main thing or other words. Worked out while the AI writes the title, without another AI call. The user's place wins.
+- **Natural sizes**: writers plan in real metres, small things come nearer instead of growing, and the check reports impossible sizes.
+
+**Not tested:** how much faster the real AI answers, and whether it follows the new advice.
+
+## 2027-01-02, second round: bigger library, real trees with places, a stricter check (branch `feat/3d-library`)
 
 **Confirmed by the owner with real AI:** it chose 3D by itself, the glowing pixels are beautiful, nothing failed.
 New problem they found: for "a tree with honey bee home and a snake" the tree top was made of lumps with the picture of fallen leaves and looked like stones. The check did not notice.
