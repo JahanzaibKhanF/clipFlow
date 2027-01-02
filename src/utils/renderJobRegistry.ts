@@ -6,6 +6,11 @@
  */
 const activeJobs = new Map<string, { cancelled: boolean }>();
 
+const exportListeners = new Set<() => void>();
+/** Called when an export begins: from then on the picture must stay what the user exported. Returns how to stop listening. */
+export const onExportStart = (l: () => void) => { exportListeners.add(l); return () => { exportListeners.delete(l); }; };
+export const exportStarts = () => exportListeners.forEach((l) => l());
+
 export function registerJob(jobId: string) {
   activeJobs.set(jobId, { cancelled: false });
 }

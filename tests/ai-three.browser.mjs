@@ -123,8 +123,9 @@ async function prompt() {
   const orange = async () => { const m = await middle(); return (m && m[0] > 100 && m[2] < 90) || m; }, blue = async () => { const m = await middle(); return (m && m[2] > 100 && m[0] < 90) || m; };
   await say('a 3D box, the camera moves around it'); await until(orange, 'the 3D drawing is shown'); await until(() => store.json.generatedCanvases?.[0]?.code === CLEAR || 'other code', 'saved');
   await page.getByText('Drew the box').waitFor(); await page.screenshot({ path: `${out}/prompt.png` });
+  await until(() => sent.length === 2 || sent, 'the quiet check'); // the next request would end it
   await say('make it blue'); await until(blue, 'the change is shown'); await page.getByText('Changed the box').waitFor();
-  await until(() => store.json.generatedCanvases?.[0]?.code === BLUER || 'other code', 'the change is saved');
+  await until(() => store.json.generatedCanvases?.[0]?.code === BLUER || 'other code', 'the change is saved'); await until(() => sent.length === 4 || sent, 'the quiet check of the change');
   await page.keyboard.press('Escape'); await page.evaluate(() => document.activeElement?.blur()); await page.keyboard.press('Control+z'); await until(orange, 'undo brings the old one back');
   assert.deepEqual(sent, [['', '3d', undefined], ['/review', '3d', 'blind'], ['/refine', '3d', undefined], ['/review', '3d', 'change']]); assert.deepEqual(page.errors, []); await page.context().close();
 }

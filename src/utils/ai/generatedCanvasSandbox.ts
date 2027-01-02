@@ -425,6 +425,20 @@ export class GeneratedCanvasSandbox {
   dispose() { this.life++; this.removeIframe(); }
 }
 
+/**
+ * A drawing that was just tried out and will be shown next: the preview takes this sandbox instead of loading the
+ * same code again, which saves one to three seconds in 3D. Only the latest is kept, and only for a short while.
+ */
+let tried: { code: string; sandbox: GeneratedCanvasSandbox; timer: ReturnType<typeof setTimeout> } | undefined;
+export function keepTried(code: string, sandbox: GeneratedCanvasSandbox) {
+  takeTried(tried?.code ?? "")?.dispose();
+  tried = { code, sandbox, timer: setTimeout(() => takeTried(code)?.dispose(), 30000) };
+}
+export function takeTried(code: string): GeneratedCanvasSandbox | undefined {
+  if (!tried || tried.code !== code) return undefined;
+  const { sandbox, timer } = tried; clearTimeout(timer); tried = undefined; return sandbox;
+}
+
 /** The one way preview and export create a layer's sandbox and render its frames. */
 export function createLayerSandbox(gc: GeneratedCanvasDetails): GeneratedCanvasSandbox {
   return new GeneratedCanvasSandbox(gc.authorWidth || AUTHOR_WIDTH, gc.authorHeight || AUTHOR_HEIGHT);

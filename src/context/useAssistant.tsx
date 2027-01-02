@@ -10,6 +10,8 @@ import { useMediaImport } from "../hooks/useMediaImport";
 import type { PickedMediaFile } from "../utils/pickMediaFiles";
 import type { AppContextType } from "../types/types";
 import { animateJob, no3d } from "../utils/ai/animateBrowser";
+import type { Behind } from "../utils/ai/animateJob";
+import { onExportStart } from "../utils/renderJobRegistry";
 import { createAssistant, entriesToSave, readEntries, type Assistant, type StepResult } from "../utils/ai/assistantJob";
 import { MAX_PLAN_LAYERS, instructionFor, type AssistantLayer, type AssistantStep, type LayerKind } from "../utils/ai/assistantPlan";
 import { loadRequests, saveRequests } from "../utils/projectLocalStore";
@@ -57,6 +59,29 @@ function useAssistantJob(initialPrompt?: string, initialFiles?: PickedMediaFile[
   const engine = useEngineControls(), engineRef = useRef(engine); engineRef.current = engine;
   const director = useDirector(), layers = useGraphicLayers(), [text, setText] = useState(""), [added, setAdded] = useState("");
 
+  /**
+   * Check and repair go on quietly after the first picture. They end as soon as the user changes, removes or exports
+   * the drawing: what somebody has worked with is never exchanged.
+   */
+  const checks = useRef(new Map<string, { behind: Behind; as: string }>());
+  const asItIs = (id: string) => { const g = appRef.current.generatedCanvasesDetails.find((x) => x.id === id); return g && JSON.stringify({ ...g, zIndex: 0 }); };
+  const leaveAsItIs = (id: string) => { checks.current.get(id)?.behind.stop(); checks.current.delete(id); };
+  const checkQuietly = (behind: Behind | undefined, id: string, code: string, change: number) => {
+    if (!behind) return;
+    const mine = { behind, as: "" }; leaveAsItIs(id); checks.current.set(id, mine);
+    // Never before the step itself is finished and has its place in the undo history.
+    void Promise.all([behind.done, new Promise((ok) => setTimeout(ok, OWN_UNDO_STEP_MS * 2))]).then(([{ better, note }]) => {
+      if (checks.current.get(id) !== mine) return; checks.current.delete(id);
+      if (better) appRef.current.mendDrawing(id, code, better.code);
+      assistantRef.current?.addNote(id, change, better ? "A small mistake was repaired." : note);
+    });
+  };
+  useEffect(() => {
+    for (const [id, c] of checks.current) { const now = asItIs(id); if (c.as && now !== c.as) leaveAsItIs(id); else if (now) c.as = now; }
+  }, [app.generatedCanvasesDetails]);
+  useEffect(() => { const all = checks.current, stop = () => { for (const id of [...all.keys()]) leaveAsItIs(id); }, off = onExportStart(stop); return () => { off(); stop(); }; }, []);
+
+  const assistantRef = useRef<Assistant | null>(null);
   const run = async (step: AssistantStep, signal: AbortSignal, said: string, onBusy: () => void): Promise<StepResult> => {
     if (appRef.current.activeTemplate) throw new Error("Finish placing your template's media first. Press Advanced to do that.");
     const settled = async (result: StepResult) => { await new Promise((done) => setTimeout(done, OWN_UNDO_STEP_MS)); return result; };
@@ -81,36 +106,30 @@ function useAssistantJob(initialPrompt?: string, initialFiles?: PickedMediaFile[
     try {
       if (step.kind === "draw") {
         const shown = () => { const { drawings, picked, run } = animateJob.get(); return drawings.find((d) => d.run === run && d.id === picked); };
-        let added: { id: string; startTime: number; code: string; change: number } | undefined;
-        // The first drawing is shown at once; the check and a small repair go on behind it.
-        const add = () => {
-          const drawing = shown(); if (added || signal.aborted || !drawing) return;
-          const a = appRef.current, others = [a.clipsDetails, a.imagesDetails, a.blursDetails, a.shapesDetails, a.brushesDetails, a.generatedCanvasesDetails].flat(), change = a.upcomingChange();
-          added = { ...layers.add(drawing, step.start, behindTitlesZ(a.textsDetails.map((t) => t.zIndex ?? 0), others.map((l) => l.zIndex ?? 0))), code: drawing.code, change };
-          showDrawing(added.startTime, added.id, drawing.code);
-        };
-        const stop = animateJob.subscribe(() => { if (animateJob.get().busy && animateJob.get().run) add(); });
         // The AI chose 3D, not the user: a browser that cannot show it gets a flat drawing instead of an error.
         const solid = step.dimension && (/\b3[\s-]*d\b/i.test(said) || !(await no3d())) ? step.dimension : undefined;
-        try { await animateJob.make(step.prompt, "fast", step.seconds, step.background, solid, step.movement ? onceLength(step.seconds) : undefined); } finally { stop(); }
-        const { error, notice } = animateJob.get(), final = shown(); add();
-        if (!added) throw new Error(error || "The drawing was stopped.");
-        // Stopped during the repair: the drawing is there, so the step is done.
-        if (!signal.aborted && final && final.code !== added.code) appRef.current.mendDrawing(added.id, added.code, final.code);
-        return await settled({ layers: [added.id], note: signal.aborted ? "" : [notice, fits(added.code, step.seconds)].filter(Boolean).join(" "), change: added.change });
+        // It ends with the first picture: from then on everything can be used.
+        const behind = await animateJob.make(step.prompt, "fast", step.seconds, step.background, solid, step.movement ? onceLength(step.seconds) : undefined, true);
+        const { error, notice } = animateJob.get(), drawing = shown();
+        if (signal.aborted || !drawing) { behind?.stop(); throw new Error(error || "The drawing was stopped."); }
+        const a = appRef.current, others = [a.clipsDetails, a.imagesDetails, a.blursDetails, a.shapesDetails, a.brushesDetails, a.generatedCanvasesDetails].flat(), change = a.upcomingChange();
+        const added = layers.add(drawing, step.start, behindTitlesZ(a.textsDetails.map((t) => t.zIndex ?? 0), others.map((l) => l.zIndex ?? 0)));
+        showDrawing(added.startTime, added.id, drawing.code); checkQuietly(behind, added.id, drawing.code, change);
+        return await settled({ layers: [added.id], note: [notice, fits(drawing.code, step.seconds)].filter(Boolean).join(" "), change });
       }
-      const layer = appRef.current.generatedCanvasesDetails.find((g) => g.id === step.layerId)!;
+      const layer = appRef.current.generatedCanvasesDetails.find((g) => g.id === step.layerId)!; leaveAsItIs(layer.id);
       const now = onceSeconds(layer.code), moves = step.kind === "change" ? step.movement : undefined, length = layer.endTime - layer.startTime;
       // Only said when it changes: a movement that plays once keeps its length otherwise.
       const once = moves === "loop" ? (now ? 0 : undefined) : moves === "once" || (now && step.seconds) ? onceLength(step.seconds ?? now ?? length) : undefined;
-      await animateJob.change({ id: layer.id, code: layer.code, prompt: layer.prompt, seconds: layer.endTime - layer.startTime }, step.text, step.kind === "change" ? step.dimension : undefined, once);
+      const behind = await animateJob.change({ id: layer.id, code: layer.code, prompt: layer.prompt, seconds: layer.endTime - layer.startTime }, step.text, step.kind === "change" ? step.dimension : undefined, once, true);
       const { change, error } = animateJob.get();
-      if (signal.aborted || !change?.drawing) throw new Error(error || "The drawing was stopped.");
+      if (signal.aborted || !change?.drawing) { behind?.stop(); throw new Error(error || "The drawing was stopped."); }
       animateJob.closeChange();
-      if (!appRef.current.generatedCanvasesDetails.some((g) => g.id === layer.id)) throw new Error("The drawing was stopped. It is no longer in the video.");
+      if (!appRef.current.generatedCanvasesDetails.some((g) => g.id === layer.id)) { behind?.stop(); throw new Error("The drawing was stopped. It is no longer in the video."); }
       const number = appRef.current.upcomingChange(); layers.redraw(layer.id, change.drawing.code, change.drawing.prompt, once && step.seconds ? step.seconds : undefined); showDrawing(layer.startTime, layer.id, change.drawing.code);
-      // The check says so when the change is hard to see or when something else changed too.
-      return await settled({ layers: [layer.id], change: number, note: change.verdict?.startsWith("The change is visible and the rest is the same") ? "" : change.verdict });
+      // The quiet check says so later when the change is hard to see or when something else changed too.
+      checkQuietly(behind, layer.id, change.drawing.code, number);
+      return await settled({ layers: [layer.id], change: number });
     } finally { words(); signal.removeEventListener("abort", animateJob.cancel); making.end(); }
   };
 
@@ -125,7 +144,7 @@ function useAssistantJob(initialPrompt?: string, initialFiles?: PickedMediaFile[
     },
   };
   // The job outlives many renders; it always works with what the latest one shows.
-  const assistant = (made.current ??= createAssistant(ports)); Object.assign(assistant.ports, ports);
+  const assistant = assistantRef.current = (made.current ??= createAssistant(ports)); Object.assign(assistant.ports, ports);
   useEffect(() => () => assistant.cancel(), [assistant]);
   const state = useSyncExternalStore(assistant.subscribe, assistant.get, assistant.get);
 

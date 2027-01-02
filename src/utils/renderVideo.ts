@@ -24,7 +24,7 @@ import {
 } from "../types/types";
 import { clientRender } from "./clientRender";
 import { renderWithWebCodecs, pickSupportedWebCodecsConfig } from "./webCodecsRender";
-import { registerJob, isJobCancelled, unregisterJob } from "./renderJobRegistry";
+import { exportStarts, registerJob, isJobCancelled, unregisterJob } from "./renderJobRegistry";
 import { keepExport } from "./recentVideosStore";
 import type { useAppDetailsContext } from "../context/useAppContext";
 
@@ -54,6 +54,7 @@ export async function renderVideo(
   generatedCanvasesDetails: GeneratedCanvasDetails[] = [],
   keep: { userId: string | null; replacing: string[] } = { userId: null, replacing: [] },
 ): Promise<string> {
+  exportStarts();
   const width = Math.max(2, Math.round(containerDimensions.width || 1280));
   const height = Math.max(2, Math.round(containerDimensions.height || 720));
   const outFps = Math.round(fps || 30);

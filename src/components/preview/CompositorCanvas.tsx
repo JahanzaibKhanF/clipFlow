@@ -11,7 +11,7 @@ import { toast } from "react-toastify";
 import { useAppDetailsContext } from "../../context/useAppContext";
 import { CanvasEngine } from "../../utils/CanvasEngine";
 import { compositeFrame } from "../../utils/compositeFrame";
-import { createLayerSandbox, isThreeCode, layerTime, onceSeconds, passSeconds, type GeneratedCanvasSandbox } from "../../utils/ai/generatedCanvasSandbox";
+import { AUTHOR_HEIGHT, AUTHOR_WIDTH, createLayerSandbox, isThreeCode, layerTime, onceSeconds, passSeconds, takeTried, type GeneratedCanvasSandbox, type SandboxResult } from "../../utils/ai/generatedCanvasSandbox";
 import { PreviewFrames, type PreviewLayer } from "../../utils/ai/previewFrames";
 import { making } from "../../utils/ai/making";
 import type { GeneratedCanvasDetails } from "../../types/types";
@@ -53,12 +53,13 @@ export default function CompositorCanvas({ width, height, onTimeUpdate, onEngine
     loading: boolean;
     three: boolean;
     /** Times this code was too slow to load. */ slow: number;
+    /** Newer code that is being loaded; the old one goes on until it is ready. */ next?: { code: string; sandbox: GeneratedCanvasSandbox };
   }
   const gcCacheRef = useRef<Map<string, GcEntry>>(new Map());
   const framesRef = useRef<PreviewFrames | null>(null);
   const isPlaying = () => engineRef.current?.getState() === "playing";
-  const frameLayer = (gc: GeneratedCanvasDetails): PreviewLayer => {
-    const entry = gcCacheRef.current.get(gc.id);
+  const frameLayer = (now: GeneratedCanvasDetails): PreviewLayer => {
+    const entry = gcCacheRef.current.get(now.id), gc = entry?.next && entry.loadedCode ? { ...now, code: entry.loadedCode } : now;
     return { id: gc.id, code: gc.code, width: gc.width, height: gc.height, start: gc.startTime, end: gc.endTime, pass: passSeconds(gc), repeats: !onceSeconds(gc.code),
       local: (t) => layerTime(gc, t), three: !!entry?.three, ready: !!entry && entry.loadedCode === gc.code };
   };
@@ -67,9 +68,13 @@ export default function CompositorCanvas({ width, height, onTimeUpdate, onEngine
     return (gc && framesRef.current?.get(frameLayer(gc), timeRef.current, isPlaying())) ?? null;
   };
 
+  /** A drawing that was tried out just now has this size. */
+  const ownSize = (gc: GeneratedCanvasDetails) => (gc.authorWidth || AUTHOR_WIDTH) === AUTHOR_WIDTH && (gc.authorHeight || AUTHOR_HEIGHT) === AUTHOR_HEIGHT;
+
   /** Loads what the layer has now. Ends only when that is loaded, cannot run, or the layer is gone. */
   const openCode = (id: string, entry: GcEntry) => {
     const gc = generatedCanvasesRef.current.find((g) => g.id === id); if (!gc || gcCacheRef.current.get(id) !== entry) { entry.loading = false; return; }
+    const tried = ownSize(gc) && takeTried(gc.code); if (tried) { entry.sandbox.dispose(); Object.assign(entry, { sandbox: tried, loading: false, loadedCode: gc.code, three: isThreeCode(gc.code) }); return; }
     entry.loading = true;
     void entry.sandbox.load(gc.code).then((r) => {
       if (gcCacheRef.current.get(id) !== entry) return;
@@ -83,6 +88,18 @@ export default function CompositorCanvas({ width, height, onTimeUpdate, onEngine
     });
   };
 
+  /** New code for a drawing that is being shown: loaded beside it, so that the picture never stands still. */
+  const swapCode = (gc: GeneratedCanvasDetails, entry: GcEntry) => {
+    const tried = ownSize(gc) ? takeTried(gc.code) : undefined, next = { code: gc.code, sandbox: tried ?? createLayerSandbox(gc) }; entry.next?.sandbox.dispose(); entry.next = next;
+    void (tried ? Promise.resolve<SandboxResult>({ ok: true }) : next.sandbox.load(gc.code)).then((r) => {
+      if (entry.next !== next) return; entry.next = undefined;
+      if (gcCacheRef.current.get(gc.id) !== entry) { next.sandbox.dispose(); return; }
+      if (r.ok) { entry.sandbox.dispose(); Object.assign(entry, { sandbox: next.sandbox, loadedCode: gc.code, three: isThreeCode(gc.code) }); return; }
+      next.sandbox.dispose(); openCode(gc.id, entry); // tried again and reported in the usual way
+    });
+  };
+  const closeEntry = (entry: GcEntry) => { entry.sandbox.dispose(); entry.next?.sandbox.dispose(); entry.next = undefined; };
+
   // Create/dispose one sandbox per generated-canvas layer id as the list changes;
   // reload a sandbox's code if the layer's own `code` field changed (e.g. a refine
   // round applied after the layer was already on the timeline).
@@ -92,7 +109,7 @@ export default function CompositorCanvas({ width, height, onTimeUpdate, onEngine
     const liveIds = new Set(generatedCanvasesDetails.map(g => g.id));
     for (const [id, entry] of cache) {
       if (!liveIds.has(id)) {
-        entry.sandbox.dispose();
+        closeEntry(entry);
         cache.delete(id);
       }
     }
@@ -102,7 +119,8 @@ export default function CompositorCanvas({ width, height, onTimeUpdate, onEngine
         entry = { sandbox: createLayerSandbox(gc), loadedCode: null, loading: false, three: false, slow: 0 };
         cache.set(gc.id, entry);
       }
-      if (entry.loadedCode !== gc.code && !entry.loading) { entry.slow = 0; openCode(gc.id, entry); }
+      if (entry.loadedCode === gc.code) { entry.next?.sandbox.dispose(); entry.next = undefined; } // for example undo while the new code was loading
+      else if (!entry.loading && entry.next?.code !== gc.code) { entry.slow = 0; if (entry.loadedCode) swapCode(gc, entry); else openCode(gc.id, entry); }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [generatedCanvasesDetails.map(g => `${g.id}:${g.code}:${g.width}:${g.height}`).join("|")]);
@@ -128,7 +146,7 @@ export default function CompositorCanvas({ width, height, onTimeUpdate, onEngine
     return () => {
       clearInterval(clock); framesRef.current?.dispose(); framesRef.current = null;
       // Dispose every sandbox as well: no leaks.
-      for (const entry of gcCacheRef.current.values()) entry.sandbox.dispose();
+      for (const entry of gcCacheRef.current.values()) closeEntry(entry);
       gcCacheRef.current.clear();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps

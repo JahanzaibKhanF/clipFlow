@@ -125,6 +125,11 @@ export function createAssistant(ports: AssistantPorts) {
     },
     /** Requests kept from an earlier visit go before those made since. */
     restore: (saved: AssistantEntry[]) => { if (saved.length) set({ entries: [...saved.map((e) => ({ ...e, id: ++count })), ...state.entries].slice(-30) }); },
+    /** Something the quiet check found out after the step was done. */
+    addNote: (layerId: string, change: number, note: string) => {
+      const of = (s: WorkStep) => s.state === "done" && s.change === change && s.layers.includes(layerId);
+      if (note && state.entries.some((e) => e.steps.some(of))) set({ entries: state.entries.map((e) => ({ ...e, steps: e.steps.map((s) => (of(s) ? { ...s, note: [s.note, note].filter(Boolean).join(" ") } : s)) })) });
+    },
     clearError: () => { if (state.error) set({ error: "" }); },
 
     /** `onPlanned`: the request became a plan, so the box can be emptied. Until then the user's words stay in it. */
