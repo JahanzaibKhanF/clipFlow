@@ -96,7 +96,7 @@ function check(scene) {
   const wide = (o) => (o.isDirectionalLight ? 0 : o.isSpotLight ? 2 : o.isPointLight ? 3 : 1); lights.sort((a, b) => wide(a) - wide(b)); let shadows = 0;
   lights.forEach((o, i) => {
     if (i >= LIMIT.lights) { o.visible = false; problems.add('Only ' + LIMIT.lights + ' lights are used'); return; }
-    if (o.castShadow && o.shadow) { if (shadows++ >= LIMIT.shadowLights) { o.castShadow = false; return; } const s = o.shadow.mapSize; s.set(Math.min(s.x, LIMIT.shadowMap), Math.min(s.y, LIMIT.shadowMap)); }
+    if (o.castShadow && o.shadow) { if (shadows++ >= LIMIT.shadowLights) { o.castShadow = false; return; } const s = o.shadow.mapSize, most = o.userData.fine ? 4096 : LIMIT.shadowMap; s.set(Math.min(s.x, most), Math.min(s.y, most)); }
   });
   const over = (what, n, max) => { if (n > max) throw new Error('Too many ' + what + ': ' + Math.round(n) + ', the limit is ' + max); };
   over('triangles', triangles, LIMIT.triangles); over('objects', objects, LIMIT.objects);

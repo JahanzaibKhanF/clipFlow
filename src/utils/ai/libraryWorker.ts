@@ -155,19 +155,21 @@ function environment(...args) {
   };
   if (scene) light.apply(scene);
   const dir = new T.Vector3(v[0], Math.max(v[1], 0.24), v[2]).normalize(), side = new T.Vector3(), up = new T.Vector3(), eye = new T.Vector3(), look = new T.Vector3(), at = new T.Vector3(), q = new T.Quaternion();
-  const s = sun.shadow; sun.castShadow = o.shadows !== false; s.mapSize.set(2048, 2048); s.radius = it.name === 'studio' ? 5 : 2.5; side.crossVectors(new T.Vector3(0, 1, 0), dir).normalize(); up.crossVectors(dir, side);
+  let detail = 2048; const s = sun.shadow; sun.castShadow = o.shadows !== false; s.mapSize.set(2048, 2048); const soft = it.name === 'studio' ? 5 : 2.5; s.radius = soft; side.crossVectors(new T.Vector3(0, 1, 0), dir).normalize(); up.crossVectors(dir, side);
   // The shadow picture covers what the camera sees of the ground: fine for a cup, wide for a landscape.
   frames.push(light.follow = (camera) => {
     camera.getWorldPosition(eye); camera.getWorldQuaternion(q); const tilt = camera.isPerspectiveCamera ? Math.tan(camera.fov * Math.PI / 360) * 0.5 : 0; look.set(0, -tilt, -1).normalize().applyQuaternion(q);
-    let d = look.y < -0.02 ? eye.y / -look.y : Infinity; if (!(d > 0) || d > 42) d = Math.min(42, Math.max(4, Math.abs(eye.y) * 9)); const r = 1.25 ** Math.ceil(Math.log(Math.max(0.6, d * 1.15)) / Math.log(1.25)), texel = r * 2 / 2048;
+    let d = look.y < -0.02 ? eye.y / -look.y : Infinity; if (!(d > 0) || d > 42) d = Math.min(42, Math.max(4, Math.abs(eye.y) * 9)); const r = 1.25 ** Math.ceil(Math.log(Math.max(0.6, d * 1.15)) / Math.log(1.25)), texel = r * 2 / detail;
     at.copy(eye).addScaledVector(look, d); const a = Math.round(at.dot(side) / texel) * texel, b = Math.round(at.dot(up) / texel) * texel, c = at.dot(dir);
     at.set(0, 0, 0).addScaledVector(side, a).addScaledVector(up, b).addScaledVector(dir, c); const back = r + 40; sun.target.position.copy(at); sun.position.copy(at).addScaledVector(dir, back);
-    const cam = s.camera; cam.left = cam.bottom = -r; cam.right = cam.top = r; cam.near = 0.1; cam.far = back + r * 1.5; cam.updateProjectionMatrix(); s.bias = -0.00012; s.normalBias = texel * 1.6; group.updateMatrixWorld(true);
+    const cam = s.camera; cam.left = cam.bottom = -r; cam.right = cam.top = r; cam.near = 0.1; cam.far = back + r * 1.5; cam.updateProjectionMatrix(); s.bias = -0.00012; s.normalBias = texel * 1.6; s.radius = soft * detail / 2048; group.updateMatrixWorld(true);
   });
   const film = Object.assign({ sun: new T.Vector3(...v).normalize() }, FILM[it.name] || FILM.day), rest = new T.Vector3(); let moved = false;
   film.move = (x, y) => { if (moved) sun.position.copy(rest); moved = x !== 0 || y !== 0; if (moved) { rest.copy(sun.position); const far = rest.distanceTo(at) * film.wide * 2; sun.position.addScaledVector(side, x * far).addScaledVector(up, y * far); } group.updateMatrixWorld(true); };
   // Only for pictures with a background. Haze by direction only under our own sky and where the code set no fog itself.
-  light.film = (s, camera) => { if (light.scene !== s || !s.background || !camera.isPerspectiveCamera || camera.view && camera.view.enabled) return null; film.asked = !!light.asked && s.fog === light.fog; film.strip = light.strip && s.background === sky && s.fog && s.fog === light.fog && !light.asked ? light.strip : null; film.even = s.backgroundIntensity; film.rays = s.background === sky ? (FILM[it.name] || FILM.day).rays : 0; return film; };
+  // For an export: a finer shadow picture, if the graphics card has room for it.
+  film.fine = () => { if (detail === 4096 || s.mapSize.x !== 2048) return; detail = 4096; s.mapSize.set(4096, 4096); sun.userData.fine = true; if (s.map) { s.map.dispose(); s.map = null; } light.follow(film.camera); };
+  light.film = (s, camera) => { if (light.scene !== s || !s.background || !camera.isPerspectiveCamera || camera.view && camera.view.enabled) return null; film.asked = !!light.asked && s.fog === light.fog; film.strip = light.strip && s.background === sky && s.fog && s.fog === light.fog && !light.asked ? light.strip : null; film.even = s.backgroundIntensity; film.camera = camera; film.rays = s.background === sky ? (FILM[it.name] || FILM.day).rays : 0; return film; };
   if (a.parent) a.parent.add(group); group.sun = sun; group.direction = dir.clone(); return group;
 }
 

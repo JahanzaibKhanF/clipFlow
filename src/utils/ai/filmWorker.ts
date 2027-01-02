@@ -114,12 +114,15 @@ return {
   render(scene, camera, w, h, quality, light, focus, seconds) {
     const q = SIZES[quality] ? quality : 'still', out = target('out', w, h);
     if (q !== 'export') { one(scene, camera, w, h, q, light, focus, 0, out); draw(pass('out', OUT, { tMap: out.texture }), null); return; }
-    const all = target('all', w, h), N = (n) => { const jitter = n > 0; if (jitter) { camera.setViewOffset(w, h, spread(n, 2) - 0.5, spread(n, 3) - 0.5, w, h); light.move(spread(n, 5) - 0.5, spread(n, 7) - 0.5); } try { one(scene, camera, w, h, 'export', light, focus, n, out); } finally { if (jitter) { camera.clearViewOffset(); light.move(0, 0); } } };
+    // Few pictures: the sun moves less, or single shadows would show.
+    const all = target('all', w, h), N = (n) => { const jitter = n > 0, soft = Math.min(1, samples / 8 + 0.1); if (jitter) { camera.setViewOffset(w, h, spread(n, 2) - 0.5, spread(n, 3) - 0.5, w, h); light.move((spread(n, 5) - 0.5) * soft, (spread(n, 7) - 0.5) * soft); } try { one(scene, camera, w, h, 'export', light, focus, n, out); } finally { if (jitter) { camera.clearViewOffset(); light.move(0, 0); } } };
     // The first picture of an export decides for the whole film, so that no frame looks different from the next.
-    if (!samples) { const wait = () => gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4)); N(0); draw(pass('out', OUT, { tMap: out.texture }), null); wait(); const a = seconds(); N(0); N(1); draw(pass('out', OUT, { tMap: out.texture }), null); wait(); const ms = (seconds() - a) / 2; samples = ms < 60 ? 8 : ms < 110 ? 5 : ms < 220 ? 3 : 1; }
+    const first = !samples; let large = false; if (first) { const wait = () => gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4)); N(0); draw(pass('out', OUT, { tMap: out.texture }), null); wait(); const a = seconds(); N(0); N(1); draw(pass('out', OUT, { tMap: out.texture }), null); wait(); const ms = (seconds() - a) / 2; samples = ms < 16 ? 8 : ms < 28 ? 4 : ms < 45 ? 3 : ms < 130 ? 2 : 1; large = ms < 70; }
+    if (samples > 1 && large && light.fine && gl.getParameter(gl.MAX_TEXTURE_SIZE) >= 8192) light.fine();
     renderer.setRenderTarget(all); renderer.setClearColor(0, 0); renderer.clear(); const auto = renderer.autoClear;
     for (let n = 0; n < samples; n++) { N(n); renderer.autoClear = false; try { draw(pass('add', ADD, { tMap: out.texture, part: 1 / samples }, { transparent: true, blending: T.CustomBlending, blendEquation: T.AddEquation, blendSrc: T.OneFactor, blendDst: T.OneFactor }), all); } finally { renderer.autoClear = auto; } }
     draw(pass('out', OUT, { tMap: all.texture }), null);
+    if (first && gl.getError()) throw new Error('not enough memory'); // then the normal picture is used for the whole film
   },
   /** Prepares every step, so that a mistake or a very slow computer shows now. Answers the milliseconds of one small picture. */
   ready(seconds) {

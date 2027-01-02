@@ -81,6 +81,10 @@ try {
     // The same moment stays in view, and the choice survives a reload.
     const at = await page.getByText(/ \/ /).innerText(); await to(page, 'Advanced'); await sleep(600); assert.equal(await page.locator('.player-time-display').innerText(), at, 'same moment');
     await until(() => !!page.url().match(/project=p1/) || page.url(), 'saved'); await page.reload(); await page.getByTitle('Shapes', { exact: true }).waitFor(); await to(page, 'Simple');
+    { // Plain words while the video is made, and Cancel really stops it.
+      let came = 0; page.on('download', () => came++); await page.getByRole('button', { name: 'Export', exact: true }).click(); const words = page.getByText(/^(Getting ready|Making your video|Almost done)…$/).first(); await words.waitFor(); assert.equal(await page.getByText(/render|encod|frame|sample|shader|codec/i).count(), 0, 'no technical words');
+      await page.getByRole('button', { name: 'Cancel', exact: true }).click(); await words.waitFor({ state: 'detached' }); await page.waitForTimeout(2500); assert.equal(came, 0, 'a stopped export gives no file');
+    }
     const wait = page.waitForEvent('download', { timeout: 90000 }); await page.getByRole('button', { name: 'Export', exact: true }).click(); await (await wait).saveAs(`${out}/export.mp4`); await page.getByRole('button', { name: 'Close' }).click();
     await page.reload(); await box(page).waitFor(); await page.screenshot({ path: `${out}/simple.png` }); assert.deepEqual(page.errors, []);
   }), section('live', async () => {

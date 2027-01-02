@@ -3,7 +3,7 @@
 /**
  * RenderButton — triggers export with inline progress modal.
  * - No color change on button during render
- * - "See Later" sends to background (no floating pill — handled elsewhere)
+ * - "Keep working" sends to background (no floating pill — handled elsewhere)
  * - X always cancels AND closes
  */
 import { useRef, useState } from "react";
@@ -15,6 +15,15 @@ import { useAuth } from "../../context/useAuthContext";
 import { exportsToRemove, listOwnExports, lowStorageText, MAX_EXPORTS, readStorage, StoredVideo } from "../../utils/recentVideosStore";
 import { formatVideoSize } from "../../utils/formatVideoSize";
 import { saveFile } from "../../utils/saveFile";
+
+/** What an export is doing, in plain words. */
+const stepWords = (step?: string) => (!step || /^(Preparing|Loading|Checking|Queued)/.test(step) ? "Getting ready…" : /^Finalizing/.test(step) ? "Almost done…" : "Making your video…");
+/** A rough time, only once there is enough to tell. */
+function timeLeft(ms: number, percent: number): string {
+  if (percent < 12 || percent > 97 || ms < 4000) return "";
+  const s = ((ms - 2000) / (percent - 9)) * (100 - percent) / 1000;
+  return s < 12 ? "a few seconds left" : s < 55 ? `about ${Math.ceil(s / 10) * 10} seconds left` : `about ${Math.round(s / 60) || 1} ${Math.round(s / 60) > 1 ? "minutes" : "minute"} left`;
+}
 
 export default function RenderButton() {
   const {
@@ -28,6 +37,7 @@ export default function RenderButton() {
 
   const [showModal, setShowModal] = useState(false);
   const { user } = useAuth();
+  const began = useRef(0);
   const [activeJobId, setActiveJobId] = useState<string | null>(null);
   // What the user has to know before the export starts; null when there is nothing to decide.
   const [before, setBefore] = useState<{ old: StoredVideo[]; missing: string[]; low: string | null } | null>(null);
@@ -72,6 +82,7 @@ export default function RenderButton() {
 
   const handleRender = async (replacing: string[]) => {
     setBefore(null);
+    began.current = Date.now();
     setActiveJobId(null);
     setShowModal(true);
 
@@ -229,11 +240,11 @@ export default function RenderButton() {
             }}>
               <div>
                 <div className="text-lg font-bold mb-1 flex items-center gap-2">
-                  {!activeJob ? "Starting export…"
+                  {!activeJob ? "Getting ready…"
                     : activeJob.processName === "Completed" ? (<><CheckCircle2 size={17} /> Export complete!</>)
                     : activeJob.processName === "Failed" ? (<><XCircle size={17} /> Export failed</>)
                     : activeJob.processName === "Cancelled" ? (<><Ban size={17} /> Cancelled</>)
-                    : (<><Film size={16} /> {activeJob.processName}…</>)}
+                    : (<><Film size={16} /> {stepWords(activeJob.processName)}</>)}
                 </div>
                 <div className="text-xs opacity-80 font-medium">
                   {activeJob?.name ?? videos[0]?.video.name ?? "export"}
@@ -261,7 +272,7 @@ export default function RenderButton() {
                   {activeJob?.progress ?? 0}%
                 </span>
                 <span className="text-xs text-ink-muted text-right">
-                  {activeJob?.processName ?? "Initializing"}
+                  {isDone ? activeJob?.processName : timeLeft(Date.now() - began.current, activeJob?.progress ?? 0)}
                 </span>
               </div>
 
@@ -281,10 +292,16 @@ export default function RenderButton() {
 
               <div className="flex gap-2">
                 {!isDone && (
-                  <button onClick={handleSeeLater}
-                    className="flex-1 py-2.5 rounded-[10px] border-[1.5px] border-studio-border bg-transparent cursor-pointer text-[13px] font-bold text-ink-secondary">
-                    See Later
-                  </button>
+                  <>
+                    <button onClick={handleClose}
+                      className="flex-1 py-2.5 rounded-[10px] border-[1.5px] border-studio-border bg-transparent cursor-pointer text-[13px] font-bold text-ink-secondary">
+                      Cancel
+                    </button>
+                    <button onClick={handleSeeLater}
+                      className="flex-1 py-2.5 rounded-[10px] border-[1.5px] border-studio-border bg-transparent cursor-pointer text-[13px] font-bold text-ink-secondary">
+                      Keep working
+                    </button>
+                  </>
                 )}
                 {isDone && activeJob?.processName === "Completed" && (
                   <>
