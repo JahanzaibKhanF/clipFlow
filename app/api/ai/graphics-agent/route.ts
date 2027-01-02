@@ -1,6 +1,6 @@
 import { createProvider, selection, publicError, ProviderError } from '../../../../src/server/ai/providers';
 import { noteDailyLimit, takeFreeSlot } from '../../../../src/server/ai/geminiQuota';
-import { markOnce, readOnce, timed, MAX_CODE, DEFAULT_MODEL, NO_BACKGROUND, NO_BACKGROUND_3D, CODE_RULES_3D, CODE_FORMAT_3D, CRAFT_3D, LIBRARY_3D, SIGNATURE_3D, mustBeThree, HELPERS_DESCRIPTION, CODE_RULES, CODE_FORMAT, CRAFT, WRITER_MAX_CHARS, extractCode, freeOnly, localOnly, readEffort, withProgress, writerClock, writerSettings, writerTimeout } from './shared';
+import { withLibrary, markOnce, readOnce, timed, MAX_CODE, DEFAULT_MODEL, NO_BACKGROUND, NO_BACKGROUND_3D, CODE_RULES_3D, CODE_FORMAT_3D, CRAFT_3D, LIBRARY_3D, SIGNATURE_3D, mustBeThree, HELPERS_DESCRIPTION, CODE_RULES, CODE_FORMAT, CRAFT, WRITER_MAX_CHARS, extractCode, freeOnly, localOnly, readEffort, withProgress, writerClock, writerSettings, writerTimeout } from './shared';
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
@@ -41,7 +41,7 @@ export const POST = withProgress(async (request, live) => {
   try {
     const body = await request.text();
     if (body.length > 4000) throw new ProviderError('input', 'Request too large.', 413);
-    const { prompt, model, provider, maxCalls, take, background, effort, dimension, once: length } = JSON.parse(body), three = dimension === '3d', once = readOnce(length) || undefined;
+    const { prompt, model, provider, maxCalls, take, background, effort, dimension, library, once: length } = JSON.parse(body), three = dimension === '3d', once = readOnce(length) || undefined;
     if (typeof prompt !== 'string' || !prompt.trim() || prompt.length > 1000 || typeof model !== 'string' || model.length > 200) throw new ProviderError('input', 'Enter a prompt and select an available model.', 400);
     // One shared budget covers both the first attempt and the automatic retry below —
     // this is one request, not two independent calls.
@@ -57,7 +57,7 @@ export const POST = withProgress(async (request, live) => {
       apiCalls++; clock!.sent();
       const response = client!.generate({
         model: chosen.model,
-        messages: [{ role: 'system', content: timed(three ? SYSTEM_3D : SYSTEM, once) }, { role: 'user', content: [prompt, TAKES[Number(take) - 1], background === 'none' && (three ? NO_BACKGROUND_3D : NO_BACKGROUND)].filter(Boolean).join('\n\n') }],
+        messages: [{ role: 'system', content: timed(three ? withLibrary(SYSTEM_3D, library, prompt) : SYSTEM, once) }, { role: 'user', content: [prompt, TAKES[Number(take) - 1], background === 'none' && (three ? NO_BACKGROUND_3D : NO_BACKGROUND)].filter(Boolean).join('\n\n') }],
         ...writerSettings(chosen.provider, readEffort(effort)), onProgress: clock!.onProgress,
       });
       let raw = '';

@@ -231,7 +231,7 @@ export function createAnimateJob(ports: AnimatePorts) {
     usual: () => `${times.some((t) => t.effort === "medium") ? "usually" : "about"} ${sayUsual(usual("medium", times).seconds)}, longer when the free AI is busy`,
     left: (p: WriteProgress, at: number) => sayLeft(secondsLeft(p, times, at), p.stage),
 
-    make: (prompt: string, mode: AnimateMode, seconds: number, background: AnimateBackground = "scene", dimension?: "3d", /** Plays once, over so many seconds, instead of repeating. */ once?: number, /** Ends at the first picture; check and repair go on behind it (only Fast). */ behind = false) => run("make", async ({ models, signal, ask, trouble, timeLeft, tell, leave, found }) => {
+    make: (prompt: string, mode: AnimateMode, seconds: number, background: AnimateBackground = "scene", dimension?: "3d", /** Plays once, over so many seconds, instead of repeating. */ once?: number, { behind = false, library }: { /** Ends at the first picture; check and repair go on behind it (only Fast). */ behind?: boolean; /** Ready-made models that could matter. */ library?: string[] } = {}) => run("make", async ({ models, signal, ask, trouble, timeLeft, tell, leave, found }) => {
       const kind = { ...(dimension ? { dimension } : {}), ...(once ? { once } : {}) }, missing = dimension && await until(signal, ports.no3d?.() ?? Promise.resolve(""));
       if (missing) { tell({ error: missing }); return; }
       if (signal.aborted) return;
@@ -262,7 +262,7 @@ export function createAnimateJob(ports: AnimatePorts) {
       const result = await until(signal, runGraphicsLoop<AnimateFrames>({
         write: async ({ name, take, problems, runError, ...rest }, model, last) => {
           tell(take ? { step: "draw", label: takes > 1 ? "Drawing three versions…" : "Drawing…" } : { step: "fix", label: runError ? "Repairing the code…" : mode === "fast" ? (problems?.[0]?.part.startsWith("a part whose code") ? "Adding a missing part…" : problems?.[0]?.look ? "Making everything look right…" : "Putting a loose part in its place…") : "Fixing what looked wrong…" });
-          return take ? ask("", model, { prompt, take, background, ...kind }, code, { ...as(name, last), timed: true }) : ask("/refine", model, { prompt, code: rest.code, good: rest.good, problems, runError, images: rest.frames && (await whole(rest.frames))?.look, ...kind }, code, as(name, last));
+          return take ? ask("", model, { prompt, take, background, ...kind, ...(dimension && library ? { library } : {}) }, code, { ...as(name, last), timed: true }) : ask("/refine", model, { prompt, code: rest.code, good: rest.good, problems, runError, images: rest.frames && (await whole(rest.frames))?.look, ...kind }, code, as(name, last));
         },
         render: renderFor,
         blind: async (first, model) => { tell({ step: "look", label: "Looking at the drawing…" }); const f = await whole(first); return f ? ask("/review", model, { mode: "blind", prompt, background, ...kind, sets: [f.look] }, (d) => d.blind as Blind, as("AI check")) : NO_PICTURES; },

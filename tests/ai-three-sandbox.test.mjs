@@ -172,10 +172,15 @@ test('the job passes 3D to every step, checks the browser before it spends a cal
 });
 
 test('the writer, "change it" and the review know the library; flat drawings do not', async () => {
-  const { LIBRARY_FILES } = await import(await mod('src/utils/ai/libraryList.ts')), { ABOUT, LIBRARY_3D, SHOWN } = await import(await mod('src/utils/ai/libraryPrompt.ts'));
+  const { LIBRARY_FILES } = await import(await mod('src/utils/ai/libraryList.ts')), { ABOUT, LIBRARY_3D, MODEL_NAMES, SHOWN, library3d } = await import(await mod('src/utils/ai/libraryPrompt.ts'));
   for (const [name, f] of Object.entries(LIBRARY_FILES)) { assert.match(LIBRARY_3D, new RegExp(`\\b${SHOWN[name] ?? name}\\b`), name); if (f.kind === 'model') assert.ok(name in ABOUT, name + ' needs a description, or an empty one if the name says it all'); }
   // Names that can be misread stand there under their clear name, with what they are for.
   assert.match(LIBRARY_3D, /fallen_leaves \(brown, lying on the ground ONLY, never on a plant\)/); assert.doesNotMatch(LIBRARY_3D, /(?<![_\w])(leaves|person) \(|, leaves,/); for (const said of [/LIB\.copies\("foliage"/, /never a solid, lumpy shape as a crown/, /tree\.hang\(thing, 0\)/, /water \(one large flat plane/]) assert.match(LIBRARY_3D, said);
+  // Only what can matter is described: the choice of the planner, what the words name, what the code uses. The rest is there by name.
+  const few = library3d(['bird'], 'a sailboat at sunset'); assert.ok(few.length < LIBRARY_3D.length - 700, 'shorter: ' + few.length); for (const n of MODEL_NAMES) assert.match(few, new RegExp(`\\b${n}\\b`), n); assert.match(few, /bird \([^)]*fly/); assert.match(few, /sailboat \([^)]*m/); assert.doesNotMatch(few, /horse \(/);
+  const all = shared.withLibrary('x ' + LIBRARY_3D + ' y', undefined, 'z'); assert.equal(all, 'x ' + LIBRARY_3D + ' y', 'nobody chose: everything'); assert.match(shared.withLibrary(LIBRARY_3D, ['nonsense', 7], ''), /There are, in natural size: car_1/);
+  assert.deepEqual(readPlan({ steps: [{ kind: 'draw', text: 'x', dimension: '3d', library: ['bird', 'nonsense', 'bird'] }] }, []).steps[0].library, ['bird']); assert.equal(readPlan({ steps: [{ kind: 'draw', text: 'x', dimension: '2d', library: ['bird'] }] }, []).steps[0].library, undefined);
+  assert.match(shared.CRAFT_3D, /Natural sizes/); assert.match(shared.CRAFT, /natural sizes/); assert.ok(shared.CRAFT_3D.length < 3100, 'short: ' + shared.CRAFT_3D.length);
   assert.match(LIBRARY_3D, /ONLY when the request asks for fog/); assert.ok(LIBRARY_3D.length < 4000, 'short: ' + LIBRARY_3D.length); assert.match(LIBRARY_3D, /never show one of its models in place of a different thing/);
   const said = [
     await told('', { prompt: 'x', model: FREE, dimension: '3d' }, fenced(SOLID)),

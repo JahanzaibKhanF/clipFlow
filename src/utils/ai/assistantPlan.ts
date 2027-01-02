@@ -4,6 +4,7 @@
  */
 import { isFreeModel } from "./graphicsLoop";
 import { readColors } from "./making";
+import { MODEL_NAMES } from "./libraryPrompt";
 import { ONCE } from "./generatedCanvasSandbox";
 
 export type LayerKind = "drawing" | "text" | "video" | "image" | "audio" | "shape" | "brush" | "blur";
@@ -13,7 +14,7 @@ export type AssistantLayer = { ref: string; id: string; kind: LayerKind; name: s
 type Common = { what: string; ask?: { text: string; ids: string[] } };
 export type AssistantStep =
   /** AI Animate makes a new drawing. */
-  | (Common & { kind: "draw"; prompt: string; seconds: number; start: number; background: "scene" | "none"; /** Real 3D; without it a flat drawing. */ dimension?: "3d"; /** It has a beginning and an end; without it the movement repeats. */ movement?: "once"; /** Colours of the animation while it is made. */ colors?: string[] })
+  | (Common & { kind: "draw"; prompt: string; seconds: number; start: number; background: "scene" | "none"; /** Real 3D; without it a flat drawing. */ dimension?: "3d"; /** It has a beginning and an end; without it the movement repeats. */ movement?: "once"; /** Colours of the animation while it is made. */ colors?: string[]; /** Ready-made 3D models that could stand in this picture. */ library?: string[] })
   /**
    * Something that exists already, or a new title. `change`: AI Animate redraws a drawing. `edit`: the AI Director.
    * `adjust`: timing, size or removal of a drawing; the AI Director does not know drawings, so the page does it itself.
@@ -96,7 +97,7 @@ export function readPlan(value: unknown, layers: AssistantLayer[]): AssistantPla
       // The first picture may have a setting of its own; whatever comes on top of something must not cover it.
       const background = s.background === "none" || s.background === "scene" ? s.background : backdrop ? "none" : "scene";
       backdrop = true;
-      steps.push({ kind: "draw", what: what || "the picture", prompt: text, seconds: number(s.seconds, once ? ONCE.min : 1, 60) ?? (once ? ONCE.usual : 6), start: number(s.start, 0, 3600) ?? 0, background, ...solid, ...colors, ...(once ? { movement: "once" as const } : {}) });
+      steps.push({ kind: "draw", what: what || "the picture", prompt: text, seconds: number(s.seconds, once ? ONCE.min : 1, 60) ?? (once ? ONCE.usual : 6), start: number(s.start, 0, 3600) ?? 0, background, ...solid, ...(solid.dimension && Array.isArray(s.library) ? { library: [...new Set(s.library.filter((n): n is string => MODEL_NAMES.includes(n as string)))].slice(0, 12) } : {}), ...colors, ...(once ? { movement: "once" as const } : {}) });
       continue;
     }
     if ((s.kind !== "change" && s.kind !== "edit") || !text) return null;
@@ -131,6 +132,7 @@ export const PLAN_SCHEMA = {
       start: { type: "number" }, seconds: { type: "number" }, size: { type: "number" }, background: { type: "string", enum: ["scene", "none"] },
       dimension: { type: "string", enum: ["2d", "3d"], description: "Always for \"draw\". \"3d\" for real things and places, \"2d\" for logos, icons, charts, diagrams and everything called a cartoon, a drawing, flat or a sketch. For \"change\" only when the style shall become the other one." },
       colors: { type: "array", items: { type: "string" }, description: "For \"draw\" and \"change\": 3 to 5 colours like \"#2f6b3a\" that the finished picture will have." },
+      library: { type: "array", items: { type: "string", enum: MODEL_NAMES }, description: "Only for \"draw\" with \"3d\": what of this list the picture shows or could have around it, at most 8. Empty if nothing fits." },
       movement: { type: "string", enum: ["loop", "once"], description: "\"once\" when what happens has a beginning and an end, \"loop\" when the same movement simply goes on." },
     } } },
     say: { type: "string" },

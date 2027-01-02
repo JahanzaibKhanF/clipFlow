@@ -101,7 +101,7 @@ test('behind: the job ends with the first picture, check and repair go on withou
   const run = async (compare) => {
     const made = [], s = setup({ render: async (code, quick) => { made.push([code, !!quick]); const all = { look: [code], thumb: 't' }; return { frames: quick ? { look: [], thumb: 't', more: async () => all } : all }; },
       over: async (p, b) => { if (b.mode) await tick(); return b.mode === 'blind' ? { status: 200, data: { blind: { subject: 's', motion: '', unclear: '', ...(b.sets[0][0] === 'c1' ? { loose } : {}) }, apiCalls: 1 } } : b.mode === 'compare' ? compare(b) : undefined; } });
-    const behind = await s.job.make('x', 'fast', 3, 'scene', undefined, undefined, true); return { ...s, made, behind };
+    const behind = await s.job.make('x', 'fast', 3, 'scene', undefined, undefined, { behind: true }); return { ...s, made, behind };
   };
   let r = await run(pick('c2')); assert.deepEqual([r.job.get().busy, r.job.get().drawings[0].code, r.job.get().label], [false, 'c1', '']); assert.ok(!r.steps().includes('refine'), 'nothing was waited for');
   const said = []; r.job.subscribe(() => said.push(r.job.get().busy || r.job.get().notice)); const { better } = await r.behind.done; assert.equal(better.code, 'c2'); assert.deepEqual(said.filter(Boolean), [], 'not a word'); assert.ok(r.made.every(([, quick]) => quick));
@@ -112,7 +112,7 @@ test('behind: the job ends with the first picture, check and repair go on withou
   // A change: a note only when something is wrong with it.
   for (const [done, note] of [[true, /^$/], [false, /hard to see/]]) { const s = setup({ over: (p, b) => (b.mode === 'change' ? { status: 200, data: { change: { done, kept: true, why: 'w' }, apiCalls: 1 } } : undefined) }), b = await s.job.change({ id: 'L', code: 'OLD', seconds: 4 }, 'blue', undefined, undefined, true); assert.equal(s.job.get().change.drawing.code, 'c1'); assert.match((await b.done).note, note); }
   // Nothing was drawn: there is no check, and the error is said.
-  const none = setup({ over: () => DAILY }); assert.equal(await none.job.make('x', 'fast', 3, 'scene', undefined, undefined, true), undefined); assert.equal(none.job.get().error, ERRORS.daily);
+  const none = setup({ over: () => DAILY }); assert.equal(await none.job.make('x', 'fast', 3, 'scene', undefined, undefined, { behind: true }), undefined); assert.equal(none.job.get().error, ERRORS.daily);
 });
 
 test('only a backup thinks less, and only when somebody waits for one drawing', async () => {

@@ -1,8 +1,10 @@
 import { createProvider, selection, publicError, ProviderError } from '../../../../../src/server/ai/providers';
 import { noteDailyLimit, takeFreeSlot } from '../../../../../src/server/ai/geminiQuota';
 import { FIXES_PER_ROUND, readChanges, readGood, readProblems } from '../../../../../src/utils/ai/graphicsLoop';
+import { libraryNames } from '../../../../../src/utils/ai/library';
+import { SHOWN } from '../../../../../src/utils/ai/libraryPrompt';
 import { isThreeCode, onceSeconds } from '../../../../../src/utils/ai/generatedCanvasSandbox';
-import { markOnce, readOnce, timed, CODE_FORMAT_3D, CODE_RULES_3D, CRAFT_3D, LIBRARY_3D, SIGNATURE_3D, CRAFT, mustBeFlat, mustBeThree, MAX_CHANGE, MAX_CODE, MAX_IMAGE_B64, HELPERS_DESCRIPTION, CODE_RULES, CODE_FORMAT, MAX_LOOK_IMAGES, WRITER_MAX_CHARS, extractCode, freeOnly, readEffort, withProgress, writerClock, writerSettings, writerTimeout } from '../shared';
+import { withLibrary, markOnce, readOnce, timed, CODE_FORMAT_3D, CODE_RULES_3D, CRAFT_3D, LIBRARY_3D, SIGNATURE_3D, CRAFT, mustBeFlat, mustBeThree, MAX_CHANGE, MAX_CODE, MAX_IMAGE_B64, HELPERS_DESCRIPTION, CODE_RULES, CODE_FORMAT, MAX_LOOK_IMAGES, WRITER_MAX_CHARS, extractCode, freeOnly, readEffort, withProgress, writerClock, writerSettings, writerTimeout } from '../shared';
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
@@ -130,12 +132,14 @@ export const POST = withProgress(async (request, live) => {
     await client.validate(chosen.model);
 
     const task = `Original request: ${prompt}\n\nCurrent code:\n${markOnce(code)}\n\n${[change && `Change the user wants now: ${change}`, textOnly && once !== wasOnce && (once ? `The movement must now play once from a beginning to an end, over ${once} seconds. The current code ${wasOnce ? `plays once over ${wasOnce} seconds` : 'repeats every 3 seconds'}: plan its movement anew for the new length.` : `The movement must now repeat every 3 seconds without a visible seam. The current code plays once over ${wasOnce} seconds: plan its movement anew.`), runError && `The code did not run. Error: ${runError}`, good.length && `GOOD, must stay as it is:\n${good.map((g) => `- ${g}`).join('\n')}`, problems.length && `Problems to solve:\n${problems.map((p, i) => `${i + 1}. ${p.part}: ${p.wrong} Fix: ${p.fix}`).join('\n')}`].filter(Boolean).join('\n\n')}`;
+    // A scene that is there already names its models itself.
+    const models = wasThree ? libraryNames(code).map((n) => SHOWN[n] ?? n) : undefined, fitting = (text: string) => timed(three ? withLibrary(text, models, `${prompt} ${change}`) : text, once);
     const attempt = async () => {
       await takeFreeSlot(chosen.provider, chosen.model, live.signal);
       apiCalls++; clock!.sent();
       const response = client!.generate(textOnly ? {
         model: chosen.model, ...writerSettings(chosen.provider, readEffort(parsedBody.effort)), onProgress: clock!.onProgress,
-        messages: [{ role: 'system', content: timed(change && !runError ? (flat ? TO_2D : wasThree ? CHANGE_3D : three ? TO_3D : CHANGE_SYSTEM) : three ? FIX_3D : FIX_SYSTEM, once) }, { role: 'user', content: frames.length ? [{ type: 'text', text: task }, ...frames.map((url) => ({ type: 'image_url' as const, image_url: { url } }))] : task }],
+        messages: [{ role: 'system', content: fitting(change && !runError ? (flat ? TO_2D : wasThree ? CHANGE_3D : three ? TO_3D : CHANGE_SYSTEM) : three ? FIX_3D : FIX_SYSTEM) }, { role: 'user', content: frames.length ? [{ type: 'text', text: task }, ...frames.map((url) => ({ type: 'image_url' as const, image_url: { url } }))] : task }],
       } : {
         model: chosen.model,
         messages: [
