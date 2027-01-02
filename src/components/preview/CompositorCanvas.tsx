@@ -135,7 +135,7 @@ export default function CompositorCanvas({ width, height, onTimeUpdate, onEngine
       framesRef.current.pump(generatedCanvasesRef.current.map(frameLayer), timeRef.current, isPlaying(), scale);
     };
     framesRef.current = new PreviewFrames({
-      render: (id, t, width, height) => gcCacheRef.current.get(id)?.sandbox.render(t, width, height) ?? Promise.resolve({ ok: false, error: "" }),
+      render: (id, t, width, height, quality) => gcCacheRef.current.get(id)?.sandbox.render(t, width, height, quality) ?? Promise.resolve({ ok: false, error: "" }),
       // While playing, the engine paints every frame anyway.
       onPicture: () => { if (!isPlaying()) drawFrame(); },
       onFresh: making.shown,

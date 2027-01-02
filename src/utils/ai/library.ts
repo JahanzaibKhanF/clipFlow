@@ -3,6 +3,7 @@
  * network, so the page hands the files in. Only names of the generated list can be loaded, whatever the code says.
  */
 import { LIBRARY_FILES, type LibraryItem } from "./libraryList";
+import { FILM_WORKER } from "./filmWorker";
 import { GREEN_WORDS, LIBRARY_WORKER, LIGHT_WORDS, OTHER_NAMES } from "./libraryWorker";
 import { usesLibrary } from "./generatedCanvasSandbox";
 
@@ -51,10 +52,10 @@ async function read(url: string): Promise<ArrayBuffer> {
   return data;
 }
 
-export type LibraryInput = { source: string; items: Record<string, { info: LibraryItem; data?: ArrayBuffer }> };
+export type LibraryInput = { source: string; /** What happens to the finished picture: filmWorker.ts. */ film: string; items: Record<string, { info: LibraryItem; data?: ArrayBuffer }> };
 /** What the worker needs for this code, or undefined when it does not use the library. Missing files stay empty. */
 export async function libraryFor(code: string): Promise<LibraryInput | undefined> {
   if (!usesLibrary(code)) return undefined;
   const names = libraryNames(code), data = await Promise.all(names.map(file));
-  return { source: LIBRARY_WORKER, items: Object.fromEntries(names.map((n, i) => [n, { info: LIBRARY_FILES[n], data: data[i] }])) };
+  return { source: LIBRARY_WORKER, film: FILM_WORKER, items: Object.fromEntries(names.map((n, i) => [n, { info: LIBRARY_FILES[n], data: data[i] }])) };
 }

@@ -68,3 +68,20 @@ function build(THREE, w, h, LIB) {
   return { scene, camera, update(t) { nest.rotation.z = 0.05 * Math.sin(t * Math.PI * 2 / 3); if (snake) snake.animate('idle', t); } };
 }`;
 export const PROOF = { jungle: [JUNGLE_LIB, JUNGLE_PLAIN, 1], animal: [WALK_LIB, WALK_PLAIN, 3], product: [PRODUCT_LIB, PRODUCT_PLAIN, 0.4], tree: [treeScene(true), treeScene(false), 0.6] };
+// An evening street with lamps: a woman walks along the pavement, cars stand at the kerb, windows and lamps shine. 6 seconds, once.
+export const STREET = `// once: 6
+function build(THREE,w,h,LIB){${START}camera.fov=36;
+LIB.environment(scene,'night',{light:1.5});
+const flat=(name,o,wide,x,y)=>{const m=add(new THREE.PlaneGeometry(wide,240),LIB.material(name,o),x,y,-60);m.rotation.x=-Math.PI/2;return m};flat('asphalt',{size:3},9,0,0);
+for(const k of[-1,1]){const kerb=add(new THREE.BoxGeometry(4,.16,240),LIB.material('concrete',{size:2}),k*6.5,.06,-60);add(new THREE.PlaneGeometry(40,240),LIB.material('grass'),k*28.4,.02,-60).rotation.x=-Math.PI/2}
+for(let i=0;i<9;i++)add(new THREE.BoxGeometry(.16,.02,2.4),new THREE.MeshStandardMaterial({color:'#c9c4b4',roughness:.9}),0,.01,2-i*6);
+const wall=(x,z,turn,color)=>{const b=LIB.model('tower',color?{color}:{});b.position.set(x,0,z);b.rotation.y=turn;scene.add(b)};
+wall(16,-14,-Math.PI/2);wall(-16,-26,Math.PI/2,'#8a7f74');for(const[x,z,t]of[[15,4,-1.57],[-15,-6,1.57],[15,-34,-1.57]]){const b=LIB.model('house');b.position.set(x,0,z);b.rotation.y=t;scene.add(b)}
+const glow=new THREE.MeshStandardMaterial({color:'#ffcf8a',emissive:'#ffb45a',emissiveIntensity:5});
+[[4.9,1],[-4.9,-7],[4.9,-15],[-4.9,-23],[4.9,-31]].forEach(([x,z],i)=>{const l=LIB.model('street_lamp');l.position.set(x,.14,z);l.rotation.y=x>0?-Math.PI/2:Math.PI/2;scene.add(l);const top=l.size.height*.9;add(new THREE.SphereGeometry(.13,20,14),glow,x,.14+top,z).castShadow=false;if(i<4){const p=new THREE.PointLight('#ffb469',90,22,1.8);p.position.set(x-Math.sign(x)*.35,.1+top,z);scene.add(p)}});
+scene.add(LIB.copies('tree_1',[[10.5,-6],[-10.5,-14],[10.8,-24],[-11,1.5],[-10.5,-36]].map(([x,z],i)=>({x,z,size:.75+i%3*.08}))),LIB.copies('bush',Array.from({length:12},(_,i)=>({x:(i%2?1:-1)*rnd(9.4,11.5),z:rnd(-34,3),size:rnd(.6,1)}))));
+const car=LIB.model('car_1',{color:'#8d1f1a'});car.position.set(3.2,0,-6.5);scene.add(car);const other=LIB.model('car_2',{color:'#2b4a6b'});other.position.set(-3.2,0,-15);other.rotation.y=Math.PI;scene.add(other);
+const woman=LIB.model('woman');scene.add(woman);const speed=woman.speeds.walk;
+return{scene,camera,update(t){const z=-1+t*speed;woman.position.set(6,.14,z);woman.animate('walk',t);camera.position.set(2.9-t*.1,1.65,z+5.4);camera.lookAt(5.1,1.25,z-1.5)}}}`;
+/** Scenes for before and after pictures of the light: [code, moment]. */
+export const REALISM = { jungle: [JUNGLE_LIB, 1], animal: [WALK_LIB, 3], product: [PRODUCT_LIB, 0.4], tree: [treeScene(true), 0.6], street: [STREET, 2.5] };

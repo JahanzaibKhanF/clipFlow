@@ -226,7 +226,7 @@ export function buildIframeSrcDoc(width: number, height: number, three?: { worke
         window.parent.postMessage({ rid: m.rid, ok: r.ok, error: r.error, killed: !!r.killed, unavailable: !!r.unavailable, notes: r.notes, stepped: r.stepped }, '*');
       });
     } else if (m.cmd === 'render') {
-      sb.call({ cmd: 'render', t: m.t, ow: m.ow, oh: m.oh }).then(function (r) {
+      sb.call({ cmd: 'render', t: m.t, ow: m.ow, oh: m.oh, q: m.q }).then(function (r) {
         if (r.ok) window.parent.postMessage({ rid: m.rid, ok: true, bmp: r.bmp }, '*', [r.bmp]);
         else window.parent.postMessage({ rid: m.rid, ok: false, error: r.error, killed: !!r.killed, unavailable: !!r.unavailable }, '*');
       });
@@ -243,7 +243,9 @@ export function buildIframeSrcDoc(width: number, height: number, three?: { worke
 
 export type SandboxResult = { ok: true; bmp?: ImageBitmap; /** 3D: what was left out or added so that it can be shown. */ notes?: string[]; /** 3D: played in steps from the beginning. */ stepped?: boolean } | { ok: false; error: string; killed: boolean; /** 3D cannot run here at all; the code is not to blame. */ unavailable?: boolean };
 
-type SandboxCommand = { cmd: "load"; code: string; lib?: string; /** 3D code that uses LIB: its files. */ library?: import("./library").LibraryInput; /** The parser for a guarded second try, see threeSoften.ts. */ soft?: string; /** 3D: length of the movement. */ seconds?: number } | { cmd: "render"; t: number; ow?: number; oh?: number };
+/** How much work goes into one 3D picture: while playing, for a resting picture, for the finished video. */
+export type Quality = "play" | "still" | "export";
+type SandboxCommand = { cmd: "load"; code: string; lib?: string; /** 3D code that uses LIB: its files. */ library?: import("./library").LibraryInput; /** The parser for a guarded second try, see threeSoften.ts. */ soft?: string; /** 3D: length of the movement. */ seconds?: number } | { cmd: "render"; t: number; ow?: number; oh?: number; q?: Quality };
 
 // Longest output edge the worker will rasterize; a larger layer is upscaled from this.
 const MAX_OUTPUT_EDGE = 4096;
@@ -384,10 +386,10 @@ export class GeneratedCanvasSandbox {
     this.reported = true; console.error(`[generated-canvas] Sandbox ${cmd} failed: ${r.error}`);
   }
   /** Renders one frame (authoring w, h), rasterized at outWidth x outHeight. */
-  async render(t: number, outWidth = this.width, outHeight = this.height): Promise<SandboxResult> {
+  async render(t: number, outWidth = this.width, outHeight = this.height, quality: Quality = "still"): Promise<SandboxResult> {
     const fit = Math.min(1, (this.three?.THREE_MAX_EDGE ?? MAX_OUTPUT_EDGE) / Math.max(outWidth, outHeight));
     const px = (n: number) => Math.max(1, Math.round(n * fit) || 1);
-    const frame: SandboxCommand = { cmd: "render", t, ow: px(outWidth), oh: px(outHeight) };
+    const frame: SandboxCommand = { cmd: "render", t, ow: px(outWidth), oh: px(outHeight), ...(this.three ? { q: quality } : {}) };
     const three = this.three;
     if (!three) return this.call(frame);
     // A stopped worker or a lost graphics context takes the scene with it: load it again and try once more.
@@ -439,10 +441,10 @@ export function takeTried(code: string): GeneratedCanvasSandbox | undefined {
   const { sandbox, timer } = tried; clearTimeout(timer); tried = undefined; return sandbox;
 }
 
-/** The one way preview and export create a layer's sandbox and render its frames. */
+/** The one way preview and export create a layer's sandbox, and the export's way to render its frames. */
 export function createLayerSandbox(gc: GeneratedCanvasDetails): GeneratedCanvasSandbox {
   return new GeneratedCanvasSandbox(gc.authorWidth || AUTHOR_WIDTH, gc.authorHeight || AUTHOR_HEIGHT);
 }
 export function renderLayerFrame(sandbox: GeneratedCanvasSandbox, gc: GeneratedCanvasDetails, t: number): Promise<SandboxResult> {
-  return sandbox.render(t, gc.width, gc.height);
+  return sandbox.render(t, gc.width, gc.height, "export");
 }

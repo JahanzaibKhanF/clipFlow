@@ -21,7 +21,7 @@ const QUIET_MS = 400, SOON = 2, MIN_KEPT = 6;
 export type PreviewLayer = { id: string; code: string; width: number; height: number; start: number; end: number; pass: number; repeats: boolean; local: (t: number) => number; three: boolean; /** Its code is loaded. */ ready: boolean };
 export type FrameReply = { ok: true; bmp?: ImageBitmap } | { ok: false; unavailable?: boolean; error: string };
 export type PreviewPorts = {
-  render(id: string, t: number, width: number, height: number): Promise<FrameReply>;
+  render(id: string, t: number, width: number, height: number, quality: "play" | "still"): Promise<FrameReply>;
   /** A better picture of the moment that is shown has come. */ onPicture(): void;
   /** The first picture of new code is there. */ onFresh?(id: string, code: string): void;
   /** A frame is finished, so the next one can be asked for. */ onDone(): void;
@@ -111,7 +111,7 @@ export class PreviewFrames {
     for (const i of [...k.frames.keys()].sort((a, b) => wait(b) - wait(a)).slice(0, k.frames.size - room)) { this.close(k, k.frames.get(i)); k.frames.delete(i); }
   }
   private async draw(l: PreviewLayer, k: Kept, local: number, w: number, h: number, grid: boolean, keep: (bmp: ImageBitmap | null) => void) {
-    k.busy = true; const began = this.now(), r = await this.ports.render(l.id, local, w, h).catch((): FrameReply => ({ ok: false, error: "" }));
+    k.busy = true; const began = this.now(), r = await this.ports.render(l.id, local, w, h, grid ? "play" : "still").catch((): FrameReply => ({ ok: false, error: "" }));
     k.busy = false; const bmp = r.ok ? r.bmp ?? null : null;
     if (this.kept.get(l.id) !== k || k.code !== l.code) { bmp?.close(); return; } // removed or rewritten meanwhile
     if (!r.ok && r.unavailable) { this.ports.onUnavailable(l.id, r.error); return; }

@@ -51,7 +51,7 @@ self.OffscreenCanvas = class OffscreenCanvas extends OC {
   constructor(w, h) { if (!(w <= LIMIT.texture && h <= LIMIT.texture)) throw new Error('A texture canvas may be at most ' + LIMIT.texture + ' px wide and high'); super(w, h); }
   getContext(kind, options) { if (kind !== '2d') throw new Error('A texture canvas only has a "2d" context'); return super.getContext(kind, options); }
 };
-let T = null, canvas = null, gl = null, renderer = null, made = null, W = 0, H = 0, lost = false, shaderError = '', library = null;
+let T = null, canvas = null, gl = null, renderer = null, made = null, W = 0, H = 0, lost = false, shaderError = '', library = null, film = null;
 class Unavailable extends Error {}
 
 function start(text) {
@@ -146,15 +146,21 @@ async function pose(t) {
   camera.updateProjectionMatrix();
   if (library) library.frame(camera);
 }
-async function paint(t, w, h) {
+// With LIB the picture gets its light and air from filmWorker.ts. Whatever fails there gives the normal picture.
+function shoot(w, h, quality) {
+  const light = film && library.film(made.scene, made.camera);
+  if (light) { try { film.render(made.scene, made.camera, w, h, film.slow ? 'quick' : quality, light, null, realNow); return; } catch (e) { film = null; } }
+  renderer.setRenderTarget(null); renderer.render(made.scene, made.camera);
+}
+async function paint(t, w, h, quality) {
   await pose(t); check(made.scene);
   if (canvas.width !== w || canvas.height !== h) renderer.setSize(w, h, false);
-  renderer.render(made.scene, made.camera);
+  shoot(w, h, quality);
   if (lost || gl.isContextLost()) throw new Unavailable(NO_WEBGL);
   if (shaderError) {
     const e = shaderError; shaderError = ''; if (!soft) throw new Error('A shader does not compile: ' + e);
     problems.add('A shader does not compile: ' + e); made.scene.traverse((o) => { if (materials(o).some((m) => { const p = renderer.properties.get(m).currentProgram; return p && broken.has(p.program); })) o.visible = false; });
-    renderer.render(made.scene, made.camera); shaderError = '';
+    shoot(w, h, quality); shaderError = '';
   }
   if (old.length) old.splice(0).forEach((f) => f());
 }
@@ -183,12 +189,17 @@ async function playInSteps(seconds) {
 function free() {
   for (const f of old.splice(0)) try { f(); } catch (e) {}
   if (made) drop(made);
-  try { if (library) library.free(); } catch (e) {}
+  try { if (film) film.free(); if (library) library.free(); } catch (e) {}
   try { if (renderer) { renderer.dispose(); renderer.forceContextLoss(); } } catch (e) {}
-  made = renderer = gl = canvas = T = library = null;
+  made = renderer = gl = canvas = T = library = film = null;
 }
 const fail = (id, e) => post({ id, ok: false, error: String(e && e.message || e), unavailable: e instanceof Unavailable });
 ${SOFTEN_WORKER}
+function openFilm(source) {
+  if (!gl.getExtension('EXT_color_buffer_float')) return;
+  try { film = new Function('T', 'renderer', 'gl', source)(T, renderer, gl); const ms = film.ready(realNow); if (shaderError || gl.getError() || ms > 120) { film.free(); film = null; } else film.slow = ms > 40; } catch (e) { film = null; }
+  shaderError = ''; renderer.setRenderTarget(null);
+}
 async function answer(m) {
   if (m.cmd === 'load') {
     try {
@@ -196,9 +207,9 @@ async function answer(m) {
       // Remembered, in case the code does not return them.
       lib = Object.assign({}, T); delete lib.WebGLRenderer; for (const k of ['Scene', 'PerspectiveCamera', 'OrthographicCamera']) lib[k] = class extends T[k] { constructor(...a) { super(...a); (k === 'Scene' ? scenes : cameras).push(this); } };
       if (m.soft) { const box = {}; new Function('exports', 'module', m.soft)(box, {}); const r = soften(box, code); code = r.code; places = r.places; soft = true; }
-      if (m.library) { library = new Function('T', 'input', m.library.source)(T, { items: m.library.items, seconds: m.seconds || 3, loops: !m.seconds, w: W, h: H }); await library.open(); }
+      if (m.library) { library = new Function('T', 'input', m.library.source)(T, { items: m.library.items, seconds: m.seconds || 3, loops: !m.seconds, w: W, h: H }); await library.open(); openFilm(m.library.film); }
       const seconds = m.seconds || 3; await create(); if (!(await repeats(seconds / 3))) await playInSteps(seconds);
-      if (library) await library.warm(renderer, made.scene, () => paint(0, 64, 36)); await paint(0, 64, 36);
+      if (library) await library.warm(renderer, made.scene, () => paint(0, 64, 36, 'play')); await paint(0, 64, 36, 'play');
       if (soft) { let parts = 0; made.scene.traverseVisible((o) => { if (o.isMesh || o.isLine || o.isPoints || o.isSprite) parts++; }); if (!parts || skipped.size > ${MOST_SKIPPED}) throw new Error('Too much of the code does not run'); }
       gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4)); // waits for the GPU, so slow scenes meet the time limit here
       post({ id: m.id, ok: true, stepped, notes: [...skipped.values(), ...problems, ...(library ? library.notes : [])].slice(0, 8) });
@@ -207,7 +218,7 @@ async function answer(m) {
     try {
       if (lost) throw new Unavailable(NO_WEBGL);
       if (!renderer) throw new Error('No 3D code is loaded');
-      await paint(m.t, m.ow || W, m.oh || H);
+      await paint(m.t, m.ow || W, m.oh || H, m.q);
       const bmp = canvas.transferToImageBitmap();
       post({ id: m.id, ok: true, bmp }, [bmp]);
     } catch (e) { fail(m.id, e); }

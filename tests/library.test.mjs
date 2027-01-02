@@ -52,7 +52,7 @@ test('every name of the first library still means the same, and misleading names
   assert.deepEqual(libraryNames("LIB.material('fallen_leaves')"), ['leaves']); assert.deepEqual(libraryNames("LIB.material('Fallen Leaves')"), ['leaves']); assert.deepEqual(libraryNames("LIB.material('water'); LIB.water()"), [], 'made by the helper itself');
   assert.deepEqual(libraryNames("LIB.copies('foliage', p)"), ['foliage']); assert.deepEqual(libraryNames("LIB.material('foliage')"), ['grass', 'foliage']); assert.deepEqual(libraryNames("LIB.model('tower')"), ['brick', 'tower']);
 });
-const names = async () => import(url((await js('library')).replace(/"\.\/libraryList"/, JSON.stringify(url(await js('libraryList')))).replace(/"\.\/libraryWorker"/, JSON.stringify(url(await js('libraryWorker')))).replace(/"\.\/generatedCanvasSandbox"/, JSON.stringify(url(await js('generatedCanvasSandbox'))))));
+const names = async () => import(url((await js('library')).replace(/"\.\/libraryList"/, JSON.stringify(url(await js('libraryList')))).replace(/"\.\/libraryWorker"/, JSON.stringify(url(await js('libraryWorker')))).replace(/"\.\/filmWorker"/, JSON.stringify(url(await js('filmWorker')))).replace(/"\.\/generatedCanvasSandbox"/, JSON.stringify(url(await js('generatedCanvasSandbox'))))));
 test('only files of the list are loaded, and only for code that uses LIB', async () => {
   const { libraryNames, libraryFor, usesLibrary } = await names();
   assert.deepEqual(libraryNames("function build(THREE){ const a = 'bark', b = 'car_1'; }"), []); assert.equal(await libraryFor('function build(THREE){}'), undefined); assert.equal(usesLibrary('const LIBRARY = 1'), false);
@@ -66,6 +66,7 @@ test('files: asked twice, kept for the page, and a missing one stays empty', asy
   globalThis.fetch = async (u) => { asked.push(u); if (u.includes('bush')) return new Response('', { status: 404 }); if (fail-- > 0) throw new Error('offline'); return new Response(bytes); };
   try {
     const code = "LIB.model('fern'); LIB.model('bush')", a = await libraryFor(code); assert.ok(a.items.fern.data.byteLength > 1000); assert.equal(a.items.bush.data, undefined); assert.equal(a.items.bush.info.kind, 'model');
+    assert.doesNotThrow(() => { new Function('T', 'input', a.source); new Function('T', 'renderer', 'gl', a.film); });
     const n = asked.filter((u) => u.includes('fern')).length; assert.ok(n <= 2); await libraryFor(code); assert.equal(asked.filter((u) => u.includes('fern')).length, n); assert.ok(asked.every((u) => u.startsWith('/library/')));
   } finally { globalThis.fetch = old; }
 });

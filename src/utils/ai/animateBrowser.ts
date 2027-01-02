@@ -30,7 +30,7 @@ async function pictures(code: string, how: "quick" | "all" | "calm"): ReturnType
     if (how === "quick") {
       const ctx = canvasOf(160, 90, true);
       for (const t of cycleTimes(code)) {
-        const r = await sandbox.render(t, 160, 90); if (!r.ok) return { error: r.error, unavailable: r.unavailable };
+        const r = await sandbox.render(t, 160, 90, "play"); if (!r.ok) return { error: r.error, unavailable: r.unavailable };
         ctx.clearRect(0, 0, 160, 90); if (r.bmp) { ctx.drawImage(r.bmp, 0, 0); r.bmp.close(); filled &&= corners(ctx); }
       }
       const r = await sandbox.render(middle, 320, 180), ctx2 = canvasOf(320, 180); if (!r.ok) return { error: r.error, unavailable: r.unavailable };

@@ -116,7 +116,9 @@ function water(o) {
 }
 
 // ---- Light: a sky or a studio that lights everything, and one real light with soft shadows
-const LIGHT = { day: { env: 0.6, sky: 0.95, sun: 3, color: '#fff3df' }, sunset: { env: 0.55, sky: 0.42, sun: 3, color: '#ffb070' }, night: { env: 0.17, sky: 0.13, sun: 0.9, color: '#a9c2ff' }, studio: { env: 0.5, sun: 2.7, color: '#ffffff', plain: '#cfd2d6' } };
+const LIGHT = { day: { env: 0.5, sky: 1, sun: 4, color: '#ffe8c6' }, sunset: { env: 0.55, sky: 0.42, sun: 3, color: '#ffb070' }, night: { env: 0.17, sky: 0.13, sun: 0.9, color: '#a9c2ff' }, studio: { env: 0.5, sun: 2.7, color: '#ffffff', plain: '#cfd2d6' } };
+// For filmWorker.ts. clear: metres without haze; haze: how fast it grows after that; rays: only for a low sun; wide: how soft the edges of shadows are in an export.
+const FILM = { day: { corners: 0.9, glow: 0.05, clear: 25, haze: 1 / 420, rays: 0, wide: 0.012 }, sunset: { corners: 0.85, glow: 0.1, clear: 12, haze: 1 / 260, rays: 0.5, wide: 0.02 }, night: { corners: 0.85, glow: 0.16, clear: 14, haze: 1 / 240, rays: 0, wide: 0.02 }, studio: { corners: 1, glow: 0.04, clear: 0, haze: 0, rays: 0, wide: 0.055 } };
 function environment(...args) {
   const a = sort(args), o = a.o, scene = a.parent && a.parent.isScene ? a.parent : null, said = String(a.name || [o.preset, o.time, o.light].find((v) => typeof v === 'string') || 'day').toLowerCase();
   const it = find(LIGHT[said] ? said : Object.keys(LIGHT_WORDS).find((n) => new RegExp(LIGHT_WORDS[n]).test(said)) || 'day', 'environment'), L = LIGHT[it.name] || LIGHT.day, k = above(o.light, above(o.intensity, 1)), group = new T.Group(), v = it.info.sun || [0.5, 0.75, 0.4];
@@ -126,20 +128,25 @@ function environment(...args) {
     e.group.removeFromParent(); frames.splice(frames.indexOf(e.follow), 1); if (e.scene && e.scene.fog === e.fog) e.scene.fog = null; if (e.scene && e.scene.background === e.back) e.scene.background = null;
   }
   const light = { group }, even = it.info.light ? (L.sky || 1) * 0.5 / it.info.light : 1; let sky = null; lights.push(light);
-  if (it.json && skies.has(it.name)) { const e = skies.get(it.name); sky = e.sky; haze = e.haze.clone(); }
+  if (it.json && skies.has(it.name)) { const e = skies.get(it.name); sky = e.sky; haze = e.haze.clone(); light.strip = e.strip; }
   else if (it.json) {
     const b = it.pictures[it.json.picture[0]], c = new OffscreenCanvas(b.width, b.height), x = c.getContext('2d'); x.drawImage(b, 0, 0); const d = x.getImageData(0, 0, b.width, b.height).data, lin = [], half = [];
     for (let i = 0; i < 256; i++) { lin.push((2 ** (i / it.json.scale) - 1) / 16); half.push(T.DataUtils.toHalfFloat(lin[i])); }
     const out = new Uint16Array(d.length); for (let i = 0; i < d.length; i += 4) { out[i] = half[d[i]]; out[i + 1] = half[d[i + 1]]; out[i + 2] = half[d[i + 2]]; out[i + 3] = 15360; }
     sky = keep(new T.DataTexture(out, b.width, b.height, T.RGBAFormat, T.HalfFloatType)); sky.mapping = T.EquirectangularReflectionMapping; sky.colorSpace = T.LinearSRGBColorSpace; sky.minFilter = sky.magFilter = T.LinearFilter; sky.wrapS = T.RepeatWrapping; sky.needsUpdate = true;
     const row = Math.round(b.height * 0.515), sum = [0, 0, 0]; for (let y = row; y < row + 6; y++) for (let q = 0; q < b.width; q++) for (let a = 0; a < 3; a++) sum[a] += lin[d[(y * b.width + q) * 4 + a]] / b.width / 6;
-    haze.setRGB(sum[0] * even, sum[1] * even, sum[2] * even, T.LinearSRGBColorSpace); skies.set(it.name, { sky, haze: haze.clone() });
+    haze.setRGB(sum[0] * even, sum[1] * even, sum[2] * even, T.LinearSRGBColorSpace);
+    // The colour of the sky just above the horizon in 32 directions: far things fade into the sky behind them.
+    const N = 32, ring = Array.from({ length: N }, () => [0, 0, 0, 0]), strip = new Uint16Array(N * 4); for (let y = row; y < row + 6; y++) for (let q = 0; q < b.width; q++) { const r = ring[Math.floor(q / b.width * N)], p = (y * b.width + q) * 4; for (let a = 0; a < 3; a++) r[a] += Math.min(4, lin[d[p + a]]); r[3]++; }
+    for (let i = 0; i < N; i++) { for (let a = 0; a < 3; a++) { let v = 0; for (let k = -2; k < 3; k++) { const r = ring[(i + k + N) % N]; v += r[a] / r[3] * [0.1, 0.2, 0.4, 0.2, 0.1][k + 2]; } strip[i * 4 + a] = T.DataUtils.toHalfFloat(v); } strip[i * 4 + 3] = 15360; }
+    light.strip = keep(new T.DataTexture(strip, N, 1, T.RGBAFormat, T.HalfFloatType)); light.strip.minFilter = light.strip.magFilter = T.LinearFilter; light.strip.wrapS = T.RepeatWrapping; light.strip.needsUpdate = true;
+    skies.set(it.name, { sky, haze: haze.clone(), strip: light.strip });
   } else group.add(new T.HemisphereLight(haze, '#6b6357', (L.env || 1) * 3 * k));
   // gentle: what the code has set itself stays
   light.apply = (s, gentle) => {
     light.scene = s; if (sky && !(gentle && s.environment)) { s.environment = sky; s.environmentIntensity = L.env * k / it.info.light; }
     if (o.background === false) return; if (!(gentle && s.background)) { light.back = s.background = L.plain ? new T.Color(L.plain) : sky || haze.clone(); s.backgroundIntensity = L.plain || !sky ? 1 : even; }
-    if (!L.plain && !s.fog && o.fog !== false) { const asked = above(o.fog, above(o.fog && o.fog.far, 0)); light.fog = s.fog = asked ? new T.Fog(haze, asked * 0.2, asked) : new T.Fog(haze, 60, 500); } // by itself only far away, where the ground meets the sky
+    if (!L.plain && !s.fog && o.fog !== false) { const asked = above(o.fog, above(o.fog && o.fog.far, 0)); light.asked = asked > 0; light.fog = s.fog = asked ? new T.Fog(haze, asked * 0.2, asked) : new T.Fog(haze, 60, 500); } // by itself only far away, where the ground meets the sky
   };
   if (scene) light.apply(scene);
   const dir = new T.Vector3(v[0], Math.max(v[1], 0.24), v[2]).normalize(), side = new T.Vector3(), up = new T.Vector3(), eye = new T.Vector3(), look = new T.Vector3(), at = new T.Vector3(), q = new T.Quaternion();
@@ -152,6 +159,10 @@ function environment(...args) {
     at.set(0, 0, 0).addScaledVector(side, a).addScaledVector(up, b).addScaledVector(dir, c); const back = r + 40; sun.target.position.copy(at); sun.position.copy(at).addScaledVector(dir, back);
     const cam = s.camera; cam.left = cam.bottom = -r; cam.right = cam.top = r; cam.near = 0.1; cam.far = back + r * 1.5; cam.updateProjectionMatrix(); s.bias = -0.00012; s.normalBias = texel * 1.6; group.updateMatrixWorld(true);
   });
+  const film = Object.assign({ sun: new T.Vector3(...v).normalize() }, FILM[it.name] || FILM.day), rest = new T.Vector3(); let moved = false;
+  film.move = (x, y) => { if (moved) sun.position.copy(rest); moved = x !== 0 || y !== 0; if (moved) { rest.copy(sun.position); const far = rest.distanceTo(at) * film.wide * 2; sun.position.addScaledVector(side, x * far).addScaledVector(up, y * far); } group.updateMatrixWorld(true); };
+  // Only for pictures with a background. Haze by direction only under our own sky and where the code set no fog itself.
+  light.film = (s, camera) => { if (light.scene !== s || !s.background || !camera.isPerspectiveCamera || camera.view && camera.view.enabled) return null; film.asked = !!light.asked && s.fog === light.fog; film.strip = light.strip && s.background === sky && s.fog && s.fog === light.fog && !light.asked ? light.strip : null; film.even = s.backgroundIntensity; film.rays = s.background === sky ? (FILM[it.name] || FILM.day).rays : 0; return film; };
   if (a.parent) a.parent.add(group); group.sun = sun; group.direction = dir.clone(); return group;
 }
 
@@ -291,6 +302,8 @@ return {
   },
   /** Before the same scene is built again. Files, shapes and skies stay. The answer gives the old scene's memory back. */
   reset() { const old = mine; mine = []; for (const x of [frames, lights, groups, players]) x.length = 0; now = 0; return () => { for (const x of old) x.dispose(); }; },
+  /** How the finished picture is treated, or null: filmWorker.ts. */
+  film(scene, camera) { const e = lights[lights.length - 1]; return e ? e.film(scene, camera) : null; },
   frame(camera) { clock.value = now; for (const p of players) p(); camera.updateWorldMatrix(true, false); camera.matrixWorldInverse.copy(camera.matrixWorld).invert(); for (const f of frames) f(camera); },
   /** One small picture with everything in it, so that nothing has to be prepared while the film plays. */
   async warm(renderer, scene, paint) {
