@@ -42,7 +42,8 @@ prompt-specific rules.
 | --- | --- | --- | --- |
 | `main` | 1a55d67 | Same as the live site. A push to main deploys it | Editor, AI Director, providers |
 | `feat/graphics-agent-loop` | newest | Current base: Gemini, best of 3, accept or reject fixes | The whole loop |
-| `feat/3d-library` | newest | THE NEWEST: start here. From `feat/3d`: the hidden library for 3D drawings | Everything |
+| `feat/3d-realism` | newest | THE NEWEST: start here. From `feat/3d-library`: light, air, camera, leaves, better export | Everything |
+| `feat/3d-library` | 4377236 | Contained in `feat/3d-realism`. From `feat/3d`: the hidden library for 3D drawings, first picture at once | Everything |
 | `feat/3d` | 7418bc6 | Contained in `feat/3d-library`. From `feat/simple-view`: AI-written Three.js as a timeline layer, project limit dialog | Everything |
 | `feat/simple-view` | a1bc2db | Contained in `feat/3d`. From `fix/editor-bugs`: Simple view, one prompt box, files, project pictures, new design | Everything |
 | `fix/editor-bugs` | newest | From `feat/ai-animate`: saving, media, export fixes, export storage | Everything |
@@ -88,6 +89,9 @@ Sandbox
 - Hidden library: `LIB`, 4th parameter of `build`. `library.ts` (page: finds the names in the code, fetches the files), `libraryWorker.ts` (the helper, runs in the sandbox),
   `libraryPrompt.ts` (what the writers are told), `libraryList.ts` (generated, do not edit), `scripts/library/build.mjs` (makes the files). Only CC0, each source in
   `docs/library/LICENSES.md`, at most 25 MB. Never rename or remove an item: saved projects use the names. Clear or natural names for an item: `OTHER_NAMES` in `libraryWorker.ts`, shown to the AI: `SHOWN` in `libraryPrompt.ts`
+- Light and air of 3D with `LIB`: `filmWorker.ts` (the finished picture: corners, glow, haze, rays, film colours, export passes), `cameraWorker.ts` (the star that decides about blur, soft camera starts; asked once per load). Strengths: `FILM` in `libraryWorker.ts`.
+  `render(t, w, h, quality)`: `play`, `still` or `export`. All three are text for the worker: a `//` comment inside a long line swallows the code after it, and a failure there shows only as the normal picture; run `ONLY=film` of `ai-three`.
+  Never for drawings without a background. `leafOut` in `libraryWorker.ts`: real leaves for solid leaf bodies. Wind and copies must repeat with the scene: derive them from size and turn, not from the place
 - `tree.hang(thing, 0)`, `tree.sit(thing, 1)`, `tree.branches`: places measured by `build.mjs` (`spots` in the list). `water` has no file; its waves close the loop
 - 3D code with a mistake still gives a picture: `threeSoften.ts` guards each statement (only after the code failed as written; parser in `public/vendor`), `pose` in `threeSandbox.ts` plays code that adds to
   earlier values in steps of 1/60 s. Both follow from the code alone, so preview, export and reopening match. Never save the guarded code. `notes` of the sandbox: what was left out
@@ -104,6 +108,8 @@ Simple view and the one prompt box
 - `src/utils/ai/busyRetry.ts`: a busy planner or AI Director step: wait, once more, then free OpenRouter backups, never the big Gemini models
 - `src/utils/ai/localDirector.ts`: a refused edit gets one correction, then (prompt box only) one clean start; nothing is applied before all checks pass. `tidyText` in
   `editorProtocol.ts` tidies only slips without doubt
+- After the first picture the job ends; check and repair go on quietly (`behind` in `animateJob.ts`, `checkQuietly` in `useAssistant.tsx`) and replace it only if the user has not changed or exported it. `keepTried`/`takeTried`: the preview takes over the tried 3D scene
+- `src/utils/ai/calmPlace.ts`, `calmLook.ts`: a calm place for a title without a wished one. `library3d(chosen, words)` in `libraryPrompt.ts`: only the library items that can matter are described
 - `src/utils/ai/titleStyle.ts`: the look of titles made by the prompt box; it fills only what the user and the AI left open
 - `src/utils/ai/placeBeside.ts`, `layerBox.ts`: something new behind or in front of a layer; `src/utils/startDraft.ts`: words of the start page
 - `app/api/ai/assistant/route.ts`: the planner call (small free model); `src/context/useDirector.tsx`: AI Director job
@@ -182,7 +188,7 @@ BASE_URL=http://localhost:3000 node tests/ai-generated-canvas.browser.mjs
 - `tests/ai-animate.browser.mjs`: `ONLY=flow,change,errors,mobile,transparent,live,video,specks`. Fake replies.
 - `simple-view.browser.mjs` (`ONLY=switch,box,ask,once,making,end,again,screens,trouble,busy,lost,room,titles,beside,kept,loose,files,pictures,live,phone`) and `design.browser.mjs` (`ONLY=desktop,phone,light,phone-light`,
   `OUT_DIR=docs/design/simple-view` renews the pictures): fake replies only.
-- `ai-three.browser.mjs` (`ONLY=sandbox,nowebgl,prompt,camera,light,clear,steps,forgive,models,library,animal,proof`): 3D; `forgive` shows typical mistakes of an AI, `models` every model of the library; the last three use `library-scenes.mjs` and need a graphics card; run `camera` and `light` one after the other. The scenes in `three-scenes.mjs` exist only for tests.
+- `ai-three.browser.mjs` (`ONLY=sandbox,nowebgl,prompt,camera,light,clear,steps,forgive,models,film,library,animal,proof`): 3D; `film` light and air; `forgive` shows typical mistakes of an AI, `models` every model of the library; the last three use `library-scenes.mjs` and need a graphics card; run `camera` and `light` one after the other. The scenes in `three-scenes.mjs` exist only for tests.
 - `ai-preview-speed.browser.mjs` (`ONLY=sandbox,play,library`, `MIN_FPS=24`): pictures per second on the real graphics card; run it alone.
 - `editor-bugs.browser.mjs`: accounts, saving, media, export, storage on a fake database. Its header says how to start it.
   Never point it, or any sign-up, at the owner's server: that one uses the real database.

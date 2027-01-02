@@ -222,8 +222,8 @@ export function buildIframeSrcDoc(width: number, height: number, three?: { worke
       // 3D code gets a new worker each time: nothing of the last scene stays in memory.
       if (m.lib && used) sb.kill('Replaced by newer code');
       used = true;
-      sb.call({ cmd: 'load', code: m.code, lib: m.lib, library: m.library, soft: m.soft, seconds: m.seconds, w: W, h: H }).then(function (r) {
-        window.parent.postMessage({ rid: m.rid, ok: r.ok, error: r.error, killed: !!r.killed, unavailable: !!r.unavailable, notes: r.notes, stepped: r.stepped }, '*');
+      sb.call({ cmd: 'load', code: m.code, lib: m.lib, library: m.library, film: m.film, soft: m.soft, seconds: m.seconds, w: W, h: H }).then(function (r) {
+        window.parent.postMessage({ rid: m.rid, ok: r.ok, error: r.error, killed: !!r.killed, unavailable: !!r.unavailable, notes: r.notes, stepped: r.stepped, film: r.film }, '*');
       });
     } else if (m.cmd === 'render') {
       sb.call({ cmd: 'render', t: m.t, ow: m.ow, oh: m.oh, q: m.q }).then(function (r) {
@@ -243,9 +243,12 @@ export function buildIframeSrcDoc(width: number, height: number, three?: { worke
 
 export type SandboxResult = { ok: true; bmp?: ImageBitmap; /** 3D: what was left out or added so that it can be shown. */ notes?: string[]; /** 3D: played in steps from the beginning. */ stepped?: boolean } | { ok: false; error: string; killed: boolean; /** 3D cannot run here at all; the code is not to blame. */ unavailable?: boolean };
 
+type Film = "full" | "quick" | "off";
+/** How much light and air this computer can show (filmWorker.ts). The first 3D drawing with LIB decides for the page, so preview and export look alike. */
+let film: Film | undefined;
 /** How much work goes into one 3D picture: while playing, for a resting picture, for the finished video. */
 export type Quality = "play" | "still" | "export";
-type SandboxCommand = { cmd: "load"; code: string; lib?: string; /** 3D code that uses LIB: its files. */ library?: import("./library").LibraryInput; /** The parser for a guarded second try, see threeSoften.ts. */ soft?: string; /** 3D: length of the movement. */ seconds?: number } | { cmd: "render"; t: number; ow?: number; oh?: number; q?: Quality };
+type SandboxCommand = { cmd: "load"; code: string; lib?: string; /** 3D code that uses LIB: its files. */ library?: import("./library").LibraryInput; /** See `film` below. */ film?: Film; /** The parser for a guarded second try, see threeSoften.ts. */ soft?: string; /** 3D: length of the movement. */ seconds?: number } | { cmd: "render"; t: number; ow?: number; oh?: number; q?: Quality };
 
 // Longest output edge the worker will rasterize; a larger layer is upscaled from this.
 const MAX_OUTPUT_EDGE = 4096;
@@ -286,6 +289,7 @@ export class GeneratedCanvasSandbox {
     const resolve = this.pending.get(m.rid);
     if (!resolve) return;
     this.pending.delete(m.rid);
+    if (m.ok && m.film) film ??= m.film;
     resolve(m.ok ? { ok: true, bmp: m.bmp, ...(m.notes?.length ? { notes: m.notes } : {}), ...(m.stepped ? { stepped: true } : {}) } : { ok: false, error: m.error, killed: !!m.killed, ...(m.unavailable ? { unavailable: true } : {}) });
   };
 
@@ -363,7 +367,7 @@ export class GeneratedCanvasSandbox {
     if (!this.three) { if (this.iframe) this.removeIframe(); this.three = three; }
     this.threeCode = code; this.crashes = 0; this.soft = undefined;
     const quiet = this.reported; this.reported = true;
-    let first = await this.call({ cmd: "load", code, lib, library, seconds: onceSeconds(code) });
+    let first = await this.call({ cmd: "load", code, lib, library, ...(library ? { film } : {}), seconds: onceSeconds(code) });
     // Too slow once can be a busy computer and not the code: one more try costs less than a repair by the AI.
     if (!first.ok && first.killed && this.iframe && this.life === life) first = await this.reload();
     if (first.ok || first.killed || first.unavailable || this.life !== life) { this.report("load", first, quiet, life); return first; }
@@ -378,7 +382,7 @@ export class GeneratedCanvasSandbox {
   }
   private async reload(): Promise<SandboxResult> {
     const code = this.threeCode, [lib, library] = await Promise.all([this.three!.threeSource(), libraryOf(code)]);
-    return this.call({ cmd: "load", code, lib, library, soft: this.soft, seconds: onceSeconds(code) });
+    return this.call({ cmd: "load", code, lib, library, ...(library ? { film } : {}), soft: this.soft, seconds: onceSeconds(code) });
   }
   /** One error per load(), so a layer failing on every frame can't flood the console. */
   private report(cmd: string, r: SandboxResult, quiet: boolean, life: number) {

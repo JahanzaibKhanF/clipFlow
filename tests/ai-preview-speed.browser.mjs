@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import ts from 'typescript';
 import { CAMERA, FOREST } from './three-scenes.mjs';
-import { PROOF } from './library-scenes.mjs';
+import { REALISM } from './library-scenes.mjs';
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright');
 const base = process.env.BASE_URL || 'http://localhost:3000', only = process.env.ONLY?.split(',');
 const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH || '/usr/bin/google-chrome', headless: true, ignoreDefaultArgs: ['--disable-gpu'], args: ['--no-sandbox', '--ignore-gpu-blocklist', '--enable-gpu', '--use-angle=gl'] });
@@ -56,4 +56,4 @@ async function play(scenes = [['forest', FOREST, true], ['camera', CAMERA, true]
     await context.close();
   }
 }
-try { for (const [name, run] of Object.entries({ sandbox, play, library: () => play(Object.entries(PROOF).map(([name, [code]]) => [name, code, true])) })) if (!only || only.includes(name)) await run(); } finally { await browser.close(); }
+try { for (const [name, run] of Object.entries({ sandbox, play, library: () => play(Object.entries(REALISM).map(([name, [code]]) => [name, code, true])) })) if (!only || only.includes(name)) await run(); } finally { await browser.close(); }

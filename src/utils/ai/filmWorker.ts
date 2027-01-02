@@ -127,7 +127,7 @@ return {
   /** Prepares every step, so that a mistake or a very slow computer shows now. Answers the milliseconds of one small picture. */
   ready(seconds) {
     const scene = new T.Scene(), camera = new T.PerspectiveCamera(40, 16 / 9, 0.1, 100), light = { corners: 1, glow: 0.05, rays: 1, sun: new T.Vector3(0, 0, -1), haze: 0.01, strip: null }, focus = new T.Vector4(5, 9, 0.01, 0); scene.background = new T.Color('#808080'); scene.add(new T.Mesh(new T.PlaneGeometry(1, 1), new T.MeshBasicMaterial())); camera.position.z = 3; camera.updateMatrixWorld(); camera.updateProjectionMatrix();
-    const go = (q, w, h) => this.render(scene, camera, w, h, q, light, focus, seconds), wait = () => gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4)); go('play', 64, 36); go('still', 64, 36); wait(); const a = seconds(); go('play', 64, 36); wait(); return seconds() - a;
+    const go = (q, w, h) => this.render(scene, camera, w, h, q, light, focus, seconds), wait = () => gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4)); go('play', 64, 36); go('still', 64, 36); wait(); let least = Infinity; for (let i = 0; i < 5; i++) { const a = seconds(); go('play', 64, 36); wait(); least = Math.min(least, seconds() - a); } return least; // other work of the computer does not count
   },
   free() { for (const t of targets.values()) { if (t.depthTexture) t.depthTexture.dispose(); t.dispose(); } targets.clear(); for (const m of passes.values()) m.dispose(); passes.clear(); quad.geometry.dispose(); },
 };`;

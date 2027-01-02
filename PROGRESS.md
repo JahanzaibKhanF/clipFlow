@@ -1,3 +1,52 @@
+## 2027-01-02, fourth round: closer to real pictures (branch `feat/3d-realism`, from `feat/3d-library`). Continue here
+
+3D drawings with the library now get light, air and a camera from our own code. The AI writes nothing extra, Simple view shows nothing new. Pictures, left before, right after:
+[docs/library](docs/library/README.md#light-and-air).
+
+- **Light and air** (`filmWorker.ts`): soft dark corners where things touch, a little light that comes back from what is near, glow around lamps and the sun, haze in the colour of the sky behind it, sun rays only for a low
+  sun in front of the camera, natural film colours. A plain background keeps exactly its colour. Any failure gives the normal picture, without an error.
+- **Camera** (`cameraWorker.ts`): one large thing in the middle during the whole film is the star; then only what lies far behind it is a little soft. Whatever moves or is nearly as large stays sharp. Titles are their own layers and never touched.
+  Sudden starts and stops become soft. Cuts, a camera on another thing and code that is played in steps stay as they are.
+- **Surfaces** (`libraryWorker.ts`): natural ground is laid in shifted patches, so cracks and spots do not come again; the giant fallen leaves far away are gone. Copies of plants lean and grow a little differently. A gentle wind in
+  leaves and grass; trunks stand still, loops still close.
+- **No lumps** (`leafOut`): a tree top, bush or hedge that the AI builds as a solid body with a leaf surface gets real leaves. Leaf heaps on the ground, flat things and other surfaces stay.
+- **Export**: each frame is made several times with tiny shifts and averaged: smoother edges, softer shadows; finer shadow pictures if the graphics card is fast enough. The first frame decides for the whole film. A weak card or too little memory: normal
+  quality, no error. Plain words ("Making your video…", "about 40 seconds left"), Cancel and "Keep working".
+- **Unchanged:** flat drawings, 3D without the library, and graphics without a background over a video (tested: nothing is laid over the video). Older drawings with the library get the new light too when they are opened.
+
+Measured on the home laptop (Intel HD 520), old and new branch:
+
+| | Before | Now |
+| --- | --- | --- |
+| Pictures per second, first round: jungle, animal, product, tree, street | 25.7, 30, 30, 30, 26.1 | 28.6, 27.9, 30, 30, 29.6 |
+| Longest stop in the first round: jungle, street | 455, 404 ms | 54, 59 ms |
+| The same, second round | 30 to 30.4 | 28.6 to 30.4 |
+| Export 1280x720, street, 6 s | 48 s | 95 s |
+| Export 1280x720, jungle, 3 s | 17 to 20 s | 28 to 43 s, slower when the laptop is warm |
+| Click to first picture with instant fake replies, jungle | 5.7 to 6.2 s | 4.6 to 7.1 s |
+
+The preview uses a smaller picture more often than before (540 to 818 px wide while playing). The stop of half a second when a heavy scene begins to play was an old fault: pictures drawn ahead
+piled up in the graphics card. Now the 3D worker waits after every second one.
+
+**Left out:** more than two or three passes per export frame on this laptop (five took three times as long and looked hardly better); the larger shadow picture for heavy scenes here (slower, no visible gain); shifted patches for wood, brick,
+fabric, bark and asphalt (they would cut the pattern; the crack in the asphalt still comes again); light through leaves (would shine through shadows).
+
+**Known limits:** the models themselves stay a little painted; light cannot change that. An orthographic camera gets the normal picture.
+
+**Found while testing, fixed:** each drawing measured the speed of the computer for itself, so under load the preview and the export could get different light. Now the quietest of several measurements counts and the first drawing decides for the
+whole page (`film` in `generatedCanvasSandbox.ts`).
+
+Tests, fake replies only, $0, no live AI call, no real database: unit tests, `tsc`, secret check before every push; every browser suite once, two at a time, including all 17 sections of `editor-bugs` (fake database) and the older suites. Failed at
+first, then fixed and passed: `forgive` and `animal` of `ai-three` (the fault above), the street in `ai-preview-speed` (23.6 per second, the old stop), `switch` of `simple-view` (only the new test itself was too slow to press Cancel).
+After the last change ran again: `film, library, forgive, animal` of `ai-three`, `making, switch` of `simple-view`, `play, library` of `ai-preview-speed`; not the others. New: section `film` of `ai-three`, `tests/camera-worker.test.mjs`.
+
+**Not tested:** real AI with anything of this round or the third round, `npm run build`, other graphics cards, other browsers, phones.
+
+**Next steps:**
+1. With real AI in Simple view: the sailboat with eagles and the woman with her dog again, then "an evening street with lamps", then something with a hedge or a tree the AI builds itself. Play, then export.
+2. Too strong or too weak? The numbers are in one line: `FILM` in `libraryWorker.ts` (corners, glow, haze, rays). Blur: the last line of `star` in `cameraWorker.ts`. Passes per export frame: `samples` in `filmWorker.ts`.
+3. With the dev server stopped: `npm run build`.
+
 ## 2027-01-02, third round: faster and smarter (branch `feat/3d-library`)
 
 **Confirmed by the owner with real AI:** a sailboat at sunset with eagles and a woman walking her dog on a street, both 9 of 10. First pictures after 160 and 224 seconds, then 1 to 2 minutes of check and repair.

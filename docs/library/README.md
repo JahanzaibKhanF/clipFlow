@@ -8,7 +8,7 @@ Licenses: [LICENSES.md](LICENSES.md).
 Left with the library, right the same scene without it: same layout, camera and movement. **Written by hand, not by an AI.**
 The right side shows what simple shapes look like; a strong AI can do better than that without the library.
 
-Since 2027-01-02 the haze of an outdoor place is thin by default (from 60 m to 500 m); the jungle picture shows that.
+Since 2027-01-02 the haze of an outdoor place is thin by default and has the colour of the sky behind it.
 
 ![A car in a jungle](jungle.jpg)
 ![An animal walking](animal.jpg)
@@ -19,6 +19,18 @@ on its places, and behind it a tree of our own with `foliage`.
 
 ![Trees](tree.jpg)
 
+## Light and air
+
+Since 2027-01-02 our own code finishes each 3D picture that uses the library. Left before, right after, as in an exported video. **All scenes written by hand, not by an AI.** The last one shows solid bodies with a leaf surface, as an AI
+likes to build them, and what becomes of them (both sides with the new light).
+
+![An evening street with lamps](realism/street.jpg)
+![A car in a jungle](realism/jungle.jpg)
+![An animal walking](realism/animal.jpg)
+![A product on a table](realism/product.jpg)
+![Trees](realism/tree.jpg)
+![Solid bodies get real leaves](realism/lumps.jpg)
+
 ## Places on models
 
 `tree.hang(thing, 0)` and `tree.sit(thing, 1)` put an object of the AI under or on top of a branch. `build.mjs` measures the places on the finished trees: real
@@ -26,21 +38,26 @@ branches that are seen from the front, otherwise the lower edge of the crown. Th
 
 ## Speed on the home laptop (Intel HD 520, Simple view, 1366x600)
 
-Pictures per second while playing, goal 24, the preview shows at most 30. First round and repeat, two measurements:
+Pictures per second while playing, goal 24, the preview shows at most 30. First round and repeat, with light and air:
 
 | Scene | First round | Repeat | Load, once |
 | --- | --- | --- | --- |
-| Jungle | 26 to 29 | 30 | about 1.5 s |
-| Animal | 30 | 30 | about 0.8 s |
-| Product | 30 | 30 | about 0.7 s |
+| Jungle | 27 to 29 | 30 | about 2 s |
+| Animal | 28 to 30 | 29 to 30 | about 1.5 s |
+| Product | 30 | 30 | about 1.5 s |
+| Tree | 30 | 30 | about 1.5 s |
+| Evening street, 6 s | 30 | 30 | about 2.5 s |
 
-While the jungle plays, the preview makes its frames smaller (540 to 814 px wide); a paused frame and the export are full size.
+While a scene plays, the preview makes its frames smaller (540 to 818 px wide); a paused frame and the export are full size. An export takes about twice as long as without light and air
+(1280x720: street, 6 s of film, 95 s; jungle, 3 s, 28 to 43 s).
 
 ## Commands
 
 ```sh
 # pictures above (dev server running, real graphics card)
 ONLY=proof OUT_DIR=docs/library node tests/ai-three.browser.mjs
+# light and air
+ONLY=film node tests/ai-three.browser.mjs
 # speed
 ONLY=library MIN_FPS=24 node tests/ai-preview-speed.browser.mjs
 # every model, water and the places on branches

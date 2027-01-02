@@ -1,7 +1,7 @@
 # ClipFlow: project handover
 
 Last updated: **2027-01-02**. Start here, then read [CLAUDE.md](CLAUDE.md) (rules and key files) and the
-newest entry of [PROGRESS.md](PROGRESS.md). **A new session starts on the branch `feat/3d-library`, the newest one**; it contains `feat/3d`, `feat/simple-view`,
+newest entry of [PROGRESS.md](PROGRESS.md). **A new session starts on the branch `feat/3d-realism`, the newest one**; it contains `feat/3d-library`, `feat/3d`, `feat/simple-view`,
 `fix/editor-bugs`, `feat/ai-animate`, `feat/graphics-agent-loop` and all work so far. "Current state" below is up to date. The numbered sections after
 it were written on 2026-12-04 and still describe the editor and the AI Director correctly; where they differ
 from "Current state", this part wins.
@@ -17,20 +17,24 @@ It creates by code, not by generating pixels. A small hidden library gives it re
 ## What works
 - **With real AI, confirmed by the owner:** flat drawings, titles, changes of a drawing, a box behind a title, a 3D planet with a moving camera, its rings changed to gold, a
   car driving through a 3D jungle with a camera that follows and then moves to the front, the hidden library, also with a backup AI, 3D chosen by the AI itself, and the glowing pixels while it works.
+- **Light, air and camera for 3D** (`filmWorker.ts`, `cameraWorker.ts`): every 3D drawing with the library gets dark corners, glow, haze, film colours, a soft background behind a star and soft camera starts, by our own code. Three qualities: while playing,
+  resting, export. A failure or a weak computer gives the normal picture. Solid leaf bodies get real leaves (`leafOut` in `libraryWorker.ts`). Checked with hand-written scenes only. Before and after: [docs/library](docs/library/README.md#light-and-air).
+- **The first picture can be used at once** (`behind` in `animateJob.ts`): check and repair go on quietly and never replace what the user changed or exported. Titles without a wished place find a calm one (`calmPlace.ts`).
+  The instructions for 3D are about a fifth shorter. Fake replies only.
 - **The AI chooses 3D or flat** (`PLANNER_RULES`, `styleOf`); "make it a cartoon" and "make it look real" switch later. Choosing 3D is confirmed by the owner with real AI, switching is tested with fake replies only.
 - **3D that does not fail**: forgiving helpers (`libraryWorker.ts`), wrong statements left out (`threeSoften.ts`), playing in equal steps (`pose` in `threeSandbox.ts`), two repairs and a fresh start inside 7 minutes
   (`make` in `graphicsLoop.ts`, `TOTAL_MS`). Tested with 29 scenes with typical mistakes, fake replies only.
 - **The check sees wrong surfaces**: the blind check asks whether every main thing looks like what it is, and the one existing repair fixes it. Fake replies only.
 - **A sleeping database** gets 12 quiet seconds (`WAKE_MS` in `useAuthContext.tsx`) before the page says that you are a guest.
 - **While the AI works**: glowing pixels in the colours of the request (`making.ts`, `MakingPicture.tsx`), Simple view only.
-- **Smooth preview** (`previewFrames.ts`): 30 pictures per second on the home laptop, before about 8. Export is untouched. Measure with `tests/ai-preview-speed.browser.mjs`.
+- **Smooth preview** (`previewFrames.ts`): 25 to 30 pictures per second on the home laptop, before about 8. An export of a 3D scene takes about twice as long as before the light and air: 6 seconds of film, 95 seconds. Measure with `tests/ai-preview-speed.browser.mjs`.
 - **Hidden library** (`library.ts`, `libraryWorker.ts`, `libraryPrompt.ts`, `public/library`): `LIB` gives 3D code light, materials and models; the same pictures in preview and export,
   27 to 32 per second on the home laptop. 48 files, 8.4 MB, CC0: also animals that walk, a woman, buildings, vehicles, furniture, water, green foliage, and places on branches. See [docs/library](docs/library/README.md).
   The first 28 files are confirmed by the owner with real AI, the newer ones only with hand-written scenes.
 - **Movements that play once** (`// once: 8` as first line of the code, 3 to 12 seconds): chosen by the planner; everything else repeats every 3 seconds. Confirmed by the owner with real AI.
 - **Small screens**: the request list stands beside the preview on wide screens (`beside:` in `tailwind.config.cjs`).
 - **Refused edits** (`localDirector.ts`): one correction, then one clean start for the prompt box, all before anything is applied and inside 180 s.
-- **Not tested:** `npm run build` on `feat/3d`; with real AI: the second round of 2027-01-02 (new models, water, foliage, the new question of the check), switching the style, the clean start, "make it 3D", backups of a busy AI, repair of loose parts; real phones, Firefox, Safari.
+- **Not tested:** `npm run build` on `feat/3d`; with real AI: the third and fourth round of 2027-01-02 (first picture at once, calm titles, sizes, light and air); the second round (new models, water, foliage, the new question of the check), switching the style, the clean start, "make it 3D", backups of a busy AI, repair of loose parts; real phones, Firefox, Safari.
 - **Titles** (`titleStyle.ts`): titles of the prompt box get a good default look and know style words such as "neon" and "typewriter". Tested with fake replies only.
 - **Project limit** (`projectRoom.ts`, `ProjectLimitDialog.tsx`): with all projects used (`PROJECT_LIMIT`, default 3), the user is asked before AI work starts, and again if saving is refused: delete a chosen project or go on without saving.
 - **Graphics loop** (`src/utils/ai/graphicsLoop.ts`): three different first drawings, a blind check of each

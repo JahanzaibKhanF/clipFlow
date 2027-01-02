@@ -195,9 +195,10 @@ function free() {
 }
 const fail = (id, e) => post({ id, ok: false, error: String(e && e.message || e), unavailable: e instanceof Unavailable });
 ${SOFTEN_WORKER}
-function openFilm(source) {
-  if (!gl.getExtension('EXT_color_buffer_float')) return;
-  try { film = new Function('T', 'renderer', 'gl', source)(T, renderer, gl); const ms = film.ready(realNow); if (shaderError || gl.getError() || ms > 120) { film.free(); film = null; } else film.slow = ms > 40; } catch (e) { film = null; }
+// level: what this page has decided before (full, quick or off), so that preview and export of a drawing always look alike.
+function openFilm(source, level) {
+  const card = gl.getExtension('WEBGL_debug_renderer_info'); if (level === 'off' || !gl.getExtension('EXT_color_buffer_float') || card && /swiftshader|llvmpipe|softpipe|basic render/i.test(gl.getParameter(card.UNMASKED_RENDERER_WEBGL))) return;
+  try { film = new Function('T', 'renderer', 'gl', source)(T, renderer, gl); const ms = film.ready(realNow); if (shaderError || gl.getError() || !level && ms > 120) { film.free(); film = null; } else film.slow = level ? level === 'quick' : ms > 40; } catch (e) { film = null; }
   shaderError = ''; renderer.setRenderTarget(null);
 }
 // Once per load: the star of the picture, and a softer way for the camera. Without an answer everything stays as it is.
@@ -205,6 +206,7 @@ function lookAround(source, seconds, once) {
   const look = (t) => { seed(); clockMs = t * 1000; library.begin(t); made.update(t); made.camera.updateProjectionMatrix(); };
   try { made.camera.aspect = W / H; const helper = new Function('T', source)(T); soften_ = helper.path(made.camera, seconds, once, look); star = helper.star(made.scene, made.camera, seconds, look); } catch (e) { star = soften_ = null; }
 }
+let queued = 0;
 async function answer(m) {
   if (m.cmd === 'load') {
     try {
@@ -212,18 +214,20 @@ async function answer(m) {
       // Remembered, in case the code does not return them.
       lib = Object.assign({}, T); delete lib.WebGLRenderer; for (const k of ['Scene', 'PerspectiveCamera', 'OrthographicCamera']) lib[k] = class extends T[k] { constructor(...a) { super(...a); (k === 'Scene' ? scenes : cameras).push(this); } };
       if (m.soft) { const box = {}; new Function('exports', 'module', m.soft)(box, {}); const r = soften(box, code); code = r.code; places = r.places; soft = true; }
-      if (m.library) { library = new Function('T', 'input', m.library.source)(T, { items: m.library.items, seconds: m.seconds || 3, loops: !m.seconds, w: W, h: H }); await library.open(); openFilm(m.library.film); }
+      if (m.library) { library = new Function('T', 'input', m.library.source)(T, { items: m.library.items, seconds: m.seconds || 3, loops: !m.seconds, w: W, h: H }); await library.open(); openFilm(m.library.film, m.film); }
       const seconds = m.seconds || 3; await create(); if (!(await repeats(seconds / 3))) await playInSteps(seconds); if (library && !stepped) lookAround(m.library.camera, seconds, !!m.seconds);
       if (library) await library.warm(renderer, made.scene, () => paint(0, 64, 36, 'play')); await paint(0, 64, 36, 'play');
       if (soft) { let parts = 0; made.scene.traverseVisible((o) => { if (o.isMesh || o.isLine || o.isPoints || o.isSprite) parts++; }); if (!parts || skipped.size > ${MOST_SKIPPED}) throw new Error('Too much of the code does not run'); }
       gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4)); // waits for the GPU, so slow scenes meet the time limit here
-      post({ id: m.id, ok: true, stepped, notes: [...skipped.values(), ...problems, ...(library ? library.notes : [])].slice(0, 8) });
+      post({ id: m.id, ok: true, stepped, ...(library ? { film: film ? film.slow ? 'quick' : 'full' : 'off' } : {}), notes: [...skipped.values(), ...problems, ...(library ? library.notes : [])].slice(0, 8) });
     } catch (e) { free(); fail(m.id, e); }
   } else if (m.cmd === 'render') {
     try {
       if (lost) throw new Unavailable(NO_WEBGL);
       if (!renderer) throw new Error('No 3D code is loaded');
       await paint(m.t, m.ow || W, m.oh || H, m.q);
+      // Pictures drawn ahead must not pile up in the graphics card, or the page stands still until all are done.
+      if (m.q === 'play' && queued++ % 2) gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
       const bmp = canvas.transferToImageBitmap();
       post({ id: m.id, ok: true, bmp }, [bmp]);
     } catch (e) { fail(m.id, e); }
