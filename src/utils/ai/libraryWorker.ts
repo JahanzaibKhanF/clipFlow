@@ -75,9 +75,9 @@ const PATCHES = 'float libH(vec2 v) { return fract(sin(dot(mod(v, 8.0), vec2(12.
 const MORE = ['metalness', 'side', 'transparent', 'opacity', 'emissiveIntensity', 'flatShading', 'envMapIntensity', 'wireframe', 'depthWrite', 'alphaTest', 'visible'];
 function material(...args) {
   const a = sort(args), o = a.o; let name = a.name; if (a.numbers.length && o.color === undefined) o.color = a.numbers[0]; if (name && name[0] === '#') { if (o.color === undefined) o.color = name; name = 'plain'; }
-  const word = String(name).toLowerCase().trim().replace(/[\s-]+/g, '_'); if (WATER.test(word)) return water(o); if (GREEN.test(word)) { if (o.color === undefined) o.color = '#3f6b22'; name = 'grass'; }
+  const word = String(name).toLowerCase().trim().replace(/[\s-]+/g, '_'); if (WATER.test(word)) return water(o); const green = GREEN.test(word); if (green) { if (o.color === undefined) o.color = '#3f6b22'; name = 'grass'; }
   const it = find(name, 'material'), mean = it.info.mean, metal = name === 'metal' || it.name === 'metal', natural = !!NATURAL[it.name];
-  const m = new T.MeshStandardMaterial({ roughness: num(o.roughness, 1), metalness: metal ? 0.9 : 0 });
+  const m = new T.MeshStandardMaterial({ roughness: num(o.roughness, 1), metalness: metal ? 0.9 : 0 }); if (green || it.name === 'leaves') m.userData.leaves = { green, color: o.color };
   for (const k of MORE) if (typeof o[k] === (['side', 'opacity', 'emissiveIntensity', 'metalness', 'envMapIntensity', 'alphaTest'].includes(k) ? 'number' : 'boolean')) m[k] = o[k]; if (o.emissive !== undefined && o.emissive !== null) m.emissive.set(o.emissive); if (m.opacity < 1) m.transparent = true;
   if (o.color !== undefined) m.color.set(o.color); else if (mean) m.color.setRGB(mean[0], mean[1], mean[2], T.LinearSRGBColorSpace); else m.color.set(it.info.color);
   if (!it.json) { m.roughness = num(o.roughness, it.info.rough || 0.8); return m; }
@@ -100,7 +100,7 @@ function material(...args) {
       .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nnormal = normalize(normal + vLibM * libD * faceDirection);');
   };
   m.customProgramCacheKey = () => 'lib-' + metal + natural;
-  m.clone = () => { const c = material(name, o); c.color.copy(m.color); c.emissive.copy(m.emissive); for (const k of ['roughness', ...MORE]) c[k] = m[k]; return c; };
+  m.clone = () => { const c = material(name, o); c.color.copy(m.color); c.emissive.copy(m.emissive); for (const k of ['roughness', ...MORE]) c[k] = m[k]; Object.assign(c.userData, m.userData); return c; };
   return m;
 }
 
@@ -300,6 +300,33 @@ function copies(...args) {
   });
   return group;
 }
+/**
+ * No lumps: a tree top, bush or hedge that the code built as a solid body with a picture of leaves gets real leaves. Small bunches of the library lie all over
+ * its surface, and a smaller dark body inside keeps the sky from shining through. The body itself stays where it is, unseen, so everything that moves it still works.
+ */
+function leafOut(scene) {
+  if (!items.foliage || !items.foliage.json) return; const list = [], box = new T.Box3(), size = new T.Vector3(), scale = new T.Vector3(), a = new T.Vector3(), b = new T.Vector3(), c = new T.Vector3(), M = new T.Matrix4(); scene.updateMatrixWorld(true);
+  scene.traverse((o) => {
+    const leaves = o.isMesh && !o.isSkinnedMesh && !Array.isArray(o.material) && o.material && o.material.userData.leaves, g = o.geometry; if (!leaves || made.has(g) || !g.attributes.position) return;
+    g.computeBoundingBox(); g.boundingBox.getSize(size); if (!(Math.min(size.x, size.y, size.z) > 0.12 * Math.max(size.x, size.y, size.z))) return; // a floor, a wall, one flat leaf
+    if (!leaves.green) { box.copy(g.boundingBox).applyMatrix4(o.matrixWorld); if (o.isInstancedMesh || !(box.min.y > 0.3 && box.min.y > 0.2 * (box.max.y - box.min.y))) return; } // fallen leaves on the ground may be a heap
+    list.push(o);
+  });
+  const hidden = list.length ? new T.MeshBasicMaterial({ visible: false }) : null; let left = 1800;
+  list.forEach((o, nth) => {
+    const g = o.geometry, leaves = o.material.userData.leaves, p = g.attributes.position, index = g.index, n = (index || p).count / 3, places = o.isInstancedMesh ? Array.from({ length: Math.min(o.count, 200) }, (_, i) => { o.getMatrixAt(i, M); return M.clone(); }) : [new T.Matrix4()], share = Math.floor(left / (list.length - nth) / places.length); if (share < 8) return;
+    const sums = [], corner = (i, v) => v.fromBufferAttribute(p, index ? index.getX(i) : i); let area = 0; for (let i = 0; i < n; i++) { corner(i * 3, a); corner(i * 3 + 1, b); corner(i * 3 + 2, c); area += b.sub(a).cross(c.sub(a)).length() / 2; sums.push(area); } if (!(area > 0)) return;
+    g.boundingBox.getSize(size); g.boundingBox.getCenter(c); const middle = c.clone(), least = Math.min(size.x, size.y, size.z); let bunch = least * 0.48, count = Math.ceil(area / (bunch * bunch) * 3.2); if (count > Math.min(share, 160)) { count = Math.min(share, 160); bunch = Math.max(least * 0.25, Math.min(least * 0.7, Math.sqrt(area * 3.2 / count))); }
+    let s = 11 + nth * 97; const random = () => { s = s * 16807 % 2147483647; return s / 2147483647; }, all = [], at = new T.Vector3();
+    for (const place of places) { place.decompose(at, new T.Quaternion(), scale); const k = (Math.abs(scale.x) + Math.abs(scale.y) + Math.abs(scale.z)) / 3; for (let i = 0; i < count; i++) {
+      const want = (i + 0.5) / count * area; // evenly spread, also over the two large triangles of a box
+      let lo = 0, hi = n - 1; while (lo < hi) { const m = (lo + hi) >> 1; if (sums[m] < want) lo = m + 1; else hi = m; } let u = (i * 0.7548777 + 0.31) % 1, v = (i * 0.5698403 + 0.67) % 1; if (u + v > 1) { u = 1 - u; v = 1 - v; }
+      corner(lo * 3, a); corner(lo * 3 + 1, b); corner(lo * 3 + 2, c); const x = a.clone().addScaledVector(b.sub(a), u).addScaledVector(c.sub(a), v); x.lerp(middle, Math.min(0.5, bunch * 0.3 / (x.distanceTo(middle) + 1e-6))).applyMatrix4(place); all.push({ x: x.x, y: x.y, z: x.z, size: bunch * k * (0.8 + random() * 0.45), turn: random() * 6.28 }); } }
+    left -= all.length; const color = leaves.color !== undefined ? leaves.color : leaves.green ? '#3f6b22' : undefined, group = copies('foliage', all, color === undefined ? {} : { color }), shade = new T.MeshStandardMaterial({ roughness: 1 }); shade.color.set(color || items.foliage.info.color).multiplyScalar(0.28); group.children.forEach((x) => { x.castShadow = true; });
+    const inside = new T.Matrix4().makeTranslation(middle.x, middle.y, middle.z).scale(new T.Vector3(0.74, 0.74, 0.74)).multiply(new T.Matrix4().makeTranslation(-middle.x, -middle.y, -middle.z)), core = o.isInstancedMesh ? new T.InstancedMesh(g, shade, places.length) : new T.Mesh(g, shade);
+    if (o.isInstancedMesh) places.forEach((x, i) => core.setMatrixAt(i, M.multiplyMatrices(x, inside))); else inside.decompose(core.position, core.quaternion, core.scale); core.castShadow = o.castShadow; core.receiveShadow = true; core.frustumCulled = o.frustumCulled; o.add(core, group); o.material = hidden;
+  });
+}
 // Other names for the four helpers, and a name of the list used as a helper. Anything unknown gives an empty group.
 const tools = { material, environment, model, copies, names, water: (...a) => material('water', ...a) }, ALSO = { material: /^(mat|materials?|getmaterial|creatematerial|surface|texture|pbr)$/, environment: /^(env|getenvironment|createenvironment|setenvironment|light|lights|lighting|sky|hdri)$/, model: /^(models|getmodel|loadmodel|createmodel|load|get|mesh|object|add)$/, copies: /^(copy|scatter|instances?|instanced|many|forest|clones?|repeat)$/ };
 const LIB = new Proxy(tools, { get(all, k) {
@@ -315,6 +342,7 @@ return {
   settle(scene) {
     const wrong = (v) => v && !v.isTexture && !v.isColor; for (const k of ['environment', 'background']) if (wrong(scene[k])) scene[k] = null;
     for (const e of lights) { e.apply(scene, true); if (!e.group.parent) scene.add(e.group); }
+    try { leafOut(scene); } catch (e) { /* then the body stays as the code made it */ }
     for (const { group, spots } of groups) { for (const s of spots) if (s && s.parent && s.parent !== group) { const host = s.parent; s.removeFromParent(); if (!group.parent) host.add(group); } if (!group.parent) scene.add(group); }
   },
   /** Before the same scene is built again. Files, shapes and skies stay. The answer gives the old scene's memory back. */

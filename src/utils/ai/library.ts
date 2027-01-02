@@ -19,7 +19,8 @@ export function libraryNames(code: string): string[] {
     if (LIBRARY_FILES[text]) found.add(text); else for (const n of all) if (n.startsWith(text)) found.add(n);
   }
   for (const m of code.matchAll(/\bLIB\s*\.\s*(\w+)/g)) { const n = m[1].toLowerCase(), known = LIBRARY_FILES[n] ? n : OTHER_NAMES[n]; if (known) found.add(known); } // LIB.name()
-  if (new RegExp(`material\\s*\\(\\s*["'\`](${GREEN_WORDS.replace(/_\?/g, "[ _-]?")})`, "i").test(code)) found.add("grass"); // the green surface
+  if (new RegExp(`material\\s*\\(\\s*["'\`](${GREEN_WORDS.replace(/_\?/g, "[ _-]?")})`, "i").test(code)) { found.add("grass"); found.add("foliage"); } // the green surface, and real leaves for bodies that wear it
+  if (found.has("leaves") && /(Sphere|hedron|Capsule|Cone|Cylinder|Box|Lathe)Geometry/.test(code)) found.add("foliage");
   for (const n in LIGHT_WORDS) if (new RegExp(`(["'\`])[\\w ]*(${LIGHT_WORDS[n]})[\\w ]*\\1`, "i").test(code)) found.add(n); // another word for a light
   // Some models wear a material of the library.
   for (const n of [...found]) for (const other of LIBRARY_FILES[n].needs ?? []) found.add(other);
