@@ -19,6 +19,8 @@ import { onceLength, onceSeconds } from "../utils/ai/generatedCanvasSandbox";
 import { dropStart, retypeStart } from "../utils/startDraft";
 import { resting } from "../utils/ai/resting";
 import { making, makingWords } from "../utils/ai/making";
+import { calmLook } from "../utils/ai/calmLook";
+import { namesPlace } from "../utils/ai/calmPlace";
 import { besideLayer } from "../utils/ai/layerBox";
 import { behindTitlesZ } from "../utils/zStack";
 
@@ -88,7 +90,9 @@ function useAssistantJob(initialPrompt?: string, initialFiles?: PickedMediaFile[
     if (step.kind === "edit") {
       const layer = layersOf(appRef.current).find((l) => l.id === step.layerId);
       const beside = layer && step.place ? await besideLayer(appRef.current, layer.id, layer.kind, layer.name, step.place, signal) : undefined;
-      return settled(await director.edit(instructionFor(step, layer), layer && !step.place ? [layer.id] : [], signal, { fullRequest: said, sentence: step.text, onBusy, ...(beside ? { beside } : {}) }));
+      // A new title without a wish for its place: the picture is looked at while the AI writes.
+      const free = step.doing === "add" && !!step.words && !step.place && !namesPlace(step, said);
+      return settled(await director.edit(instructionFor(step, layer), layer && !step.place ? [layer.id] : [], signal, { fullRequest: said, sentence: step.text, onBusy, ...(beside ? { beside } : {}), ...(free ? { calm: calmLook(appRef.current, signal) } : {}) }));
     }
     const show = (at: number) => { engineRef.current.seekTo(at); engineRef.current.play(); };
     // A new drawing begins to play when its first picture is there; until then the animation of the waiting stays.
@@ -109,7 +113,7 @@ function useAssistantJob(initialPrompt?: string, initialFiles?: PickedMediaFile[
         // The AI chose 3D, not the user: a browser that cannot show it gets a flat drawing instead of an error.
         const solid = step.dimension && (/\b3[\s-]*d\b/i.test(said) || !(await no3d())) ? step.dimension : undefined;
         // It ends with the first picture: from then on everything can be used.
-        const behind = await animateJob.make(step.prompt, "fast", step.seconds, step.background, solid, step.movement ? onceLength(step.seconds) : undefined, true);
+        const behind = await animateJob.make(step.prompt, "fast", step.seconds, step.background, solid, step.movement ? onceLength(step.seconds) : undefined, { behind: true, library: step.library });
         const { error, notice } = animateJob.get(), drawing = shown();
         if (signal.aborted || !drawing) { behind?.stop(); throw new Error(error || "The drawing was stopped."); }
         const a = appRef.current, others = [a.clipsDetails, a.imagesDetails, a.blursDetails, a.shapesDetails, a.brushesDetails, a.generatedCanvasesDetails].flat(), change = a.upcomingChange();

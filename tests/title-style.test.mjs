@@ -78,3 +78,24 @@ test('the fade goes in and out, also after the title was moved or made shorter',
 test('the sentence about the closest style', () => {
   assert.equal(closestNote('Closest: I used a silver colour change instead of real chrome.'), 'I used a silver colour change instead of real chrome.'); assert.equal(closestNote('Added a title.'), undefined);
 });
+
+const calm = await import(await url('../src/utils/ai/calmPlace.ts', { '../measureText': measure, './titleStyle': await url('../src/utils/ai/titleStyle.ts', { '../measureText': measure, './editorPlan': editor }) }));
+/** A sky, a sea and things: [x, y, width, height] as parts of the picture. */
+const scene = (...things) => { const d = new Uint8ClampedArray(96 * 54 * 4); for (let y = 0; y < 54; y++) for (let x = 0; x < 96; x++) { const i = (y * 96 + x) * 4, on = things.some(([a, b, w, h]) => x / 96 >= a && x / 96 < a + w && y / 54 >= b && y / 54 < b + h); d.set(on ? [60, 20, 10, 255] : y < 30 ? [250, 180 - y, 120, 255] : [20, 60 + y, 120, 255], i); } return d; };
+const hitsThing = (t, [a, b, w, h], c) => t.textX + t.width * .2 < (a + w) * c.width && t.textX + t.width * .8 > a * c.width && t.textY < (b + h) * c.height && t.textY + t.height > b * c.height;
+test('a title nobody gave a place: calm, at the top or bottom first, never over the main thing or other words', () => {
+  const place = (things, doc = empty, at = 1, canvas = WIDE) => { const next = made('title', add({ startTime: 0, endTime: 5 }), canvas, doc).doc; return calm.placeCalmly(doc, next, things.length ? [{ at, busy: calm.lookAt(scene(...things)) }] : [], canvas).texts.at(-1); };
+  const boat = [.35, .25, .3, .5], tall = [.35, .02, .3, .6], low = [.3, .3, .4, .68];
+  for (const canvas of [WIDE, TALL, SQUARE]) { const t = place([boat], empty, 1, canvas); assert.ok(t.textY < canvas.height * .15, 'top ' + t.textY); assert.ok(Math.abs(t.textX + t.width / 2 - canvas.width / 2) < 2, 'centred'); assert.ok(!hitsThing(t, boat, canvas)); }
+  assert.ok(place([tall]).textY > 720 * .7, 'the thing reaches the top: bottom'); assert.ok(place([low]).textY < 100); assert.ok(!hitsThing(place([low, tall]), [.3, .02, .4, .96], WIDE), 'beside it');
+  const words = { ...hand, textY: 50 }; assert.ok(place([boat], { ...empty, texts: [words] }).textY > 720 * .7, 'not over other words'); assert.ok(place([boat], { ...empty, texts: [{ ...words, startTime: 20, endTime: 30 }] }).textY < 100, 'words of another time do not matter');
+  const kept = calm.placeCalmly({ ...empty, texts: [hand] }, made('title', add(), WIDE, { ...empty, texts: [hand] }).doc, [{ at: 1, busy: calm.lookAt(scene(boat)) }], WIDE).texts[0]; assert.deepEqual(kept, hand, 'a title that is there is never moved');
+  assert.equal(place([]).textY, title('title').textY, 'nothing to see: as before');
+});
+test("the user's own place wins", () => {
+  const says = (said, step = {}) => calm.namesPlace({ text: 'Add the title "Hello"', words: 'Hello', ...step }, said);
+  for (const said of ['a boat on the sea with title Hello', 'a cat in the middle of a street, title Hello', 'title Hello that slides in from the left', 'title Hello']) assert.equal(says(said), false, said);
+  for (const [said, step] of [['title Hello at the bottom'], ['title Hello on top'], ['a boat with title Hello', { position: 'top left' }], ['title Hello', { text: 'Add the title "Hello" in the lower corner' }], ['put the title Hello in the center', { position: 'center' }]]) assert.equal(says(said, step), true, said);
+  assert.equal(says('a boat with title Hello', { position: 'center' }), false, 'a middle nobody spoke of'); assert.equal(says('\u30dc\u30fc\u30c8 Hello', { position: 'center' }), true, 'another language: the planner knows better');
+  assert.equal(calm.namesPlace({ text: 'Add the title "Top Left"', words: 'Top Left' }, 'title Top Left'), false, 'words that are shown');
+});

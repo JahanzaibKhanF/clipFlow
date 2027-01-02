@@ -279,6 +279,14 @@ try {
       assert.ok(a.every((v, i) => Math.abs(v - b[i]) <= 2) && far / film.length < 1.5, `preview and export: ${facts}`); assert.ok(a[0] > shot.w * .04 && a[1] < shot.w * .96 && a[1] - a[0] > shot.w * .3, `size and edges: ${facts}`);
       assert.ok(mean(grey(`${name}.mp4`, '-ss', '0.07')) < mean(film) * .6, 'fades in'); if (n < 2) assert.ok(mean(grey(`${name}.mp4`, '-ss', '4.9')) < mean(film) * .6, 'fades out'); assert.deepEqual(page.errors, []);
     }));
+    // A title nobody gave a place keeps away from the main thing in every video shape; a place the user names wins.
+    const THING = (y) => `function draw(ctx,t,w,h){const g=ctx.createLinearGradient(0,0,0,h);g.addColorStop(0,'#f2a65a');g.addColorStop(1,'#2b5d7d');ctx.fillStyle=g;ctx.fillRect(0,0,w,h);ctx.fillStyle='#2a1408';ctx.beginPath();ctx.moveTo(w*.5+8*Math.sin(t*2.0944),h*${y});ctx.lineTo(w*.68,h*(${y}+.5));ctx.lineTo(w*.32,h*(${y}+.5));ctx.fill();}`;
+    await Promise.all([['top', .32, 'a boat on the sea with title Hello', (t) => t.textY < 130], ['bottom', .02, 'a boat on the sea with title Hello', (t) => t.textY > 480], ['wish', .32, 'a boat with title Hello in the middle', (t) => Math.abs(t.textY + t.height / 2 - 360) < 20]].map(async ([name, y, words, right]) => {
+      const page = await open(), { ai } = page; ai.drawing = (path) => (path === '' ? { json: { code: THING(y), apiCalls: 1 } } : undefined);
+      ai.plan = () => ({ steps: [{ kind: 'draw', what: 'the boat', text: 'a boat' }, { kind: 'edit', doing: 'add', what: 'the title', text: 'Add the title "Hello"', words: 'Hello', ...(name === 'wish' ? { position: 'middle' } : {}) }] });
+      ai.edit = () => [{ action: 'add', layer: 'text', values: { text: 'Hello' }, layout: { relativeTo: 'canvas', anchor: 'center' } }]; await say(page, words); await until(() => texts(page).length === 1 || texts(page).length, 'title ' + name); await sleep(1200); await page.screenshot({ path: `${out}/calm-${name}.png` });
+      assert.ok(right(texts(page)[0]), `${name}: ${texts(page)[0].textY}`); assert.deepEqual(page.errors, []); await page.close();
+    }));
     // A project with a title added by hand: it stays exactly as it is, also when another title is added.
     const store = {}, first = await open({ store }); first.ai.plan = () => ({ steps: [{ kind: 'edit', doing: 'add', what: 'the title', text: 'Add the title "Hello"', words: 'Hello' }] }); first.ai.edit = () => [TITLE]; await say(first, 'title Hello'); await until(() => texts(first).length === 1 || texts(first).length, 'first title'); await first.close();
     const hand = { ...store.json.texts[0], fontFamily: 'Arial', isBold: false, animation: 'none', textColor: 'white', shadowColor: 'transparent', shadowBlur: 0 }; store.json = { ...store.json, texts: [hand] };

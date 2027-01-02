@@ -10,12 +10,13 @@ import { dispatchCommand } from "../utils/ai/commandDispatch";
 import { raiseNewLayers } from "../utils/ai/applyAiDocument";
 import { applyWithTitles, closestNote, loadTitleFonts } from "../utils/ai/titleStyle";
 import { placeBeside, type Beside } from "../utils/ai/placeBeside";
+import { placeCalmly, type Look } from "../utils/ai/calmPlace";
 import { backupModels } from "../utils/ai/busyRetry";
 import { editModel } from "../utils/ai/assistantPlan";
 import type { DirectorInput } from "../utils/ai/editorProtocol";
 
 /** `fullRequest`: what the user wrote. `sentence`: this step in the planner's words, without the details added to it. */
-export type DirectorStep = { fullRequest: string; sentence: string; /** The new part goes behind or in front of this layer. */ beside?: Beside; /** The AI is busy; it or a backup is asked again. */ onBusy?: () => void };
+export type DirectorStep = { fullRequest: string; sentence: string; /** The new part goes behind or in front of this layer. */ beside?: Beside; /** Nobody said where the new title goes: how busy the picture is, so that it gets a calm place. */ calm?: Promise<Look[]>; /** The AI is busy; it or a backup is asked again. */ onBusy?: () => void };
 function useDirectorJob() {
   const app = useAppDetailsContext();
   // The work outlives many renders, so it always reads and changes the project as it is now.
@@ -83,11 +84,13 @@ function useDirectorJob() {
     return () => { cancelAnimationFrame(first); cancelAnimationFrame(second); };
   }, [playRequest]);
 
+  /** For the request that runs now. */
+  const calm = useRef<Look[]>([]);
   const execute = (at: typeof current.current, plan: EditorPlan, input: DirectorInput) => {
     // Only steps of the prompt box carry the full request. The AI Director panel applies its plans as they are.
     const next = input.fullRequest && plan.operations.length ? applyWithTitles(at.doc, plan, at.canvas, input.prompt).doc : executeEditorPlan(at.doc, plan, at.canvas);
     if (sameEditorDocument(at.doc, next)) throw new Error("No edits applied: those settings already match the timeline. The assistant did not change your media.");
-    return input.beside ? placeBeside(at.doc, next, input.beside, appRef.current.generatedCanvasesDetails, at.canvas) : next;
+    return input.beside ? placeBeside(at.doc, next, input.beside, appRef.current.generatedCanvasesDetails, at.canvas) : calm.current.length ? placeCalmly(at.doc, next, calm.current, at.canvas) : next;
   };
   const commit = (plan: EditorPlan, before: typeof current.current, input: DirectorInput) => {
     const latest = current.current;
@@ -115,7 +118,7 @@ function useDirectorJob() {
 
   /** One request from words to applied edits. Throws when nothing was applied; a cancelled request returns quietly. */
   const work = async ({ prompt, model, ids, shortcuts, autoApply, step, backups }: { prompt: string; model: string; /** Free models to ask when `model` is busy. */ backups?: string[]; ids: string[]; shortcuts: boolean; autoApply: boolean; /** One step of a larger request, see `edit`. */ step?: DirectorStep }, controller: AbortController) => {
-    const before = current.current;
+    const before = current.current; calm.current = [];
     const started = performance.now();
     const dispatch = dispatchCommand({ prompt, scene: sceneForModel(before.doc, before.canvas), canvas: before.canvas,
       totalTime: before.doc.totalTime, playhead: appRef.current.currentTime, selectedIds: ids, ...(step ? { fullRequest: step.fullRequest, ...(step.beside ? { beside: step.beside } : {}) } : {}) }, before.doc,
@@ -150,6 +153,7 @@ function useDirectorJob() {
         if (plan.operations.length) for (const words of [input.prompt, step.sentence]) assertRequestedOutcomes({ ...input, prompt: words }, plan, before.doc, next);
       }, undefined, { models: backups, onBusy: step?.onBusy, again: !!step });
     }
+    if (step?.calm) calm.current = await step.calm;
     if (controller.signal.aborted) return;
     const proposed = execute(before, plan, input);
     assertRequestedOutcomes(input, plan, before.doc, proposed);
