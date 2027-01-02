@@ -10,7 +10,7 @@ const browser=await chromium.launch({executablePath:'/bin/google-chrome',headles
 try{
  const page=await browser.newPage({viewport:{width:1440,height:1000}}),errors=[];
  page.on('pageerror',e=>errors.push(e.message));
- await page.route('**/api/ai/director',route=>route.request().method()==='POST'?route.fulfill({contentType:'application/x-ndjson',body:JSON.stringify({type:'result',text:live?.responses?.at(-1)?.text??JSON.stringify(plan)})+'\n'}):route.continue());
+ await page.route('**/api/ai/director',route=>route.request().method()==='POST'?route.fulfill({contentType:'application/x-ndjson',body:JSON.stringify({type:'result',text:live?.responses?.at(-1)?.text??JSON.stringify(plan)})+'\n'}):route.fulfill({json:{models:[{name:'qwen2.5:7b'}]}}));
  await page.addInitScript(() => { try { localStorage.setItem('clipflow:view', 'advanced'); } catch {} }); await page.goto((process.env.BASE_URL||'http://localhost:3000')+'/editor');await page.waitForTimeout(1500);
  await page.getByText('Empty project',{exact:true}).click();await page.getByText('16:9',{exact:true}).click();
  await page.getByRole('button',{name:'Create Project'}).click();await page.getByRole('button',{name:/Continue as guest/}).click();await page.getByRole('button',{name:'AI Director',exact:true}).click();

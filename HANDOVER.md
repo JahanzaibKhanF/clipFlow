@@ -16,18 +16,21 @@ It creates by code, not by generating pixels. A small hidden library gives it re
 
 ## What works
 - **With real AI, confirmed by the owner:** flat drawings, titles, changes of a drawing, a box behind a title, a 3D planet with a moving camera, its rings changed to gold, a
-  car driving through a 3D jungle with a camera that follows and then moves to the front, and the hidden library, also with a backup AI.
-- **The AI chooses 3D or flat** (`PLANNER_RULES`, `styleOf`); "make it a cartoon" and "make it look real" switch later. Tested with fake replies only.
+  car driving through a 3D jungle with a camera that follows and then moves to the front, the hidden library, also with a backup AI, 3D chosen by the AI itself, and the glowing pixels while it works.
+- **The AI chooses 3D or flat** (`PLANNER_RULES`, `styleOf`); "make it a cartoon" and "make it look real" switch later. Choosing 3D is confirmed by the owner with real AI, switching is tested with fake replies only.
 - **3D that does not fail**: forgiving helpers (`libraryWorker.ts`), wrong statements left out (`threeSoften.ts`), playing in equal steps (`pose` in `threeSandbox.ts`), two repairs and a fresh start inside 7 minutes
   (`make` in `graphicsLoop.ts`, `TOTAL_MS`). Tested with 29 scenes with typical mistakes, fake replies only.
+- **The check sees wrong surfaces**: the blind check asks whether every main thing looks like what it is, and the one existing repair fixes it. Fake replies only.
+- **A sleeping database** gets 12 quiet seconds (`WAKE_MS` in `useAuthContext.tsx`) before the page says that you are a guest.
 - **While the AI works**: glowing pixels in the colours of the request (`making.ts`, `MakingPicture.tsx`), Simple view only.
 - **Smooth preview** (`previewFrames.ts`): 30 pictures per second on the home laptop, before about 8. Export is untouched. Measure with `tests/ai-preview-speed.browser.mjs`.
 - **Hidden library** (`library.ts`, `libraryWorker.ts`, `libraryPrompt.ts`, `public/library`): `LIB` gives 3D code light, materials and models; the same pictures in preview and export,
-  27 to 32 per second on the home laptop. 6.5 MB, CC0. See [docs/library](docs/library/README.md). Confirmed by the owner with real AI.
+  27 to 32 per second on the home laptop. 48 files, 8.4 MB, CC0: also animals that walk, a woman, buildings, vehicles, furniture, water, green foliage, and places on branches. See [docs/library](docs/library/README.md).
+  The first 28 files are confirmed by the owner with real AI, the newer ones only with hand-written scenes.
 - **Movements that play once** (`// once: 8` as first line of the code, 3 to 12 seconds): chosen by the planner; everything else repeats every 3 seconds. Confirmed by the owner with real AI.
 - **Small screens**: the request list stands beside the preview on wide screens (`beside:` in `tailwind.config.cjs`).
 - **Refused edits** (`localDirector.ts`): one correction, then one clean start for the prompt box, all before anything is applied and inside 180 s.
-- **Not tested:** `npm run build` on `feat/3d`; with real AI: everything of 2027-01-02, the newest 3D advice, the clean start, "make it 3D", backups of a busy AI, repair of loose parts; real phones, Firefox, Safari.
+- **Not tested:** `npm run build` on `feat/3d`; with real AI: the second round of 2027-01-02 (new models, water, foliage, the new question of the check), switching the style, the clean start, "make it 3D", backups of a busy AI, repair of loose parts; real phones, Firefox, Safari.
 - **Titles** (`titleStyle.ts`): titles of the prompt box get a good default look and know style words such as "neon" and "typewriter". Tested with fake replies only.
 - **Project limit** (`projectRoom.ts`, `ProjectLimitDialog.tsx`): with all projects used (`PROJECT_LIMIT`, default 3), the user is asked before AI work starts, and again if saving is refused: delete a chosen project or go on without saving.
 - **Graphics loop** (`src/utils/ai/graphicsLoop.ts`): three different first drawings, a blind check of each
@@ -109,7 +112,7 @@ call logs: [docs/ai-audit/graphics-gemini](docs/ai-audit/graphics-gemini/README.
 6. Each request was run once. The scores say nothing yet about how steady the results are.
 
 ## Next steps, in this order
-1. On a new computer: set it up (below), stay on `feat/3d`, run the unit tests, `tsc` and the browser tests.
+1. On a new computer: set it up (below), stay on `feat/3d-library`, run the unit tests, `tsc` and the browser tests.
 2. The "Exact next steps" at the top of [PROGRESS.md](PROGRESS.md): real requests in Simple view, and `npm run build` with the dev server stopped. Then run the "Next test"
    of AI Animate in [PROGRESS.md](PROGRESS.md): normal against reduced thinking, then Best and "Change".
    At most 12 writer calls, after the daily limit has reset (about 13:00 Pakistan time).
@@ -129,7 +132,8 @@ accepted or rejected live. Nothing is merged; a push to `main` deploys the live 
 | --- | --- | --- |
 | `main` | 1a55d67 | Live site |
 | `feat/graphics-agent-loop` | newest | Base of the current work |
-| `feat/3d` | newest | **Start here.** AI-written 3D and the project limit dialog, built on `feat/simple-view` |
+| `feat/3d-library` | newest | **Start here.** The hidden library, 3D that does not fail, built on `feat/3d` |
+| `feat/3d` | 7418bc6 | AI-written 3D and the project limit dialog, built on `feat/simple-view` |
 | `feat/simple-view` | a1bc2db | One prompt box, Simple view, new design, built on `fix/editor-bugs` |
 | `fix/editor-bugs` | newest | Bug fixes and export storage, built on `feat/ai-animate` |
 | `feat/ai-animate` | d616e10 | AI Animate panel, built on the loop branch |

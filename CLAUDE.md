@@ -87,7 +87,8 @@ Sandbox
   committed file in `public/vendor`, made by `scripts/build-three-sandbox.mjs`; the app never imports `three`
 - Hidden library: `LIB`, 4th parameter of `build`. `library.ts` (page: finds the names in the code, fetches the files), `libraryWorker.ts` (the helper, runs in the sandbox),
   `libraryPrompt.ts` (what the writers are told), `libraryList.ts` (generated, do not edit), `scripts/library/build.mjs` (makes the files). Only CC0, each source in
-  `docs/library/LICENSES.md`, at most 25 MB. Never rename or remove an item: saved projects use the names
+  `docs/library/LICENSES.md`, at most 25 MB. Never rename or remove an item: saved projects use the names. Clear or natural names for an item: `OTHER_NAMES` in `libraryWorker.ts`, shown to the AI: `SHOWN` in `libraryPrompt.ts`
+- `tree.hang(thing, 0)`, `tree.sit(thing, 1)`, `tree.branches`: places measured by `build.mjs` (`spots` in the list). `water` has no file; its waves close the loop
 - 3D code with a mistake still gives a picture: `threeSoften.ts` guards each statement (only after the code failed as written; parser in `public/vendor`), `pose` in `threeSandbox.ts` plays code that adds to
   earlier values in steps of 1/60 s. Both follow from the code alone, so preview, export and reopening match. Never save the guarded code. `notes` of the sandbox: what was left out
 - A movement that plays once has `// once: 8` as the first line of its code (`onceSeconds`, `markOnce`, `layerTime` in `generatedCanvasSandbox.ts`). Only the server
@@ -143,6 +144,8 @@ Providers
 - Best writers, in this order: `gemini-4-hydrogen`, `gemini-3.8-flash`, `gemini-3.6-flash`, `gemini-helium` (the
   last two are untested live). Reviewer: `gemini-3.5-flash-lite`. Free limits per day and minute: 20 and 5 for
   each writer, 500 and 15 for the reviewer. Quota ledger: `src/server/ai/geminiQuota.ts`.
+- The blind check also asks whether every main thing looks like what it is (`unlike`, comes back in `loose` with `look: true`). It shares the one repair with loose parts: never add a call for it.
+- Sign-in check: 12 quiet seconds for a sleeping database (`WAKE_MS` in `useAuthContext.tsx`).
 - Style: the planner always gives `dimension`; `styleOf` in `assistantPlan.ts` fills it in on the server. The page reads a missing one as flat (fake planners in tests rely on it).
 - A backup is asked after 15 s of silence. One drawing: at most two repairs, one fresh start, 7 minutes (`START_WITHIN_MS`, `TOTAL_MS` in `animateJob.ts`, `TRY_MS` in `graphicsLoop.ts`).
 - AI Animate: quality before speed. The main AI always thinks `medium`; only backups use `low`, in Fast and "Change"
@@ -159,7 +162,7 @@ Providers
 - Plan live calls and count them, failed ones too. The free tiers stop with HTTP 429.
 - Export: drawings use two temporal layers and frequent keyframes (`drawn` in `videoCodecSelect.ts`), because the
   software H.264 encoder leaves specks. Footage-only exports are unchanged. See `docs/ai-audit/ai-animate/README.md`.
-- With real AI the owner confirmed: flat drawings, titles, changes, a box behind a title, a 3D planet, a change of it, a 3D trip with a moving camera, the hidden library (also with a backup AI). Not tested: see the top of PROGRESS.md.
+- With real AI the owner confirmed: flat drawings, titles, changes, a box behind a title, a 3D planet, a change of it, a 3D trip with a moving camera, the hidden library (also with a backup AI), 3D chosen by the AI, the glowing pixels. Not tested: see the top of PROGRESS.md.
 - Valid code or JSON is not a good picture. Look at the rendered frames before judging.
 
 ## Tests
@@ -179,7 +182,7 @@ BASE_URL=http://localhost:3000 node tests/ai-generated-canvas.browser.mjs
 - `tests/ai-animate.browser.mjs`: `ONLY=flow,change,errors,mobile,transparent,live,video,specks`. Fake replies.
 - `simple-view.browser.mjs` (`ONLY=switch,box,ask,once,making,end,again,screens,trouble,busy,lost,room,titles,beside,kept,loose,files,pictures,live,phone`) and `design.browser.mjs` (`ONLY=desktop,phone,light,phone-light`,
   `OUT_DIR=docs/design/simple-view` renews the pictures): fake replies only.
-- `ai-three.browser.mjs` (`ONLY=sandbox,nowebgl,prompt,camera,light,clear,steps,forgive,library,animal,proof`): 3D; `forgive` shows typical mistakes of an AI; the last four use `library-scenes.mjs` and need a graphics card; run `camera` and `light` one after the other. The scenes in `three-scenes.mjs` exist only for tests.
+- `ai-three.browser.mjs` (`ONLY=sandbox,nowebgl,prompt,camera,light,clear,steps,forgive,models,library,animal,proof`): 3D; `forgive` shows typical mistakes of an AI, `models` every model of the library; the last three use `library-scenes.mjs` and need a graphics card; run `camera` and `light` one after the other. The scenes in `three-scenes.mjs` exist only for tests.
 - `ai-preview-speed.browser.mjs` (`ONLY=sandbox,play,library`, `MIN_FPS=24`): pictures per second on the real graphics card; run it alone.
 - `editor-bugs.browser.mjs`: accounts, saving, media, export, storage on a fake database. Its header says how to start it.
   Never point it, or any sign-up, at the owner's server: that one uses the real database.
