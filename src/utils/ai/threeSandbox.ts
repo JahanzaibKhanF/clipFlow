@@ -51,7 +51,7 @@ self.OffscreenCanvas = class OffscreenCanvas extends OC {
   constructor(w, h) { if (!(w <= LIMIT.texture && h <= LIMIT.texture)) throw new Error('A texture canvas may be at most ' + LIMIT.texture + ' px wide and high'); super(w, h); }
   getContext(kind, options) { if (kind !== '2d') throw new Error('A texture canvas only has a "2d" context'); return super.getContext(kind, options); }
 };
-let T = null, canvas = null, gl = null, renderer = null, made = null, W = 0, H = 0, lost = false, shaderError = '', library = null, film = null;
+let T = null, canvas = null, gl = null, renderer = null, made = null, W = 0, H = 0, lost = false, shaderError = '', library = null, film = null, soften_ = null, star = null, rest = null;
 class Unavailable extends Error {}
 
 function start(text) {
@@ -140,7 +140,7 @@ async function pose(t) {
   if (stepped) {
     const k = Math.max(0, Math.round(t * STEPS)); if (k < at || !made) await again();
     for (let i = at + 1; i <= k; i++) { seed(i); clockMs = i * 1000 / STEPS; if (library) library.begin(i / STEPS); made.update(i / STEPS); } at = k;
-  } else { seed(); clockMs = t * 1000; if (library) library.begin(t); made.update(t); }
+  } else { seed(); clockMs = t * 1000; if (library) library.begin(t); const c = made.camera; if (rest) { c.position.copy(rest.p); c.quaternion.copy(rest.q); } made.update(t); if (soften_) { rest = { p: c.position.clone(), q: c.quaternion.clone() }; soften_(t); } }
   const camera = made.camera;
   if (camera.isPerspectiveCamera) camera.aspect = W / H;
   camera.updateProjectionMatrix();
@@ -149,7 +149,7 @@ async function pose(t) {
 // With LIB the picture gets its light and air from filmWorker.ts. Whatever fails there gives the normal picture.
 function shoot(w, h, quality) {
   const light = film && library.film(made.scene, made.camera);
-  if (light) { try { film.render(made.scene, made.camera, w, h, film.slow ? 'quick' : quality, light, null, realNow); return; } catch (e) { film = null; } }
+  if (light) { try { film.render(made.scene, made.camera, w, h, film.slow ? 'quick' : quality, light, star && star(made.camera), realNow); return; } catch (e) { film = null; } }
   renderer.setRenderTarget(null); renderer.render(made.scene, made.camera);
 }
 async function paint(t, w, h, quality) {
@@ -200,15 +200,20 @@ function openFilm(source) {
   try { film = new Function('T', 'renderer', 'gl', source)(T, renderer, gl); const ms = film.ready(realNow); if (shaderError || gl.getError() || ms > 120) { film.free(); film = null; } else film.slow = ms > 40; } catch (e) { film = null; }
   shaderError = ''; renderer.setRenderTarget(null);
 }
+// Once per load: the star of the picture, and a softer way for the camera. Without an answer everything stays as it is.
+function lookAround(source, seconds, once) {
+  const look = (t) => { seed(); clockMs = t * 1000; library.begin(t); made.update(t); made.camera.updateProjectionMatrix(); };
+  try { made.camera.aspect = W / H; const helper = new Function('T', source)(T); soften_ = helper.path(made.camera, seconds, once, look); star = helper.star(made.scene, made.camera, seconds, look); } catch (e) { star = soften_ = null; }
+}
 async function answer(m) {
   if (m.cmd === 'load') {
     try {
-      W = m.w; H = m.h; start(m.lib); code = m.code;
+      W = m.w; H = m.h; star = soften_ = rest = null; start(m.lib); code = m.code;
       // Remembered, in case the code does not return them.
       lib = Object.assign({}, T); delete lib.WebGLRenderer; for (const k of ['Scene', 'PerspectiveCamera', 'OrthographicCamera']) lib[k] = class extends T[k] { constructor(...a) { super(...a); (k === 'Scene' ? scenes : cameras).push(this); } };
       if (m.soft) { const box = {}; new Function('exports', 'module', m.soft)(box, {}); const r = soften(box, code); code = r.code; places = r.places; soft = true; }
       if (m.library) { library = new Function('T', 'input', m.library.source)(T, { items: m.library.items, seconds: m.seconds || 3, loops: !m.seconds, w: W, h: H }); await library.open(); openFilm(m.library.film); }
-      const seconds = m.seconds || 3; await create(); if (!(await repeats(seconds / 3))) await playInSteps(seconds);
+      const seconds = m.seconds || 3; await create(); if (!(await repeats(seconds / 3))) await playInSteps(seconds); if (library && !stepped) lookAround(m.library.camera, seconds, !!m.seconds);
       if (library) await library.warm(renderer, made.scene, () => paint(0, 64, 36, 'play')); await paint(0, 64, 36, 'play');
       if (soft) { let parts = 0; made.scene.traverseVisible((o) => { if (o.isMesh || o.isLine || o.isPoints || o.isSprite) parts++; }); if (!parts || skipped.size > ${MOST_SKIPPED}) throw new Error('Too much of the code does not run'); }
       gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4)); // waits for the GPU, so slow scenes meet the time limit here

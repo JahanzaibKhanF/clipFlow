@@ -216,8 +216,8 @@ function model(...args) {
   const sz = g.size; sz.x = sz.width; sz.y = sz.height; sz.z = sz.length; Object.defineProperty(g, 'scene', { get: () => g }); // habits from other loaders
   g.clone = () => { const c = model(name, o); c.position.copy(g.position); c.quaternion.copy(g.quaternion); c.scale.copy(g.scale); c.visible = g.visible; return c; };
   const act = g.animate, last = { move: undefined, speed: undefined, at: NaN };
-  g.animate = (...b) => { const s = sort(b); if (s.texts[0]) last.move = s.texts[0]; last.speed = s.numbers[1]; last.at = now; return act(last.move || 'idle', s.numbers.length ? s.numbers[0] : now, s.numbers[1]); };
-  g.play = (...b) => { const s = sort(b); last.move = s.texts[0] || last.move; last.speed = undefined; if (!last.plays) { last.plays = true; players.push(() => { if (last.at !== now) act(last.move || 'idle', now, last.speed); }); } return g; };
+  g.animate = (...b) => { const s = sort(b); if (s.texts[0]) last.move = s.texts[0]; last.speed = s.numbers[1]; last.at = now; g.animated = true; return act(last.move || 'idle', s.numbers.length ? s.numbers[0] : now, s.numbers[1]); };
+  g.play = (...b) => { const s = sort(b); last.move = s.texts[0] || last.move; last.speed = undefined; if (!last.plays) { last.plays = g.animated = true; players.push(() => { if (last.at !== now) act(last.move || 'idle', now, last.speed); }); } return g; };
   g.update = () => g.play(); return g;
 }
 function make(name, o) {

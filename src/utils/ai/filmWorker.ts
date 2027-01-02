@@ -54,12 +54,12 @@ const FINAL = COMMON + [
   'vec3 show(vec3 c) { return mix(pow(c, vec3(0.41666)) * 1.055 - 0.055, c * 12.92, vec3(lessThanEqual(c, vec3(0.0031308)))); }',
   'void main() {',
   '  vec3 c = texture2D(tMap, u).rgb; float d = texture2D(tDepth, u).x, z = far(u); bool solid = d < 1.0;',
-  '  if (use.z > 0.0) { vec4 b = texture2D(tBlur, u); c = mix(c, b.rgb, smoothstep(0.02, 0.3, b.a)); }',
+  '  float far2 = 0.0; if (use.z > 0.0) { vec4 b = texture2D(tBlur, u); far2 = b.a * 0.7; c = mix(c, b.rgb, smoothstep(0.02, 0.3, b.a)); }',
   '  if (use.x > 0.0 && solid) {',
   //   The corner picture can be smaller: only neighbours at the same distance count, so nothing gets a dark border.
   '    float ao = 0.0, w = 0.0; for (int i = 0; i < 4; i++) { vec2 o = vec2(i == 1 || i == 3 ? 0.5 : -0.5, i > 1 ? 0.5 : -0.5) * aoPx, s = texture2D(tAo, u + o).xy; float k = 1.0 / (0.02 + abs(s.y - z) / z * 12.0); ao += s.x * k; w += k; } ao /= w;',
   //   Light comes back from what is near: dark corners take the colour of their surroundings. Bright light is darkened less.
-  '    float l = dot(c, vec3(0.2126, 0.7152, 0.0722)), dark = mix(1.0, ao, use.x * mix(1.0, 0.55, smoothstep(0.35, 1.6, l))); vec3 near1 = texture2D(tWide, u).rgb; c = c * dark + c * min(near1 / (dot(near1, vec3(0.33)) + 0.02), vec3(2.0)) * (1.0 - dark) * 0.28;',
+  '    float l = dot(c, vec3(0.2126, 0.7152, 0.0722)), dark = mix(1.0, ao, use.x * (1.0 - far2) * mix(1.0, 0.55, smoothstep(0.35, 1.6, l))); vec3 near1 = texture2D(tWide, u).rgb; c = c * dark + c * min(near1 / (dot(near1, vec3(0.33)) + 0.02), vec3(2.0)) * (1.0 - dark) * 0.28;',
   '  }',
   '  if (haze.x > 0.0) { vec3 v = normalize(ahead + right * (u.x * 2.0 - 1.0) * lens.x + up * (u.y * 2.0 - 1.0) * lens.y); float way = z * length(vec3((u * 2.0 - 1.0) * lens, 1.0)); if (solid) c = mix(c, texture2D(tSky, vec2(atan(v.z, v.x) * 0.15915494 + 0.5, 0.5)).rgb * sky360, 1.0 - exp(-max(0.0, way - haze.y) * haze.x)); }',
   '  if (use.w > 0.0) c += texture2D(tRays, u).rgb * rays;',
