@@ -32,6 +32,8 @@ interface AuthContextValue {
 
 const AuthContext = createContext<AuthContextValue | null>(null);
 
+/** A free database that was asleep needs a few seconds to wake up: ask again this often and this long before saying anything. */
+const WAKE_PAUSE_MS = 1500, WAKE_MS = 12000;
 const SESSION_TOAST = "clipflow-session", OTHER_ACCOUNT_TOAST = "clipflow-other-account";
 const OFFLINE = "Could not reach the server. Check your connection and try again.";
 
@@ -57,9 +59,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     let controller: AbortController | undefined;
     // Check the session in the background while the project picker is usable. Slow answers are cut off so
     // that starting a project cannot hang. A failed check does not mean "signed out": tell the user, and
-    // ask again until there is an answer, because without it nothing is saved.
+    // ask again until there is an answer, because without it nothing is saved. The first seconds are quiet.
+    const began = Date.now(); let told = false;
     const check = async (attempt: number) => {
-      const own = controller = new AbortController(), bound = setTimeout(() => own.abort(), attempt ? 20000 : 6000);
+      let waking = false;
+      const own = controller = new AbortController(), bound = setTimeout(() => own.abort(), told ? 20000 : Math.max(2000, began + WAKE_MS - Date.now()));
       try {
         const res = await fetch("/api/auth/me", { signal: own.signal });
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -69,11 +73,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         toast.dismiss(SESSION_TOAST);
       } catch {
         if (cancelled) return;
-        if (!attempt) toast.warn("Could not check your sign-in. You are working as a guest until it works again.", { toastId: SESSION_TOAST, autoClose: false });
+        const quiet = Date.now() - began + WAKE_PAUSE_MS < WAKE_MS;
+        if (quiet) { waking = true; timer = setTimeout(() => check(attempt), WAKE_PAUSE_MS); return; }
+        if (!told) toast.warn("Could not check your sign-in. You are working as a guest until it works again.", { toastId: SESSION_TOAST, autoClose: false });
+        told = true;
         timer = setTimeout(() => check(attempt + 1), Math.min(30000, 5000 * (attempt + 1)));
       } finally {
         clearTimeout(bound);
-        if (!cancelled) setLoading(false);
+        if (!cancelled && !waking) setLoading(false);
       }
     };
     void check(0);

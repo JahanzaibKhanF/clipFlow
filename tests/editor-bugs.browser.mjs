@@ -98,7 +98,10 @@ try {
     // The session ends on the server while the project is open.
     const cookies = await page.context().cookies(); await page.context().clearCookies(); await addText(page); await page.getByText(/You were signed out/).waitFor(); assert.equal(await texts(page), 3); await page.context().addCookies(cookies);
     await page.getByRole('button', { name: 'Sign in' }).first().click(); await page.locator('form input[type=email]').fill(page.user.email); await page.locator('form input[type=password]').fill('password-1'); await page.locator('form:has(input[type=password]) button[type=submit]').click(); await until(async () => (await project(page, id)).texts.length === 3, 'saved after signing in again');
-    // The check of the session fails once: told, tried again, and saving starts by itself.
+    // The database was asleep: the first answers fail. It asks again quietly, says "checking" meanwhile, and nobody is told that they are a guest.
+    { let asleep = 3; const wake = async (r) => (asleep-- > 0 ? r.fulfill({ status: 503, json: {} }) : r.continue()); await page.route('**/api/auth/me', wake); await page.goto(base + '/editor'); await page.getByText('Checking your session').first().waitFor(); await until(() => asleep <= 2, 'the first answer failed'); assert.equal(await page.getByRole('button', { name: 'Sign in' }).count(), 0, 'not shown as a guest meanwhile');
+      await page.getByText('Sign out').waitFor({ timeout: 12000 }); assert.ok(asleep < 0); assert.equal(await page.getByText(/Could not check your sign-in/).count(), 0); await page.unroute('**/api/auth/me', wake); }
+    // The check of the session keeps failing: told, tried again, and saving starts by itself.
     let down = true; await page.route('**/api/auth/me', (r) => (down ? r.fulfill({ status: 503, json: {} }) : r.continue())); await page.goto(base + '/editor'); await page.getByText(/Could not check your sign-in/).waitFor(); await page.screenshot({ path: `${out}/session.png` }); down = false; await page.getByText('Sign out').waitFor({ timeout: 15000 });
   }),
   section('media', async () => {
